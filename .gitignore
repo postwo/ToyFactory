@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# 손동작: PC·카메라마다 다시 수집·학습하므로 올리지 않음
+gesture/data/*
+!gesture/data/.gitkeep
+gesture/models/*
+!gesture/models/.gitkeep
+
+# 기타
+*.log
+.DS_Store
+.vscode/
+.idea/
