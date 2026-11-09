@@ -1,0 +1,37 @@
+# CONVENTIONS.md 5.1 제외 대상과 동일하게 유지한다. 바꾸면 두 곳을 같이 고친다.
+
+# 빌드/설치 산출물 (재생성됨)
+build/
+install/
+log/
+devel/
+__pycache__/
+*.pyc
+.venv/
+
+# Unity 로컬 산출물
+Library/
+Temp/
+Logs/
+UserSettings/
+*.csproj
+*.sln
+
+# 손동작 데이터/모델 (PC·카메라마다 재수집)
+gesture/data/
+gesture/models/*.task
+gesture/models/*.joblib
+
+# rosbag, 실행 폴더
+*.bag
+*.db3
+*.mcap
+runs/
+
+# YOLO 가중치, ML-Agents 중간 결과
+*.pt
+results/
+
+# 개인 환경 설정
+.vscode/
+.idea/
