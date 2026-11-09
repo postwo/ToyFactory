@@ -1,0 +1,4 @@
+# Python 3.10 기준. 작업 PC의 .venv에서 쓰던 버전으로 고정
+# glfw, PyOpenGL 등 뷰어 의존성은 mujoco가 함께 설치하므로 따로 적지 않음
+mujoco==3.17.0
+numpy==2.2.6
