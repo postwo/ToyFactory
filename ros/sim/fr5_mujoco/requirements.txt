@@ -2,3 +2,11 @@
 # glfw, PyOpenGL 등 뷰어 의존성은 mujoco가 함께 설치하므로 따로 적지 않음
 mujoco==3.17.0
 numpy==2.2.6
+# 강화학습·모방학습 (train_ppo.py, bc_pretrain.py, collect_demos.py)
+gymnasium==1.4.0
+stable-baselines3==2.9.2
+torch==2.14.1
+tensorboard==2.21.0
+# 카드·과일 인식과 그림 생성 (card_reader.py, fruit_pose.py, make_cards.py, make_pieces.py, make_report_graphs.py)
+opencv-contrib-python==5.0.0.93
+Pillow==9.0.1
