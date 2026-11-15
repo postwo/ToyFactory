@@ -22,14 +22,14 @@ PIECES = [
 # 꼬챙이 받침대. 실물은 하나만 설치한다 (카드를 반으로 잘라 한 줄씩 보여 준다). fr5_env.py 의 SKEWERS 와 같아야 함
 SKEWERS = [(0.40, 0.0)]
 # 꼬챙이 치수 (과일 5개 높이 합 최대 약 17cm → 막대는 손잡이 위로 20cm, 여유 3cm)
-HANDLE_R, HANDLE_HALF_LEN = 0.010, 0.030     # 손잡이 지름 2cm, 길이 6cm
-ROD_R, ROD_LEN = 0.004, 0.20                 # 막대 지름 8mm (구멍 11mm), 손잡이 위로 20cm
+HANDLE_R, HANDLE_HALF_LEN = 0.010, 0.010     # 손잡이 지름 2cm, 길이 2cm (추정)
+ROD_R, ROD_LEN = 0.005, 0.196                # 막대 지름 10mm (구멍 12mm, 실측), 바닥에서 끝까지 236mm (실측)
 ARM_HOME = "0 -1.57 1.57 -1.57 -1.57 0"
 # ============================
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
-H = 0.0055     # 구멍 반폭 (11mm) — make_pieces.py 와 같아야 함
+H = 0.006      # 구멍 반폭 (12mm, 실측) — make_pieces.py 와 같아야 함
 INFO = json.load(open("pieces_info.json"))
 
 
@@ -63,7 +63,7 @@ def piece_xml(name, x, y):
 
 
 def skewer_xml(k, sx, sy):
-    base = 2 * HANDLE_HALF_LEN + 0.02          # 손잡이 윗면 높이 = 막대 시작 (0.08)
+    base = 2 * HANDLE_HALF_LEN + 0.02          # 손잡이 윗면 높이 = 막대 시작 (0.04)
     return f'''
     <body name="skewer_stand{k}" pos="{sx} {sy} 0">
       <geom name="stand_base{k}" type="box" size="0.05 0.05 0.01" pos="0 0 0.01" rgba="0.4 0.4 0.42 1"/>
