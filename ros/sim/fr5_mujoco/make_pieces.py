@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-H = 0.0055        # 구멍 반폭 (11mm 사각)
+H = 0.006         # 구멍 반폭 (12mm 사각, 실측)
 # 실물 크기 (가로 x 높이, m) — 판매 페이지 표기. 가로 = 사진의 폭, 높이 = 꼬챙이를 따라 쌓이는 방향
 DIMS = {
     "pink_strawberry": (0.034, 0.032), "strawberry": (0.033, 0.032), "blueberry": (0.032, 0.027),
@@ -32,18 +32,19 @@ DIMS = {
 VOXEL = 0.0008    # 격자 간격 (0.8mm)
 TEX = 512         # 텍스처 한 변 픽셀
 
-# 이름: (사진 파일, 종류, 반두께 m, 사진 회전 각도(도) 또는 "auto")
+# 이름: (사진 파일, 종류, 반두께 m, 사진 회전 각도(도) 또는 "auto"). 반두께 = 실측 전체 두께/2 (dome 은 식이 0.8mm 를 더하므로 뺀 값)
+# 실측 두께(mm): 분홍딸기34 딸기33 블루베리34 크래커26 레몬26 포도31 오렌지26 파인애플26 키위26 별과일25
 SPECS = {
-    "starfruit":       ("starfruit.png",           "flat", 0.0090, 0),
-    "blueberry":       ("blueberry.png",      "dome", 0.0150, 0),
-    "pineapple":       ("pineapple.png",      "flat", 0.0090, 0),
-    "strawberry":      ("strawberry.png", "dome", 0.0155, 0),
-    "lemon":           ("lemon.png",          "flat", 0.0100, 0),
-    "grape":           ("grape.png",    "dome", 0.0150, 0),
-    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0150, 0),
-    "kiwi":            ("kiwi.png",           "flat", 0.0090, 0),
-    "cracker":         ("cracker.png",        "flat", 0.0095, 0),
-    "orange":          ("orange.png",         "flat", 0.0090, 0),
+    "starfruit":       ("starfruit.png",           "flat", 0.0125, 0),
+    "blueberry":       ("blueberry.png",      "dome", 0.0162, 0),
+    "pineapple":       ("pineapple.png",      "flat", 0.0130, 0),
+    "strawberry":      ("strawberry.png", "dome", 0.0157, 0),
+    "lemon":           ("lemon.png",          "flat", 0.0130, 0),
+    "grape":           ("grape.png",    "dome", 0.0147, 0),
+    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0162, 0),
+    "kiwi":            ("kiwi.png",           "flat", 0.0130, 0),
+    "cracker":         ("cracker.png",        "flat", 0.0130, 0),
+    "orange":          ("orange.png",         "flat", 0.0130, 0),
 }
 
 

@@ -16,7 +16,7 @@
 보상: 접근 + 파지 + 들어올리기 + 꼬챙이 위 정렬 + 삽입 깊이 + 성공 보너스 (상세는 _reward)
 
 물리 메모
-  - 그리퍼 판(g_plate)이 TCP 위 3.5cm 에 있어 막대 끝(0.28m)과 부딪히므로, 손으로 쥔 채로는 구멍 중심이 RELEASE_Z 까지만 내려간다.
+  - 그리퍼 판(g_plate)이 TCP 위 3.5cm 에 있어 막대 끝과 부딪히므로, 손으로 쥔 채로는 구멍 중심이 RELEASE_Z 까지만 내려간다.
     거기서 놓으면 모형이 막대를 따라 내려와 쌓임 위에 앉는다.
   - 높은 곳에서 놓을 때 접촉이 뚫리지 않도록 모형에 점성 감쇠(PIECE_DAMPING)를 준다. (실제 물체는 더 빨리 떨어진다)
 
@@ -42,16 +42,16 @@ GRIP_OPEN, GRIP_CLOSE = 0.0, 0.02
 SKEWERS = np.array([[0.40, 0.0]])                # 꼬챙이 받침대 (실물은 하나). 여러 개로 늘리면 코드가 그대로 따라간다. build_scene.py 의 SKEWERS 와 같아야 함
 SKEWER_XY = SKEWERS[0]                           # 옛 코드 호환용 (첫 번째 꼬챙이)
 N_SKEWERS = len(SKEWERS)
-ROD_BASE_Z = 0.08        # 막대가 시작되는 높이 (손잡이 윗면). 첫 모형이 여기에 앉는다
-ROD_TOP_Z = 0.28         # 꼬챙이 끝 높이 (손잡이 위 20cm. 과일 5개 높이 합 최대 약 17cm)
+ROD_BASE_Z = 0.04        # 막대가 시작되는 높이 (손잡이 윗면). 첫 모형이 여기에 앉는다
+ROD_TOP_Z = 0.236        # 꼬챙이 끝 높이 (실측: 바닥에서 236mm. 막대 길이 약 19.6cm, 과일 5개 높이 합 최대 약 16cm)
 MAX_STACK = 5            # 꼬챙이 하나에 꽂히는 과일 수 (카드 한 줄)
-RELEASE_Z = 0.245        # 손에 쥔 채 내려갈 수 있는 구멍 중심 최저 높이 (그리퍼 판이 막대 끝에 닿지 않는 한계). 여기서 놓는다
+RELEASE_Z = ROD_TOP_Z - 0.035        # 손에 쥔 채 내려갈 수 있는 구멍 중심 최저 높이 (그리퍼 판이 막대 끝에 닿지 않는 한계). 여기서 놓는다
 # 학습용 카메라 인식 오차 (FR5SkewerEnv(perc_noise=...) 에 그대로 넘김). 가상 카메라 인식 시험의 오차(위치 평균 2mm·최대 7.8mm, 방향 평균 17도)를 덮는 값
 DEFAULT_PERC_NOISE = {"pos": 0.005, "yaw": float(np.deg2rad(20)), "after_grasp": 0.3}
 MAX_ROLL_STEP = 0.15    # 한 스텝에 손목을 (닫히는 방향 축으로) 굴릴 수 있는 최대 각도 (rad)
 ROLL_LIM = np.deg2rad(105)  # 손목 굴림 한계. 90도면 도구가 수평(앞쪽 +x)을 향해 쓰러진 과일의 구멍이 수직이 된다
 ROLL_GOAL = np.pi / 2
-Z_ROLL = 0.34            # 쥔 과일을 이 높이(구멍 중심) 이상으로 올린 뒤 손목을 굴린다 (막대 끝 0.28m 위 여유)
+Z_ROLL = ROD_TOP_Z + 0.06            # 쥔 과일을 이 높이(구멍 중심) 이상으로 올린 뒤 손목을 굴린다 (막대 끝 6cm 위 여유)
 LIE_RELEASE_DEPTH = 0.020  # 쓰러진 과일: 막대 끝이 구멍 안으로 이만큼 들어가면 놓는다 (m)
 LIE_GRASP_DZ = 0.0       # 쓰러진 과일을 집을 때 손끝(TCP) 높이 = 구멍 높이 + 이 값 (서 있는 과일은 +6mm)
 MAX_YAW_STEP = 0.25     # 한 스텝에 그리퍼를 돌릴 수 있는 최대 각도 (rad, 약 14도)
@@ -78,7 +78,7 @@ def _Rx(a):
 class FR5SkewerEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
 
-    def __init__(self, render_mode=None, max_steps=450, jitter=0.01, layout="random", rand_yaw=True, perc_noise=None, lie_prob=0.5):
+    def __init__(self, render_mode=None, max_steps=450, jitter=0.01, layout="random", rand_yaw=True, perc_noise=None, lie_prob=0.5, act_noise=0.0):
         """layout="random": 매 에피소드 모형을 영역(LAYOUT_X/Y) 안에 무작위로 배치 (카메라가 위치를 알려주는 상황).
         layout="fixed": 원래 고정 배치에 ±jitter 만 흔듦.
         rand_yaw=True: 과일의 방향(위에서 본 회전각)도 전체 범위에서 무작위로 하고, 그리퍼의 시작 방향도 무작위로 한다.
@@ -86,8 +86,13 @@ class FR5SkewerEnv(gym.Env):
         perc_noise: 카메라 인식 오차를 흉내 낸다. 매 에피소드 목표 과일의 인식 위치·방향에 오차를 섞어 관측과 전문가만 어긋난 값을 보게 한다
           (실제 위치와 보상은 정답 기준). 예: {"pos": 0.005, "yaw": np.deg2rad(20), "after_grasp": 0.0}
           pos = 위치 오차 최대(m, 0~pos 균일, 방향 무작위), yaw = 방향 오차 최대(rad, ±균일),
-          after_grasp = 집은 뒤에도 위치 오차가 남는 에피소드의 비율 (0~1). reset(options=)로 직접 준 값이 있으면 그것이 우선한다."""
+          after_grasp = 집은 뒤에도 위치 오차가 남는 에피소드의 비율 (0~1). reset(options=)로 직접 준 값이 있으면 그것이 우선한다.
+        act_noise: 행동 노이즈 최대 크기(표준편차). 0 이면 끈다(기본). 0보다 크면 매 에피소드 표준편차를 0~act_noise 에서 균일하게 뽑고,
+          매 스텝 정책의 행동에 평균 0 정규분포 오차를 더한 뒤 -1~1 로 잘라 로봇에 준다 (eval_noise.py 의 평가 노이즈와 같은 방식).
+          로봇 명령이 흔들려도 꿰도록 학습시키려는 용도이며, 평가용 환경에는 켜지 않는다.
+        """
         assert layout in ("random", "fixed")
+        self.act_noise, self._act_sigma = float(act_noise), 0.0
         self.render_mode, self.max_steps, self.jitter, self.layout, self.rand_yaw = render_mode, max_steps, jitter, layout, rand_yaw
         self.perc_noise = dict(perc_noise) if perc_noise else None
         self.lie_prob = float(lie_prob)
@@ -314,6 +319,8 @@ class FR5SkewerEnv(gym.Env):
     # ---------- Gym ----------
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
+        if self.act_noise > 0:                        # 꺼져 있으면 난수를 뽑지 않아 기존 에피소드 배치가 그대로 재현된다
+            self._act_sigma = float(self.np_random.uniform(0.0, self.act_noise))
         m, d = self.model, self.data
         mujoco.mj_resetDataKeyframe(m, d, 0)
         opts = options or {}
@@ -392,10 +399,13 @@ class FR5SkewerEnv(gym.Env):
             mujoco.mj_step(m, d)
         self.tcp_cmd = self.tcp()
         self.t, self._grasp, self._z0 = 0, False, self.site()[2]
+        self._reset_track()
         return self._obs_vec(), {"target": self.target, "stack": list(self.stack), "skewer": self.skewer}
 
     def step(self, action):
         act = np.clip(np.asarray(action, np.float64), -1, 1)
+        if self._act_sigma > 0:
+            act = np.clip(act + self.np_random.normal(0.0, self._act_sigma, act.shape), -1, 1)
         a = np.zeros(6)
         a[:len(act)] = act                              # 4~5차원 행동(회전·굴림 없음)도 받는다
         # 회전 명령은 누적하지 않고 '현재 실제 각도 + 이번 스텝 변화량'으로 준다 (손목이 명령보다 늦게 따라와서, 누적하면 앞서 나가 진동한다)
@@ -419,9 +429,45 @@ class FR5SkewerEnv(gym.Env):
         truncated = self.t >= self.max_steps
         info = {"is_success": bool(placed), "grasped": self._grasp, "target": self.target,
                 "dropped": bool(dropped), "n_stacked": len(self.stack)}
+        self._update_track(site)
+        if terminated or truncated:
+            info.update(self._episode_diag(site, placed, dropped))
         if self.on_step is not None:
             self.on_step()
         return self._obs_vec(), float(reward) * REWARD_SCALE, terminated, truncated, info
+
+    # ---------- 에피소드 진단 (로그용, 학습·보상에는 쓰지 않는다) ----------
+    def _reset_track(self):
+        self._ever_grasp, self._max_lift, self._min_dxy, self._grasp_steps = False, 0.0, 9.9, 0
+
+    def _update_track(self, site):
+        self._ever_grasp |= bool(self._grasp)
+        self._grasp_steps += int(self._grasp)
+        if self._grasp:
+            self._max_lift = max(self._max_lift, float(site[2] - self._z0))
+            self._min_dxy = min(self._min_dxy, float(np.linalg.norm(site[:2] - self.skewer_xy)))
+
+    def _episode_diag(self, site, placed, dropped):
+        """에피소드가 끝났을 때 실패 단계와 오차값을 info 로 돌려준다. 단계: 성공 / 못 집음 / 들다 놓침 / 꼬챙이 못 맞춤 / 꽂기 실패 / 시간초과."""
+        dxy = float(np.linalg.norm(site[:2] - self.skewer_xy))
+        clear = ROD_TOP_Z + self.hz[self.target] + 0.03
+        if placed:
+            stage = "success"
+        elif not self._ever_grasp:
+            stage = "no_grasp"
+        elif self._max_lift < 0.5 * (clear - self._z0):
+            stage = "lift_fail"
+        elif self._min_dxy > 0.008:
+            stage = "align_fail"
+        else:
+            stage = "insert_fail"
+        reason = "success" if placed else ("dropped" if dropped else "timeout")
+        return {"stage": stage, "end_reason": reason, "steps": int(self.t),
+                "lying": int(bool(self.lying.get(self.target, 0))),
+                "perc_pos_err": float(np.linalg.norm(self.perc_err)), "perc_yaw_err": float(abs(self.perc_yaw)),
+                "perc_after_grasp": int(self.perc_err_after_grasp), "min_dxy": float(self._min_dxy),
+                "final_dxy": dxy, "max_lift": float(self._max_lift), "grasp_steps": int(self._grasp_steps),
+                "n_stacked": len(self.stack)}
 
     def placed(self):
         """놓은 모형이 꼬챙이 축 위(4mm 이내)에서 쌓임 위에 앉아(rest_z ±8mm) 멈췄는가. 손에 쥔 채로는 성공이 아니다."""
@@ -461,6 +507,7 @@ class FR5SkewerEnv(gym.Env):
         assert all(target not in st for st in self.stacks) and target != self.target and len(self.stack) < MAX_STACK
         self.target = target
         self.t, self._grasp, self._z0 = 0, False, self.site()[2]
+        self._reset_track()
         return self._obs_vec()
 
     def restart_attempt(self):
@@ -468,6 +515,7 @@ class FR5SkewerEnv(gym.Env):
         n = self.target
         self.lying[n] = int(abs(self.data.xmat[self.body_id[n]].reshape(3, 3)[2, 2]) < 0.7) * (self.lying.get(n, 0) or 1)   # 떨어뜨렸다면 지금 자세로 다시 판단
         self.t, self._grasp, self._z0 = 0, False, self.site()[2]
+        self._reset_track()
         return self._obs_vec()
 
     def on_rod_correctly(self, name=None):
@@ -522,7 +570,7 @@ def expert_action(env, phase=None):
     lying = env.is_lying()
     roll_back = float(np.clip(0.8 * (0.0 - roll) / MAX_ROLL_STEP, -1, 1))     # 손목을 원래(도구가 아래)로 되돌리는 행동
     if not env._grasp:
-        if dxy < 0.012 and site[2] < (RELEASE_Z + 0.02 if abs(roll) < 0.3 else 0.30):   # ---- 이미 꼬챙이에 꿰어 놓은 뒤: 연 채로 위로 빠진다 ----
+        if dxy < 0.012 and site[2] < (RELEASE_Z + 0.02 if abs(roll) < 0.3 else ROD_TOP_Z + 0.02):   # ---- 이미 꼬챙이에 꿰어 놓은 뒤: 연 채로 위로 빠진다 ----
             if abs(roll) > 0.05:                         # 굴린 채면 먼저 막대 끝 위로 충분히 올라간 뒤에 되돌린다 (손가락이 과일 위를 쓸지 않게)
                 return np.array([0, 0, 0.5, -1.0, 0, roll_back if tcp[2] > ROD_TOP_Z + 0.10 else 0.0], np.float32)
             return np.array([0, 0, 0.5, -1.0, 0, 0], np.float32)
