@@ -19,6 +19,7 @@ find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
 "msg/LimoStatus.msg"
 "msg/LineError.msg"
+"msg/StationMarker.msg"
 DEPENDENCIES
 builtin_interfaces std_msgs)
 

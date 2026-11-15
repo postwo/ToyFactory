@@ -25,12 +25,13 @@ public:
     declare_parameter("roi_y_l", 350);
     declare_parameter("roi_y_h", 480);
 
-    // HLS 임계값 기본값은 자리표시자다. 실차에서 디버그 영상을 보며 다시 잡아야 한다.
-    declare_parameter("lane_h_l", 20);
-    declare_parameter("lane_l_l", 90);
-    declare_parameter("lane_s_l", 100);
-    declare_parameter("lane_h_h", 40);
-    declare_parameter("lane_l_h", 220);
+    // 검은색 테이프 기준 HLS 임계값. 실차 디버그 영상으로 확인(2026-11-15): 저명도(L)만으로
+    // 테이프가 잘 잡혀서 색상(H)·채도(S)는 전체 범위로 열어둔다.
+    declare_parameter("lane_h_l", 0);
+    declare_parameter("lane_l_l", 0);
+    declare_parameter("lane_s_l", 0);
+    declare_parameter("lane_h_h", 180);
+    declare_parameter("lane_l_h", 70);
     declare_parameter("lane_s_h", 255);
 
     // 트랙은 "좌우 경계 테이프 두 줄" 구조라서 ROI 전체를 하나의 블롭으로 보면
