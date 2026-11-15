@@ -88,12 +88,12 @@ def stack_order_on_rod(env, k=0):
     found = []
     for n in env.pieces:
         s = env.site(n)
-        if np.linalg.norm(s[:2] - SKEWERS[k]) < 0.006 and s[2] > 0.08:
+        if np.linalg.norm(s[:2] - SKEWERS[k]) < 0.006 and s[2] > 0.04:
             found.append((float(env.data.xpos[env.body_id[n]][2]), n))      # 몸체 중심 높이로 순서를 정한다 (뒤집혀 꽂힌 과일은 구멍 높이가 달라지므로)
     return [n for _, n in sorted(found)]
 
 
-def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise=False, retries=2):
+def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise=False, retries=2, act_noise=0.0):
     """줄마다 과일 순서(아래→위)대로 꼬챙이에 꿴다 (0번 줄 → 1번 줄). 반환: (모두 맞게 꿰었는가, 정보 dict)."""
     if lines and isinstance(lines[0], str):
         lines = [lines]                                  # 줄 하나만 준 경우
@@ -103,6 +103,7 @@ def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise
     model_path = "expert" if use_expert else find_model(model if isinstance(model, str) else None)
     policy = None if use_expert else (model if isinstance(model, PPO) else PPO.load(model_path, device="cpu"))
     env = FR5SkewerEnv(perc_noise=DEFAULT_PERC_NOISE if noise else None)   # noise=True: 카메라 인식 오차를 섞음
+    act_rng = np.random.default_rng(0 if seed is None else seed)           # act_noise>0: 매 스텝 행동에 이 크기의 정규분포 오차를 더한다 (eval_noise.py 와 같은 방식, 크기는 고정)
     plan = [(k, p) for k, line in enumerate(lines) for p in line]        # (꼬챙이 번호, 과일) 꿰는 순서
     opts = {"target": plan[0][1], "skewer": plan[0][0], "stack": []}
     if positions:
@@ -130,6 +131,8 @@ def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise
                     obs = env.restart_attempt()
                 for _ in range(env.max_steps):
                     act = expert_action(env) if use_expert else policy.predict(obs, deterministic=True)[0]
+                    if act_noise > 0:
+                        act = np.clip(np.asarray(act, np.float64) + act_rng.normal(0.0, act_noise, np.shape(act)), -1, 1)
                     obs, _, term, trunc, info = env.step(act)
                     if viewer is not None and not viewer.is_running():
                         break
@@ -153,9 +156,9 @@ def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise
                   "retried": sum(r[2] > 0 for r in results)}
 
 
-def run_card(card, positions=None, model=None, seed=None, view=False, noise=False, retries=2):
+def run_card(card, positions=None, model=None, seed=None, view=False, noise=False, retries=2, act_noise=0.0):
     """카드 하나를 받아 그 카드의 과일 10개를 두 꼬챙이에 순서대로 꿴다. 반환: (성공 여부, 정보 dict)."""
-    ok, info = run_sequence(card_to_lines(card), positions=positions, model=model, seed=seed, view=view, noise=noise, retries=retries)
+    ok, info = run_sequence(card_to_lines(card), positions=positions, model=model, seed=seed, view=view, noise=noise, retries=retries, act_noise=act_noise)
     return ok, dict(info, card=card)
 
 
@@ -179,6 +182,7 @@ if __name__ == "__main__":
     ap.add_argument("--retries", type=int, default=2, help="과일 하나가 실패하면 다시 시도하는 횟수 (기본 2 → 최대 3번 시도). 0 이면 재시도 없음")
     ap.add_argument("--part", help="--test-all 을 나눠 돌릴 때 i/n (예: 1/3 = 카드 목록을 3등분한 첫 번째)")
     ap.add_argument("--noise", action="store_true", help="카메라 인식 오차 노이즈를 섞어서 실행 (fr5_env.py 의 DEFAULT_PERC_NOISE)")
+    ap.add_argument("--act-noise", type=float, default=0.0, help="매 스텝 행동에 더하는 정규분포 오차의 크기 (0 이면 없음, 노이즈별 강건성 시험용)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--test-all", action="store_true", help="카드 20장을 하나씩 모두 실행해 성공 여부를 표로 출력")
     ap.add_argument("--image", help="카드가 찍힌 사진 → card_reader 로 카드 번호를 읽어 사용")
@@ -207,7 +211,7 @@ if __name__ == "__main__":
         cards = {k: cards[k] for k in names}
         for card in cards:
             i = list(load_cards()).index(card)
-            ok, info = run_card(card, model=policy, seed=100 + i, noise=a.noise, retries=a.retries)
+            ok, info = run_card(card, model=policy, seed=100 + i, noise=a.noise, retries=a.retries, act_noise=a.act_noise)
             wins += ok
             print(f"{card}  {'성공' if ok else '실패'}  {describe(ok, info)}", flush=True)
         print(f"카드 {len(cards)}장 중 {wins}장 성공")
