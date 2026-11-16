@@ -1,0 +1,9 @@
+.logbox { max-height: 342px; overflow: auto; }
+.cause { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.say { color: var(--ink); }
+
+.newrow td { animation: flash 1.2s ease-out; }
+@keyframes flash {
+  from { background: color-mix(in srgb, var(--safety) 22%, transparent); }
+  to { background: transparent; }
+}

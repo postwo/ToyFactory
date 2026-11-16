@@ -251,9 +251,10 @@ ROS와 무관한 Python 라이브러리(`gesture/hand_gesture`)는 `glr_` 접두
 | `unity/` | Unity 6 시뮬레이션 프로젝트, ML-Agents 설정 | PC 1 |
 | `scenarios/` | 자동 회귀 테스트 (`run_scenario.py`, `evaluate.py`, 가짜 퍼블리셔) | PC 2 |
 | `analysis/` | rosbag 요약, 로컬 LLM(Ollama) 실패 원인 분석 | PC 2 (요약), PC 1 (LLM) |
+| `dashboard/` | 중앙 관제 웹 화면 (React + TypeScript + Vite) | 개발 PC |
 | `docs/` | 계획안, 구조도, 클래스·시퀀스 다이어그램, 시험 기록, 트러블슈팅 | - |
 
-**최상위 신설 금지**: 새 산출물이 생기면 위 폴더 중 가장 맞는 폴더 하위에 넣는다. 최상위를 늘리면 이 표가 실제 리포와 어긋난다. (예외: `README.md`, `CONVENTIONS.md`, `COMMIT_RULES.md`, `Makefile`, `.gitignore`, `.gitattributes` 같은 루트 파일)
+**최상위 신설 금지**: 새 산출물이 생기면 위 폴더 중 가장 맞는 폴더 하위에 넣는다. 최상위를 늘리면 이 표가 실제 리포와 어긋난다. (예외: `README.md`, `CONVENTIONS.md`, `COMMIT_RULES.md`, `Makefile`, `.gitignore`, `.gitattributes` 같은 루트 파일, 그리고 팀이 승인한 `dashboard/`)
 
 ---
 
