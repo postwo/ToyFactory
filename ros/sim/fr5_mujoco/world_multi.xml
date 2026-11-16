@@ -1,0 +1,16 @@
+<mujoco model="fr5_multi_world">
+  <option timestep="0.002" gravity="0 0 -9.81"/>
+  <visual>
+    <headlight diffuse="0.2 0.2 0.2" ambient="0.1 0.1 0.1" specular="0 0 0"/>
+    <global azimuth="120" elevation="-45"/>
+  </visual>
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.4 0.45 0.5" rgb2="0.2 0.22 0.25" width="512" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.55 0.55 0.58" rgb2="0.5 0.5 0.53" width="300" height="300"/>
+    <material name="floor" texture="grid" texrepeat="20 20" reflectance="0"/>
+  </asset>
+  <worldbody>
+    <light pos="0 0 6" dir="0 0 -1" directional="true" diffuse="0.5 0.5 0.5" specular="0 0 0"/>
+    <geom name="floor" type="plane" size="8 8 0.05" material="floor"/>
+  </worldbody>
+</mujoco>

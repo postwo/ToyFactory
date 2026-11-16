@@ -26,6 +26,11 @@
   <include file="fr5_gripper.xml"/>
   <include file="objects.xml"/>
 
+  <contact>
+    <exclude body1="base_link" body2="j1_Link"/>
+    <exclude body1="gripper" body2="j3_Link"/>
+  </contact>
+
   <actuator>
     <position name="a1" joint="j1" kp="2000" kv="100" inheritrange="1" forcerange="-150 150"/>
     <position name="a2" joint="j2" kp="2000" kv="100" inheritrange="1" forcerange="-150 150"/>
@@ -33,7 +38,7 @@
     <position name="a4" joint="j4" kp="500"  kv="30"  inheritrange="1" forcerange="-28 28"/>
     <position name="a5" joint="j5" kp="500"  kv="30"  inheritrange="1" forcerange="-28 28"/>
     <position name="a6" joint="j6" kp="500"  kv="30"  inheritrange="1" forcerange="-28 28"/>
-    <position name="gripper" joint="finger_left" kp="300" kv="10" ctrlrange="0 0.02" forcerange="-60 60"/>
+    <position name="gripper" joint="finger_left" kp="1000" kv="20" ctrlrange="0 0.02" forcerange="-60 60"/>
   </actuator>
 
   <equality>
@@ -42,7 +47,7 @@
 
   <keyframe>
     <key name="home"
-         qpos="0 -1.57 1.57 -1.57 -1.57 0 0 0 0.3 -0.25 0.0125 1 0 0 0 0.38 -0.25 0.0125 1 0 0 0 0.46 -0.25 0.0125 1 0 0 0 0.54 -0.25 0.0125 1 0 0 0"
+         qpos="0 -1.57 1.57 -1.57 -1.57 0 0 0 0.3 -0.25 0.01725 1 0 0 0 0.38 -0.25 0.01327 1 0 0 0 0.46 -0.25 0.01240 1 0 0 0 0.54 -0.25 0.01585 1 0 0 0 0.62 -0.25 0.01600 1 0 0 0 0.3 -0.33 0.01709 1 0 0 0 0.38 -0.33 0.01618 1 0 0 0 0.46 -0.33 0.01458 1 0 0 0 0.54 -0.33 0.01510 1 0 0 0 0.62 -0.33 0.01110 1 0 0 0"
          ctrl="0 -1.57 1.57 -1.57 -1.57 0 0"/>
   </keyframe>
 </mujoco>
