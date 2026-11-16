@@ -94,9 +94,20 @@ private:
       station.x = std::numeric_limits<float>::quiet_NaN();
       station.y = std::numeric_limits<float>::quiet_NaN();
       station.yaw = std::numeric_limits<float>::quiet_NaN();
+      station.size_ratio = std::numeric_limits<float>::quiet_NaN();
     } else {
       // 한 프레임에 마커가 여러 개 보이는 상황은 가정하지 않는다 — 첫 번째로 검출된 것을 쓴다.
       const size_t idx = 0;
+
+      // 마커 네 변의 평균 길이(px) / 이미지 가로폭 — solvePnP 성패와 무관하게, 코너만
+      // 검출되면 항상 구할 수 있는 근접도 지표.
+      double side_sum_px = 0.0;
+      for (size_t i = 0; i < 4; ++i) {
+        side_sum_px += cv::norm(corners[idx][i] - corners[idx][(i + 1) % 4]);
+      }
+      const float size_ratio =
+        static_cast<float>((side_sum_px / 4.0) / static_cast<double>(image.cols));
+
       const double half = marker_length_m_ / 2.0;
       std::vector<cv::Point3f> object_points = {
         {static_cast<float>(-half), static_cast<float>(half), 0.0f},
@@ -125,12 +136,14 @@ private:
         station.x = static_cast<float>(t_inv.at<double>(0));
         station.y = static_cast<float>(t_inv.at<double>(2));
         station.yaw = static_cast<float>(std::atan2(rot_inv.at<double>(0, 2), rot_inv.at<double>(2, 2)));
+        station.size_ratio = size_ratio;
       } else {
         station.found = false;
         station.marker_id = -1;
         station.x = std::numeric_limits<float>::quiet_NaN();
         station.y = std::numeric_limits<float>::quiet_NaN();
         station.yaw = std::numeric_limits<float>::quiet_NaN();
+        station.size_ratio = std::numeric_limits<float>::quiet_NaN();
       }
     }
 

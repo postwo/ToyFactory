@@ -29,6 +29,18 @@ public:
     declare_parameter("target_marker_id", 4);
     declare_parameter("line_lost_timeout_sec", 1.0);
     declare_parameter("input_watchdog_sec", 1.0);
+    declare_parameter("docking_distance_m", 0.08);
+    declare_parameter("docking_marker_size_ratio", 0.4);
+    declare_parameter("docking_approach_size_ratio", 0.25);
+    declare_parameter("docking_approach_linear_speed", 0.08);
+    // 마커 기준 x(좌우 오프셋, m)/yaw(회전, rad)로 마커 중심에 정렬하며 접근한다.
+    // station_node.cpp에 명시돼 있듯 이 축의 부호는 실측 검증된 적이 없다 — 실주행 중
+    // 반대 방향으로 틀면 해당 sign 파라미터를 -1배 해서 뒤집는다.
+    declare_parameter("docking_steering_gain_x", 2.0);
+    declare_parameter("docking_steering_sign_x", 1.0);
+    declare_parameter("docking_steering_gain_yaw", 0.6);
+    declare_parameter("docking_steering_sign_yaw", 1.0);
+    declare_parameter("docking_max_angular_speed", 0.3);
 
     base_linear_speed_ = get_parameter("base_linear_speed").as_double();
     steering_gain_ = get_parameter("steering_gain").as_double();
@@ -37,6 +49,15 @@ public:
     target_marker_id_ = static_cast<int8_t>(get_parameter("target_marker_id").as_int());
     line_lost_timeout_sec_ = get_parameter("line_lost_timeout_sec").as_double();
     input_watchdog_sec_ = get_parameter("input_watchdog_sec").as_double();
+    docking_distance_m_ = get_parameter("docking_distance_m").as_double();
+    docking_marker_size_ratio_ = get_parameter("docking_marker_size_ratio").as_double();
+    docking_approach_size_ratio_ = get_parameter("docking_approach_size_ratio").as_double();
+    docking_approach_linear_speed_ = get_parameter("docking_approach_linear_speed").as_double();
+    docking_steering_gain_x_ = get_parameter("docking_steering_gain_x").as_double();
+    docking_steering_sign_x_ = get_parameter("docking_steering_sign_x").as_double();
+    docking_steering_gain_yaw_ = get_parameter("docking_steering_gain_yaw").as_double();
+    docking_steering_sign_yaw_ = get_parameter("docking_steering_sign_yaw").as_double();
+    docking_max_angular_speed_ = get_parameter("docking_max_angular_speed").as_double();
 
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
 
@@ -96,11 +117,33 @@ private:
         !have_line_error_ ||
         (now() - last_line_error_time_).seconds() > input_watchdog_sec_;
 
+      // 마커가 이미 화면의 docking_approach_size_ratio_ 이상을 차지할 만큼 가까워지면,
+      // line_error는 더 이상 믿지 않는다 — line_tracer의 ROI는 화면 하단 고정 영역이라
+      // 마커의 검은 면이 접근 중 그 영역을 스치며 테이프로 오인되어 급격히 틀어지는
+      // 사고가 실제로 관측됐다(마커 근접 시에만 반복되는 우회전). 이 구간에서는 조향을
+      // 끄고 저속 직진만 하다가, 기존 도착 판정(아래)이 정지시킨다.
+      const bool approaching_marker =
+        have_station_ && last_station_.found &&
+        last_station_.marker_id == target_marker_id_ &&
+        !std::isnan(last_station_.size_ratio) &&
+        last_station_.size_ratio >= docking_approach_size_ratio_;
+
       if (line_stale) {
         RCLCPP_WARN_THROTTLE(
           get_logger(), *get_clock(), 1000,
           "line_error 입력 끊김 — 정지");
         driving_ = false;
+      } else if (approaching_marker) {
+        // ArUco로 직접 마커 중심에 정렬하며 접근(비주얼 서보잉) — line_error는 이 구간에서
+        // 쓰지 않는다. x(마커 기준 좌우 오프셋)와 yaw(마커 기준 회전)를 0으로 줄이는
+        // 방향으로 조향한다.
+        double angular =
+          docking_steering_sign_x_ * docking_steering_gain_x_ * last_station_.x +
+          docking_steering_sign_yaw_ * docking_steering_gain_yaw_ * last_station_.yaw;
+        angular = std::clamp(angular, -docking_max_angular_speed_, docking_max_angular_speed_);
+        cmd.linear.x = docking_approach_linear_speed_;
+        cmd.angular.z = angular;
+        line_lost_since_.reset();
       } else if (last_line_error_.found) {
         const double error = last_line_error_.error;
         double angular = steering_sign_ * steering_gain_ * error;
@@ -130,8 +173,25 @@ private:
       }
 
       // 도착 판정 — 항상 마지막에 확인해서 주행 명령을 덮어쓴다.
-      if (have_station_ && last_station_.found && last_station_.marker_id == target_marker_id_) {
-        RCLCPP_INFO(get_logger(), "도착 마커(id=%d) 인식 — 정지", target_marker_id_);
+      // 마커는 트랙이 짧으면 출발선에서부터 보이므로, ID 일치만으로는 도착 판정이 안 된다.
+      // solvePnP 기반 거리(y)는 근접 거리에서 부정확해서 실주행 중 8cm 임계값이 전혀
+      // 트리거되지 않고 마커와 충돌한 사례가 있었다 — 화면 내 마커 크기 비율(size_ratio,
+      // 캘리브레이션 영향을 받지 않음)이 docking_marker_size_ratio_ 이상이 되거나,
+      // 거리(y)가 docking_distance_m_ 이내가 되면(둘 중 하나) 도착으로 본다.
+      const bool size_close =
+        have_station_ && last_station_.found &&
+        !std::isnan(last_station_.size_ratio) &&
+        last_station_.size_ratio >= docking_marker_size_ratio_;
+      const bool distance_close =
+        have_station_ && last_station_.found &&
+        std::abs(last_station_.y) <= docking_distance_m_;
+
+      if (have_station_ && last_station_.found && last_station_.marker_id == target_marker_id_ &&
+        (size_close || distance_close))
+      {
+        RCLCPP_INFO(
+          get_logger(), "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지",
+          target_marker_id_, last_station_.y, last_station_.size_ratio);
         driving_ = false;
         cmd = geometry_msgs::msg::Twist();
       }
@@ -152,6 +212,15 @@ private:
   int8_t target_marker_id_;
   double line_lost_timeout_sec_;
   double input_watchdog_sec_;
+  double docking_distance_m_;
+  double docking_marker_size_ratio_;
+  double docking_approach_size_ratio_;
+  double docking_approach_linear_speed_;
+  double docking_steering_gain_x_;
+  double docking_steering_sign_x_;
+  double docking_steering_gain_yaw_;
+  double docking_steering_sign_yaw_;
+  double docking_max_angular_speed_;
 
   bool driving_ = false;
   bool have_line_error_ = false;
