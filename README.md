@@ -66,6 +66,11 @@ gesture-logistics-robot/
 │   ├── report.py                 #   analysis.json, analysis.md 저장
 │   └── prompts/                  #   프롬프트 템플릿 (cause.md)
 │
+├── dashboard/                    # 중앙 관제 웹 화면 - React + TypeScript + Vite                      [진행 중]
+│   ├── src/                      #   app · features(live, llm, scenario) · shared
+│   ├── .env.example              #   LLM·브리지 주소 등 설정 예시 (.env는 git 제외)
+│   └── package.json              #   npm run dev / build / typecheck
+│
 └── docs/                         # 계획안, 시스템 구조도, 클래스·시퀀스 다이어그램                   [예정]
 ```
 
