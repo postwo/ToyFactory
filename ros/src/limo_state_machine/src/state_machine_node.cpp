@@ -41,6 +41,10 @@ public:
     declare_parameter("docking_steering_gain_yaw", 0.6);
     declare_parameter("docking_steering_sign_yaw", 1.0);
     declare_parameter("docking_max_angular_speed", 0.3);
+    // 도킹 정지 후 전진한 만큼 그대로 후진해서 복귀한다. 오도메트리를 쓰지 않고
+    // 이 노드가 직접 발행한 cmd.linear.x를 매 control_loop(50ms)마다 적분해 이동 거리를
+    // 추정한다(바퀴 슬립 등으로 실제 거리와는 오차가 있을 수 있음 — 추후 /odom 연결 시 교체).
+    declare_parameter("reverse_linear_speed", 0.15);
 
     base_linear_speed_ = get_parameter("base_linear_speed").as_double();
     steering_gain_ = get_parameter("steering_gain").as_double();
@@ -58,6 +62,7 @@ public:
     docking_steering_gain_yaw_ = get_parameter("docking_steering_gain_yaw").as_double();
     docking_steering_sign_yaw_ = get_parameter("docking_steering_sign_yaw").as_double();
     docking_max_angular_speed_ = get_parameter("docking_max_angular_speed").as_double();
+    reverse_linear_speed_ = get_parameter("reverse_linear_speed").as_double();
 
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
 
@@ -98,21 +103,50 @@ private:
 
   void start_drive_callback(const std_msgs::msg::Bool::ConstSharedPtr msg)
   {
-    if (msg->data && !driving_) {
-      driving_ = true;
-      RCLCPP_INFO(get_logger(), "start signal received, state=DRIVING");
-    } else if (!msg->data && driving_) {
-      driving_ = false;
+    // /start_drive는 두 가지 뜻으로 겹쳐 쓴다: IDLE에서 true를 받으면 전진 출발,
+    // 도킹 후 DOCKED 상태에서 true를 받으면(전진과 동일한 "신호 받으면 움직인다" 패턴)
+    // 그제서야 후진을 시작한다. DRIVING/REVERSING 중의 true는 무시한다.
+    if (msg->data) {
+      if (state_ == State::IDLE) {
+        state_ = State::DRIVING;
+        traveled_distance_m_ = 0.0;
+        RCLCPP_INFO(get_logger(), "start signal received, state=DRIVING");
+      } else if (state_ == State::DOCKED) {
+        state_ = State::REVERSING;
+        reversed_distance_m_ = 0.0;
+        RCLCPP_INFO(
+          get_logger(), "start signal received, state=REVERSING (목표 %.3fm)",
+          traveled_distance_m_);
+      }
+    } else if (state_ != State::IDLE) {
+      state_ = State::IDLE;
       RCLCPP_INFO(get_logger(), "stop signal received, state=IDLE");
     }
   }
 
   void control_loop()
   {
+    // timer가 50ms 주기로 돌므로, 이동 거리 적분에도 같은 값을 쓴다.
+    constexpr double kDtSec = 0.05;
+
     // 시작 상태는 정지. 정지 조건은 항상 마지막에 덮어써서 주행 명령을 이긴다.
     geometry_msgs::msg::Twist cmd;  // 기본값: 정지(0,0)
 
-    if (driving_) {
+    if (state_ == State::REVERSING) {
+      // 도킹 지점에서 전진한 거리(traveled_distance_m_)만큼 후진한다. 후진 중에는
+      // line_error/station을 보지 않고 직진만 한다 — 카메라가 전방을 보므로 후진 경로를
+      // 시각적으로 교정할 입력이 없다.
+      cmd.linear.x = -reverse_linear_speed_;
+      cmd.angular.z = 0.0;
+      reversed_distance_m_ += reverse_linear_speed_ * kDtSec;
+
+      if (reversed_distance_m_ >= traveled_distance_m_) {
+        RCLCPP_INFO(
+          get_logger(), "후진 완료(%.3fm) — 정지", reversed_distance_m_);
+        state_ = State::IDLE;
+        cmd = geometry_msgs::msg::Twist();
+      }
+    } else if (state_ == State::DRIVING) {
       const bool line_stale =
         !have_line_error_ ||
         (now() - last_line_error_time_).seconds() > input_watchdog_sec_;
@@ -132,7 +166,7 @@ private:
         RCLCPP_WARN_THROTTLE(
           get_logger(), *get_clock(), 1000,
           "line_error 입력 끊김 — 정지");
-        driving_ = false;
+        state_ = State::IDLE;
       } else if (approaching_marker) {
         // ArUco로 직접 마커 중심에 정렬하며 접근(비주얼 서보잉) — line_error는 이 구간에서
         // 쓰지 않는다. x(마커 기준 좌우 오프셋)와 yaw(마커 기준 회전)를 0으로 줄이는
@@ -161,7 +195,7 @@ private:
           RCLCPP_WARN_THROTTLE(
             get_logger(), *get_clock(), 1000,
             "라인을 %.1f초 넘게 못 찾음 — 정지", line_lost_timeout_sec_);
-          driving_ = false;
+          state_ = State::IDLE;
         } else {
           cmd.linear.x = base_linear_speed_ * 0.5;
           cmd.angular.z = 0.0;
@@ -171,6 +205,9 @@ private:
       if (last_line_error_.found) {
         line_lost_since_.reset();
       }
+
+      // 이번 tick에 실제로 명령한 전진 속도를 적산 — 도착 후 같은 거리만큼 후진하는 데 쓴다.
+      traveled_distance_m_ += cmd.linear.x * kDtSec;
 
       // 도착 판정 — 항상 마지막에 확인해서 주행 명령을 덮어쓴다.
       // 마커는 트랙이 짧으면 출발선에서부터 보이므로, ID 일치만으로는 도착 판정이 안 된다.
@@ -190,14 +227,16 @@ private:
         (size_close || distance_close))
       {
         RCLCPP_INFO(
-          get_logger(), "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지",
-          target_marker_id_, last_station_.y, last_station_.size_ratio);
-        driving_ = false;
+          get_logger(),
+          "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지, "
+          "후진은 /start_drive 신호 대기(%.3fm)",
+          target_marker_id_, last_station_.y, last_station_.size_ratio, traveled_distance_m_);
+        state_ = State::DOCKED;
         cmd = geometry_msgs::msg::Twist();
       }
     }
 
-    if (!driving_) {
+    if (state_ == State::IDLE || state_ == State::DOCKED) {
       cmd = geometry_msgs::msg::Twist();
       line_lost_since_.reset();
     }
@@ -221,8 +260,13 @@ private:
   double docking_steering_gain_yaw_;
   double docking_steering_sign_yaw_;
   double docking_max_angular_speed_;
+  double reverse_linear_speed_;
 
-  bool driving_ = false;
+  enum class State { IDLE, DRIVING, DOCKED, REVERSING };
+  State state_ = State::IDLE;
+  double traveled_distance_m_ = 0.0;
+  double reversed_distance_m_ = 0.0;
+
   bool have_line_error_ = false;
   bool have_station_ = false;
   limo_msgs::msg::LineError last_line_error_;
