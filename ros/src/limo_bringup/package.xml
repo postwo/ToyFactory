@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>limo_bringup</name>
+  <version>0.0.0</version>
+  <description>
+    주행에 필요한 노드를 한 번에 띄우는 launch 파일 모음. real_launch.py는 LIMO 하드웨어
+    bringup(wego 패키지, ~/wego_ws)과 limo_line_tracer/limo_station/limo_state_machine을
+    함께 실행한다 - 실행 전 ~/wego_ws/install/setup.bash도 source돼 있어야 한다.
+  </description>
+  <maintainer email="dev-learning1@todo.todo">dev-learning1</maintainer>
+  <license>BSD</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>limo_line_tracer</exec_depend>
+  <exec_depend>limo_station</exec_depend>
+  <exec_depend>limo_state_machine</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
