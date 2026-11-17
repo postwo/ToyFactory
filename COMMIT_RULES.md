@@ -56,6 +56,7 @@
 | `rl` | `unity/ml-agents/` (강화학습 설정·학습 결과) |
 | `scenarios` | `scenarios/` (자동 회귀 테스트, 가짜 퍼블리셔) |
 | `analysis` | `analysis/` (rosbag 요약, Ollama 원인 분석) |
+| `dashboard` | `dashboard/` (중앙 관제 웹 화면) |
 | `docs` | `docs/` 문서 작업 (이때는 `type`도 보통 `docs`) |
 
 루트 문서(`README.md`, `CONVENTIONS.md`, `COMMIT_RULES.md`)만 고치는 커밋은 scope를 생략한다. (`docs: ...`)

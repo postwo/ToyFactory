@@ -1,0 +1,246 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <optional>
+
+#include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+
+#include <limo_msgs/msg/line_error.hpp>
+#include <limo_msgs/msg/station_marker.hpp>
+
+using namespace std::chrono_literals;
+
+// 아주 축소된 상태 머신: "신호를 받으면 출발지에서 도착지까지 라인을 따라 주행"만 한다.
+// 계획안 부록 A의 HandAction/StateEvent 등 전체 메시지 체계는 아직 연결하지 않았다 —
+// 지금은 시작 신호를 /start_drive(std_msgs/Bool)로 단순화했고, 상태 전이 로깅(/state_event)과
+// YOLO 기반 정지(사람/정지 표지판)는 다음 단계다. /cmd_vel은 이 노드만 발행한다(계획안 원칙).
+class StateMachineNode : public rclcpp::Node
+{
+public:
+  StateMachineNode()
+  : Node("limo_state_machine_node")
+  {
+    declare_parameter("base_linear_speed", 0.15);
+    declare_parameter("steering_gain", 1.0);
+    declare_parameter("steering_sign", -1.0);
+    declare_parameter("max_angular_speed", 1.0);
+    declare_parameter("target_marker_id", 4);
+    declare_parameter("line_lost_timeout_sec", 1.0);
+    declare_parameter("input_watchdog_sec", 1.0);
+    declare_parameter("docking_distance_m", 0.08);
+    declare_parameter("docking_marker_size_ratio", 0.4);
+    declare_parameter("docking_approach_size_ratio", 0.25);
+    declare_parameter("docking_approach_linear_speed", 0.08);
+    // 마커 기준 x(좌우 오프셋, m)/yaw(회전, rad)로 마커 중심에 정렬하며 접근한다.
+    // station_node.cpp에 명시돼 있듯 이 축의 부호는 실측 검증된 적이 없다 — 실주행 중
+    // 반대 방향으로 틀면 해당 sign 파라미터를 -1배 해서 뒤집는다.
+    declare_parameter("docking_steering_gain_x", 2.0);
+    declare_parameter("docking_steering_sign_x", 1.0);
+    declare_parameter("docking_steering_gain_yaw", 0.6);
+    declare_parameter("docking_steering_sign_yaw", 1.0);
+    declare_parameter("docking_max_angular_speed", 0.3);
+
+    base_linear_speed_ = get_parameter("base_linear_speed").as_double();
+    steering_gain_ = get_parameter("steering_gain").as_double();
+    steering_sign_ = get_parameter("steering_sign").as_double();
+    max_angular_speed_ = get_parameter("max_angular_speed").as_double();
+    target_marker_id_ = static_cast<int8_t>(get_parameter("target_marker_id").as_int());
+    line_lost_timeout_sec_ = get_parameter("line_lost_timeout_sec").as_double();
+    input_watchdog_sec_ = get_parameter("input_watchdog_sec").as_double();
+    docking_distance_m_ = get_parameter("docking_distance_m").as_double();
+    docking_marker_size_ratio_ = get_parameter("docking_marker_size_ratio").as_double();
+    docking_approach_size_ratio_ = get_parameter("docking_approach_size_ratio").as_double();
+    docking_approach_linear_speed_ = get_parameter("docking_approach_linear_speed").as_double();
+    docking_steering_gain_x_ = get_parameter("docking_steering_gain_x").as_double();
+    docking_steering_sign_x_ = get_parameter("docking_steering_sign_x").as_double();
+    docking_steering_gain_yaw_ = get_parameter("docking_steering_gain_yaw").as_double();
+    docking_steering_sign_yaw_ = get_parameter("docking_steering_sign_yaw").as_double();
+    docking_max_angular_speed_ = get_parameter("docking_max_angular_speed").as_double();
+
+    cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
+
+    rclcpp::QoS best_effort_qos(1);
+    best_effort_qos.best_effort();
+
+    line_error_sub_ = create_subscription<limo_msgs::msg::LineError>(
+      "/line_error", best_effort_qos,
+      std::bind(&StateMachineNode::line_error_callback, this, std::placeholders::_1));
+
+    station_sub_ = create_subscription<limo_msgs::msg::StationMarker>(
+      "/station", best_effort_qos,
+      std::bind(&StateMachineNode::station_callback, this, std::placeholders::_1));
+
+    start_drive_sub_ = create_subscription<std_msgs::msg::Bool>(
+      "/start_drive", rclcpp::QoS(10),
+      std::bind(&StateMachineNode::start_drive_callback, this, std::placeholders::_1));
+
+    // 계획안 부록 A: /cmd_vel은 상태 머신이 20Hz로 발행한다.
+    timer_ = create_wall_timer(50ms, std::bind(&StateMachineNode::control_loop, this));
+
+    RCLCPP_INFO(get_logger(), "limo_state_machine_node ready, state=IDLE");
+  }
+
+private:
+  void line_error_callback(const limo_msgs::msg::LineError::ConstSharedPtr msg)
+  {
+    last_line_error_ = *msg;
+    have_line_error_ = true;
+    last_line_error_time_ = now();
+  }
+
+  void station_callback(const limo_msgs::msg::StationMarker::ConstSharedPtr msg)
+  {
+    last_station_ = *msg;
+    have_station_ = true;
+  }
+
+  void start_drive_callback(const std_msgs::msg::Bool::ConstSharedPtr msg)
+  {
+    if (msg->data && !driving_) {
+      driving_ = true;
+      RCLCPP_INFO(get_logger(), "start signal received, state=DRIVING");
+    } else if (!msg->data && driving_) {
+      driving_ = false;
+      RCLCPP_INFO(get_logger(), "stop signal received, state=IDLE");
+    }
+  }
+
+  void control_loop()
+  {
+    // 시작 상태는 정지. 정지 조건은 항상 마지막에 덮어써서 주행 명령을 이긴다.
+    geometry_msgs::msg::Twist cmd;  // 기본값: 정지(0,0)
+
+    if (driving_) {
+      const bool line_stale =
+        !have_line_error_ ||
+        (now() - last_line_error_time_).seconds() > input_watchdog_sec_;
+
+      // 마커가 이미 화면의 docking_approach_size_ratio_ 이상을 차지할 만큼 가까워지면,
+      // line_error는 더 이상 믿지 않는다 — line_tracer의 ROI는 화면 하단 고정 영역이라
+      // 마커의 검은 면이 접근 중 그 영역을 스치며 테이프로 오인되어 급격히 틀어지는
+      // 사고가 실제로 관측됐다(마커 근접 시에만 반복되는 우회전). 이 구간에서는 조향을
+      // 끄고 저속 직진만 하다가, 기존 도착 판정(아래)이 정지시킨다.
+      const bool approaching_marker =
+        have_station_ && last_station_.found &&
+        last_station_.marker_id == target_marker_id_ &&
+        !std::isnan(last_station_.size_ratio) &&
+        last_station_.size_ratio >= docking_approach_size_ratio_;
+
+      if (line_stale) {
+        RCLCPP_WARN_THROTTLE(
+          get_logger(), *get_clock(), 1000,
+          "line_error 입력 끊김 — 정지");
+        driving_ = false;
+      } else if (approaching_marker) {
+        // ArUco로 직접 마커 중심에 정렬하며 접근(비주얼 서보잉) — line_error는 이 구간에서
+        // 쓰지 않는다. x(마커 기준 좌우 오프셋)와 yaw(마커 기준 회전)를 0으로 줄이는
+        // 방향으로 조향한다.
+        double angular =
+          docking_steering_sign_x_ * docking_steering_gain_x_ * last_station_.x +
+          docking_steering_sign_yaw_ * docking_steering_gain_yaw_ * last_station_.yaw;
+        angular = std::clamp(angular, -docking_max_angular_speed_, docking_max_angular_speed_);
+        cmd.linear.x = docking_approach_linear_speed_;
+        cmd.angular.z = angular;
+        line_lost_since_.reset();
+      } else if (last_line_error_.found) {
+        const double error = last_line_error_.error;
+        double angular = steering_sign_ * steering_gain_ * error;
+        angular = std::clamp(angular, -max_angular_speed_, max_angular_speed_);
+        cmd.linear.x = base_linear_speed_;
+        cmd.angular.z = angular;
+      } else {
+        // 라인을 잠깐 놓쳤을 때: 직전 방향으로 저속 직진. 오래 놓치면(fail_ratio 반영은
+        // 추후 단계) line_lost_timeout_sec_만큼 지나면 정지한다. 지금은 found=false가
+        // 들어온 시점부터 잰다 — 코너·탐색 같은 단계적 대응은 다음 단계 과제.
+        if (!line_lost_since_.has_value()) {
+          line_lost_since_ = now();
+        }
+        if ((now() - *line_lost_since_).seconds() > line_lost_timeout_sec_) {
+          RCLCPP_WARN_THROTTLE(
+            get_logger(), *get_clock(), 1000,
+            "라인을 %.1f초 넘게 못 찾음 — 정지", line_lost_timeout_sec_);
+          driving_ = false;
+        } else {
+          cmd.linear.x = base_linear_speed_ * 0.5;
+          cmd.angular.z = 0.0;
+        }
+      }
+
+      if (last_line_error_.found) {
+        line_lost_since_.reset();
+      }
+
+      // 도착 판정 — 항상 마지막에 확인해서 주행 명령을 덮어쓴다.
+      // 마커는 트랙이 짧으면 출발선에서부터 보이므로, ID 일치만으로는 도착 판정이 안 된다.
+      // solvePnP 기반 거리(y)는 근접 거리에서 부정확해서 실주행 중 8cm 임계값이 전혀
+      // 트리거되지 않고 마커와 충돌한 사례가 있었다 — 화면 내 마커 크기 비율(size_ratio,
+      // 캘리브레이션 영향을 받지 않음)이 docking_marker_size_ratio_ 이상이 되거나,
+      // 거리(y)가 docking_distance_m_ 이내가 되면(둘 중 하나) 도착으로 본다.
+      const bool size_close =
+        have_station_ && last_station_.found &&
+        !std::isnan(last_station_.size_ratio) &&
+        last_station_.size_ratio >= docking_marker_size_ratio_;
+      const bool distance_close =
+        have_station_ && last_station_.found &&
+        std::abs(last_station_.y) <= docking_distance_m_;
+
+      if (have_station_ && last_station_.found && last_station_.marker_id == target_marker_id_ &&
+        (size_close || distance_close))
+      {
+        RCLCPP_INFO(
+          get_logger(), "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지",
+          target_marker_id_, last_station_.y, last_station_.size_ratio);
+        driving_ = false;
+        cmd = geometry_msgs::msg::Twist();
+      }
+    }
+
+    if (!driving_) {
+      cmd = geometry_msgs::msg::Twist();
+      line_lost_since_.reset();
+    }
+
+    cmd_vel_pub_->publish(cmd);
+  }
+
+  double base_linear_speed_;
+  double steering_gain_;
+  double steering_sign_;
+  double max_angular_speed_;
+  int8_t target_marker_id_;
+  double line_lost_timeout_sec_;
+  double input_watchdog_sec_;
+  double docking_distance_m_;
+  double docking_marker_size_ratio_;
+  double docking_approach_size_ratio_;
+  double docking_approach_linear_speed_;
+  double docking_steering_gain_x_;
+  double docking_steering_sign_x_;
+  double docking_steering_gain_yaw_;
+  double docking_steering_sign_yaw_;
+  double docking_max_angular_speed_;
+
+  bool driving_ = false;
+  bool have_line_error_ = false;
+  bool have_station_ = false;
+  limo_msgs::msg::LineError last_line_error_;
+  limo_msgs::msg::StationMarker last_station_;
+  rclcpp::Time last_line_error_time_;
+  std::optional<rclcpp::Time> line_lost_since_;
+
+  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+  rclcpp::Subscription<limo_msgs::msg::LineError>::SharedPtr line_error_sub_;
+  rclcpp::Subscription<limo_msgs::msg::StationMarker>::SharedPtr station_sub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr start_drive_sub_;
+  rclcpp::TimerBase::SharedPtr timer_;
+};
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<StateMachineNode>());
+  rclcpp::shutdown();
+  return 0;
+}

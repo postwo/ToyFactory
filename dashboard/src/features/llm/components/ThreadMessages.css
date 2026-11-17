@@ -1,0 +1,36 @@
+.msg-sys { font-family: var(--mono); font-size: 11px; color: var(--ink-3); display: flex; gap: 8px; align-items: baseline; }
+.msg-sys::before { content: ""; width: 14px; height: 1px; background: var(--rule-2); flex: none; transform: translateY(-3px); }
+
+.msg-user { align-self: flex-end; max-width: 70%; background: var(--ink); color: var(--paper); padding: 8px 12px; font-size: 14px; }
+.msg-user .k { color: inherit; opacity: .7; display: block; }
+
+.card { border: 1px solid var(--rule-2); background: var(--paper); max-width: 760px; }
+.card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.card-h b { font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
+.card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.card-b p { margin: 0; max-width: 68ch; }
+.card ul { margin: 0; padding-left: 18px; }
+.card li { margin: 2px 0; }
+
+.who-ic { width: 18px; height: 18px; display: inline-grid; place-items: center; font-family: var(--mono); font-size: 10px; font-weight: 600; }
+.who-ic.ollama { background: var(--ink); color: var(--paper); }
+.who-ic.claude { background: var(--safety); color: #16191b; }
+
+.cause-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) 120px; gap: 10px; align-items: center; }
+.cause-line code { font-size: 14px; font-weight: 600; }
+.cause-line.r2 code { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.cause-desc { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+
+.verdict-line { font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 8px; }
+
+.esc { border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent); padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; max-width: 760px; }
+.esc b { color: var(--tone); }
+
+.approve { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--rule); padding-top: 8px; }
+.approve-hint { font-size: 12px; color: var(--ink-2); }
+
+.typing { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.typing i { display: inline-block; width: 5px; height: 5px; background: var(--ink-3); margin-left: 3px; animation: blink 1s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; }
+.typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 50% { opacity: .2; } }

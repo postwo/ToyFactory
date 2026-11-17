@@ -1,0 +1,36 @@
+/* 색·글꼴 토큰. 캔버스 렌더러(ThemePalette)도 이 값을 읽습니다. */
+:root {
+  color-scheme: light;
+  --paper: #e6e8e3; --sheet: #f3f4f0; --sunk: #dde0da; --ink: #16191b; --ink-2: #41474b; --ink-3: #5c6367;
+  --rule: #c6cac2; --rule-2: #9ea39c; --tape: #24282b;
+  --safety: #e2a900; --safety-ink: #6f5200; --kraft: #b98a4f; --kraft-2: #8a6131;
+  --go: #1d7a4c; --wait: #8a6100; --alert: #b4490a; --fault: #c4243a; --manual: #1d63c9; --hold: #4a5866; --on: #ffffff;
+  --sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #101214; --sheet: #171a1d; --sunk: #1f2327; --ink: #e8eae5; --ink-2: #b6bbb7; --ink-3: #8e9591;
+    --rule: #2b2f33; --rule-2: #454a4f; --tape: #d6d9d3;
+    --safety: #f2c230; --safety-ink: #f2c230; --kraft: #c99a5e; --kraft-2: #9c7240;
+    --go: #3ccf91; --wait: #f2c14e; --alert: #ff8a3d; --fault: #ff6b78; --manual: #5aa9ff; --hold: #aab6c3; --on: #0b0d0f;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #101214; --sheet: #171a1d; --sunk: #1f2327; --ink: #e8eae5; --ink-2: #b6bbb7; --ink-3: #8e9591;
+  --rule: #2b2f33; --rule-2: #454a4f; --tape: #d6d9d3;
+  --safety: #f2c230; --safety-ink: #f2c230; --kraft: #c99a5e; --kraft-2: #9c7240;
+  --go: #3ccf91; --wait: #f2c14e; --alert: #ff8a3d; --fault: #ff6b78; --manual: #5aa9ff; --hold: #aab6c3; --on: #0b0d0f;
+  color-scheme: dark;
+}
+
+/* 상태 색: 자식 요소는 var(--tone) 으로 받아 씁니다. */
+.t-go { --tone: var(--go); }
+.t-wait { --tone: var(--wait); }
+.t-alert { --tone: var(--alert); }
+.t-fault { --tone: var(--fault); }
+.t-manual { --tone: var(--manual); }
+.t-hold { --tone: var(--hold); }

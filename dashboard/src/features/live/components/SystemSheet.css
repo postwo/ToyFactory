@@ -1,0 +1,19 @@
+.cols2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.divided { border-top: 1px solid var(--rule); padding-top: 10px; }
+
+code.topic { font-size: 12px; }
+.sub { font-size: 11px; color: var(--ink-3); }
+td.age { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+td.right { text-align: right; }
+
+.prio { list-style: none; margin: 0; padding: 0; }
+.prio li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--ink-3); align-items: baseline; }
+.prio li:last-child { border-bottom: 0; }
+.prio li b { font-family: var(--mono); font-weight: 500; }
+.prio li em { font-style: normal; font-size: 11px; font-family: var(--mono); }
+.prio li.on { color: var(--ink); font-weight: 600; }
+.prio li.on b { background: var(--tone); color: var(--on); text-align: center; }
+
+@media (max-width: 640px) {
+  .cols2 { grid-template-columns: 1fr; }
+}

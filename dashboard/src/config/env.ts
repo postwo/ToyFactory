@@ -1,0 +1,76 @@
+/**
+ * 환경변수(.env 의 VITE_*)를 읽어 타입이 있는 설정 객체로 바꿉니다.
+ * 값이 없거나 형식이 틀리면 시작할 때 바로 알 수 있도록 예외를 던집니다.
+ */
+type RawEnv = Readonly<Record<string, string | undefined>>;
+
+export class EnvReader {
+  constructor(private readonly source: RawEnv) {}
+
+  string(key: string): string {
+    const value = this.source[key]?.trim();
+    if (!value) throw new Error(`환경변수 ${key} 가 설정되지 않았습니다. .env.example 을 참고하세요.`);
+    return value;
+  }
+
+  number(key: string): number {
+    const value = Number(this.string(key));
+    if (!Number.isFinite(value)) throw new Error(`환경변수 ${key} 는 숫자여야 합니다.`);
+    return value;
+  }
+
+  boolean(key: string): boolean {
+    const value = this.string(key).toLowerCase();
+    if (value === 'true' || value === '1') return true;
+    if (value === 'false' || value === '0') return false;
+    throw new Error(`환경변수 ${key} 는 true 또는 false 여야 합니다.`);
+  }
+}
+
+export interface OllamaConfig {
+  readonly host: string;
+  readonly model: string;
+  readonly numCtx: number;
+  readonly timeoutMs: number;
+  readonly retries: number;
+}
+
+export interface BridgeConfig {
+  readonly host: string;
+  readonly timeoutMs: number;
+}
+
+export interface AnalysisConfig {
+  readonly demoMode: boolean;
+  readonly dailyEscalationLimit: number;
+  readonly minConfidence: number;
+  readonly probeTimeoutMs: number;
+}
+
+export interface AppConfig {
+  readonly ollama: OllamaConfig;
+  readonly bridge: BridgeConfig;
+  readonly analysis: AnalysisConfig;
+}
+
+export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
+  return {
+    ollama: {
+      host: env.string('VITE_OLLAMA_HOST'),
+      model: env.string('VITE_OLLAMA_MODEL'),
+      numCtx: env.number('VITE_OLLAMA_NUM_CTX'),
+      timeoutMs: env.number('VITE_OLLAMA_TIMEOUT_MS'),
+      retries: env.number('VITE_OLLAMA_RETRIES'),
+    },
+    bridge: {
+      host: env.string('VITE_BRIDGE_HOST'),
+      timeoutMs: env.number('VITE_BRIDGE_TIMEOUT_MS'),
+    },
+    analysis: {
+      demoMode: env.boolean('VITE_DEMO_MODE'),
+      dailyEscalationLimit: env.number('VITE_ESCALATION_DAILY_LIMIT'),
+      minConfidence: env.number('VITE_ESCALATION_MIN_CONFIDENCE'),
+      probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),
+    },
+  };
+}
