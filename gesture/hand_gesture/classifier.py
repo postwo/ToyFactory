@@ -28,8 +28,10 @@ NO_HAND = Prediction(Gesture.NONE, 0.0)
 class GestureClassifier:
     """특징값 추출기 + scikit-learn 분류기 한 쌍. 저장할 때 둘의 버전을 함께 기록."""
 
-    def __init__(self, extractor=None, estimator=None):
+    def __init__(self, extractor=None, estimator=None, label_enum=Gesture):
+        """label_enum: 라벨 문자열을 되돌릴 Enum. 기본은 구판 Gesture."""
         # `or`를 쓰면 안 됨: 학습 전 RandomForest는 bool 판정(len) 자체가 오류
+        self.label_enum = label_enum
         self.extractor = HandShapeFeatures() if extractor is None else extractor
         self.estimator = RandomForestClassifier(n_jobs=-1, **TrainConfig().rf_params()) if estimator is None else estimator
         self.classes = []
@@ -46,7 +48,7 @@ class GestureClassifier:
         if len(set(y)) < 2:
             raise ValueError("라벨이 2종류 이상 있어야 학습할 수 있습니다.")
         self.estimator.fit(X, y)
-        self.classes = [Gesture(c) for c in self.estimator.classes_]
+        self.classes = [self.label_enum(c) for c in self.estimator.classes_]
         self._for_inference()
         return self
 
@@ -81,7 +83,7 @@ class GestureClassifier:
         self.meta = meta
 
     @classmethod
-    def load(cls, path, extractor=None):
+    def load(cls, path, extractor=None, label_enum=Gesture):
         if not os.path.exists(path):
             raise ModelLoadError(f"{path} 가 없습니다. train_model.py를 먼저 실행하세요.")
         try:
@@ -89,13 +91,13 @@ class GestureClassifier:
             estimator, classes, meta = bundle["estimator"], bundle["classes"], bundle["meta"]
         except Exception as e:  # 깨진 파일, 다른 형식, scikit-learn 버전 차이로 못 읽는 경우
             raise ModelLoadError(f"{path} 를 읽을 수 없습니다 ({type(e).__name__}: {e}). 이 PC에서 다시 학습하세요.") from e
-        obj = cls(extractor=extractor, estimator=estimator)
+        obj = cls(extractor=extractor, estimator=estimator, label_enum=label_enum)
         obj.meta = meta
         if obj.meta["feature"] != obj.extractor.signature:
             raise ModelMismatchError(
                 f"모델은 {obj.meta['feature']} 특징값으로 학습됐는데 현재는 {obj.extractor.signature}입니다. 다시 학습하세요.")
         try:
-            obj.classes = [Gesture(c) for c in classes]
+            obj.classes = [label_enum(c) for c in classes]
         except ValueError as e:
             raise ModelMismatchError(f"모델에 알 수 없는 라벨이 있습니다 ({e}). 다시 학습하세요.") from e
         obj._for_inference()
