@@ -31,6 +31,14 @@ gesture-logistics-robot/
 │   │   ├── visualize.py          #     화면 표시
 │   │   ├── errors.py             #     예외
 │   │   └── cli.py                #     실행 스크립트 공통
+│   ├── kit_transfer/             #   패키지 - 키트박스 적재(전달) 감지
+│   │   ├── zones.py              #     웹캠 구역 판정 (키트박스 / LIMO 적재)
+│   │   ├── zones.yaml            #     구역 좌표 (화면 비율)
+│   │   ├── observations.py       #     추적기 입력 (손, 화면 상태)
+│   │   ├── tracker.py            #     전달 추적 상태 머신 → KitEvent
+│   │   ├── events.py             #     KitEvent, 취소 사유
+│   │   ├── config.py             #     임계값 (0.5초 쥐기, 5초 제한)
+│   │   └── tests/                #     합성 테스트 (카메라 없이 실행)
 │   ├── tests/                    #   단위 테스트 (웹캠 없이 실행)
 │   ├── data/                     #   수집 데이터 (git 제외)
 │   └── models/                   #   MediaPipe 모델, 학습한 분류기 (git 제외)
