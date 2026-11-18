@@ -39,7 +39,7 @@ gesture-logistics-robot/
 │   │   ├── zones.py              #     웹캠 구역 판정 (키트박스 / LIMO 적재)
 │   │   ├── zones.yaml            #     구역 좌표 (화면 비율)
 │   │   ├── observations.py       #     추적기 입력 (손, 화면 상태)
-│   │   ├── box_presence.py      #     키트박스 구역의 박스 유무 (영상 차이)
+│   │   ├── box_presence.py       #     키트박스 구역의 박스 유무 (영상 차이)
 │   │   ├── tracker.py            #     전달 추적 상태 머신 → KitEvent
 │   │   ├── events.py             #     KitEvent, 취소 사유
 │   │   ├── config.py             #     임계값 (0.5초 쥐기, 5초 제한)
