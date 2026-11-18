@@ -14,6 +14,9 @@ gesture-logistics-robot/
 │   ├── collect_data.py           #   1단계: 손동작 데이터 수집
 │   ├── train_model.py            #   2단계: 분류기 학습 (회차 단위 교차 검증)
 │   ├── realtime_test.py          #   3단계: 실시간 확인
+│   ├── collect_kit_data.py       #   적재 감지: 박스 든 손 / 빈손 데이터 수집
+│   ├── record_kit_video.py       #   적재 감지: 손 검출 없이 영상만 녹화
+│   ├── extract_kit_video.py      #   적재 감지: 녹화 영상 → 관절 좌표 CSV
 │   ├── requirements.txt
 │   ├── hand_gesture/             #   패키지 (ROS 노드에서 그대로 import)
 │   │   ├── config.py             #     설정값
@@ -38,6 +41,8 @@ gesture-logistics-robot/
 │   │   ├── tracker.py            #     전달 추적 상태 머신 → KitEvent
 │   │   ├── events.py             #     KitEvent, 취소 사유
 │   │   ├── config.py             #     임계값 (0.5초 쥐기, 5초 제한)
+│   │   ├── collect.py            #     박스 든 손 / 빈손 수집 앱, 회차별 수집 조건 기록
+│   │   ├── recording.py          #     영상 녹화 앱, 영상 → 좌표 추출
 │   │   └── tests/                #     합성 테스트 (카메라 없이 실행)
 │   ├── tests/                    #   단위 테스트 (웹캠 없이 실행)
 │   ├── data/                     #   수집 데이터 (git 제외)
