@@ -11,12 +11,12 @@ gesture-logistics-robot/
 ├── Makefile                      # make check (정적 분석 + 테스트 + 시나리오 판정), make analyze        [예정]
 │
 ├── gesture/                      # 손동작 인식 (PC 3) - MediaPipe + 랜덤 포레스트                     [진행 중]
-│   ├── collect_data.py           #   1단계: 손동작 데이터 수집
-│   ├── train_model.py            #   2단계: 분류기 학습 (회차 단위 교차 검증)
-│   ├── realtime_test.py          #   3단계: 실시간 확인
-│   ├── collect_kit_data.py       #   적재 감지: 박스 든 손 / 빈손 데이터 수집
-│   ├── record_kit_video.py       #   적재 감지: 손 검출 없이 영상만 녹화
-│   ├── extract_kit_video.py      #   적재 감지: 녹화 영상 → 관절 좌표 CSV
+│   ├── collect_data.py           #   [구판 손동작 명령] 1단계: 손동작 데이터 수집
+│   ├── train_model.py            #   [구판 손동작 명령] 2단계: 분류기 학습 (회차 단위 교차 검증)
+│   ├── realtime_test.py          #   [구판 손동작 명령] 3단계: 실시간 확인
+│   ├── collect_kit_data.py       #   [적재 감지] 박스 든 손 / 빈손 데이터 수집
+│   ├── record_kit_video.py       #   [적재 감지] 손 검출 없이 영상만 녹화
+│   ├── extract_kit_video.py      #   [적재 감지] 녹화 영상 → 관절 좌표 CSV
 │   ├── requirements.txt
 │   ├── hand_gesture/             #   패키지 (ROS 노드에서 그대로 import)
 │   │   ├── config.py             #     설정값
