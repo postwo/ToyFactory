@@ -2,7 +2,7 @@
 from kit_transfer import (CancelReason, HandObservation, KitEventType,
                           SceneObservation, TransferConfig, TransferState,
                           TransferTracker)
-from synthetic import (BETWEEN, KIT_CENTER, LIMO_CENTER, OUTSIDE, ZONES,
+from kit_synthetic import (BETWEEN, KIT_CENTER, LIMO_CENTER, OUTSIDE, ZONES,
                        empty, hold, move, run)
 
 

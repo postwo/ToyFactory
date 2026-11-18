@@ -2,7 +2,7 @@
 import pytest
 
 from kit_transfer import KIT_BOX, LIMO_LOAD, ZoneError, Zones
-from synthetic import KIT_CENTER, LIMO_CENTER, BETWEEN, OUTSIDE, ZONES
+from kit_synthetic import KIT_CENTER, LIMO_CENTER, BETWEEN, OUTSIDE, ZONES
 
 
 def test_점이_속한_구역을_찾는다():
