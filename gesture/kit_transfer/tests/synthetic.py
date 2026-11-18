@@ -4,15 +4,15 @@ from kit_transfer import HandObservation, SceneObservation, TransferTracker, Zon
 FPS = 30.0
 STEP = 1.0 / FPS
 
-KIT_CENTER = (0.235, 0.75)    # 키트박스 구역 한가운데
-LIMO_CENTER = (0.765, 0.75)   # LIMO 적재 구역 한가운데
+KIT_CENTER = (0.765, 0.75)    # 키트박스 구역 한가운데
+LIMO_CENTER = (0.235, 0.75)   # LIMO 적재 구역 한가운데
 BETWEEN = (0.50, 0.75)        # 두 구역 사이 빈 간격
 OUTSIDE = (0.50, 0.15)        # 구역 밖 (화면 위쪽)
 
 ZONES = Zones.from_dict({
     "zones": {
-        "kit_box": {"label": "키트박스 구역", "x0": 0.05, "y0": 0.55, "x1": 0.42, "y1": 0.95},
-        "limo_load": {"label": "LIMO 적재 구역", "x0": 0.58, "y0": 0.55, "x1": 0.95, "y1": 0.95},
+        "kit_box": {"label": "키트박스 구역", "x0": 0.58, "y0": 0.55, "x1": 0.95, "y1": 0.95},
+        "limo_load": {"label": "LIMO 적재 구역", "x0": 0.05, "y0": 0.55, "x1": 0.42, "y1": 0.95},
     }
 })
 

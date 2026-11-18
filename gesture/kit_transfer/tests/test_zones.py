@@ -16,8 +16,8 @@ def test_구역_사이_빈_간격은_어느_구역도_아니다():
 
 
 def test_경계선_위는_안쪽으로_본다():
-    assert ZONES.which(0.05, 0.55) == KIT_BOX
-    assert ZONES.which(0.42, 0.95) == KIT_BOX
+    assert ZONES.which(0.58, 0.55) == KIT_BOX
+    assert ZONES.which(0.95, 0.95) == KIT_BOX
 
 
 def test_구역_사이에_손_하나_정도_간격이_있다():
