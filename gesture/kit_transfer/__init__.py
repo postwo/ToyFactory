@@ -7,6 +7,7 @@ MediaPipe 가 내는 손 정보를 받아 `/kit_event` 로 나갈 판단을 한�
     box_presence  키트박스 구역의 박스 유무 (BoxPresence)
     observations  추적기 입력 (HandObservation, SceneObservation)
     tracker       전달 추적 상태 머신 (TransferTracker)
+    release       손 놓기 판정, 화각을 LIMO 위로 좁힌 판 (ReleaseTracker)
     events        결과 (KitEvent, KitEventType, CancelReason)
     config        임계값 (TransferConfig)
 """
@@ -14,6 +15,7 @@ from .box_presence import BoxPresence, BoxPresenceConfig, zone_patch
 from .config import TransferConfig
 from .events import CancelReason, KitEvent, KitEventType
 from .observations import HandObservation, SceneObservation, largest
+from .release import ReleaseConfig, ReleaseState, ReleaseTracker, finger_curl
 from .tracker import TransferState, TransferTracker
 from .zones import KIT_BOX, LIMO_LOAD, Zone, ZoneError, Zones
 
@@ -22,5 +24,6 @@ __all__ = [
     "TransferConfig", "CancelReason", "KitEvent", "KitEventType",
     "HandObservation", "SceneObservation", "largest",
     "TransferState", "TransferTracker",
+    "ReleaseConfig", "ReleaseState", "ReleaseTracker", "finger_curl",
     "KIT_BOX", "LIMO_LOAD", "Zone", "ZoneError", "Zones",
 ]
