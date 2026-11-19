@@ -12,7 +12,7 @@ from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
 
 from .config import TrainConfig
 from .errors import DatasetError
-from .labels import DANGEROUS_CONFUSIONS, Gesture
+from .labels import DANGEROUS_CONFUSIONS, label_values
 
 @dataclass
 class EvaluationReport:
@@ -20,6 +20,8 @@ class EvaluationReport:
     y_pred: np.ndarray
     n_splits: int
     labels: list = field(default_factory=list)
+    # 라벨 집합마다 위험한 혼동이 다르다. 기본은 구판 손동작용
+    dangerous_confusions: tuple = DANGEROUS_CONFUSIONS
 
     @property
     def accuracy(self):
@@ -33,7 +35,7 @@ class EvaluationReport:
         """[(정답, 예측, 횟수)] 중 0이 아닌 것."""
         cm, idx = self.confusion, {name: i for i, name in enumerate(self.labels)}
         out = []
-        for t, p in DANGEROUS_CONFUSIONS:
+        for t, p in self.dangerous_confusions:
             if t.value in idx and p.value in idx and (n := int(cm[idx[t.value], idx[p.value]])):
                 out.append((t.value, p.value, n))
         return out
@@ -49,8 +51,11 @@ class EvaluationReport:
         bad = self.dangerous()
         if bad:
             lines += [f"[경고] {t}를 {p}로 {n}번 예측. 두 라벨 데이터를 더 모으세요." for t, p, n in bad]
-        else:
+        elif self.dangerous_confusions is DANGEROUS_CONFUSIONS:
             lines.append("위험한 혼동(주먹↔손 펴기, 주먹→엄지 척, 그 밖→엄지 척·OK 사인) 없음")
+        elif self.dangerous_confusions:
+            pairs = ", ".join(f"{t.value}→{p.value}" for t, p in self.dangerous_confusions)
+            lines.append(f"위험한 혼동({pairs}) 없음")
         return "\n".join(lines)
 
 
@@ -74,8 +79,12 @@ class SessionCrossValidator:
         cv = StratifiedGroupKFold(n_splits=n, shuffle=True, random_state=self.seed)
         return n, list(cv.split(samples.world, samples.labels, samples.sessions))
 
-    def evaluate(self, samples, make_classifier, augmenter=None):
-        """make_classifier(): 새 GestureClassifier. augmenter는 학습 fold에만 적용."""
+    def evaluate(self, samples, make_classifier, augmenter=None, labels=None, dangerous=None):
+        """make_classifier(): 새 GestureClassifier. augmenter는 학습 fold에만 적용.
+
+        labels: 보고서에 쓸 라벨 집합. None 이면 구판 Gesture (기존 동작).
+        dangerous: 경고할 (정답, 예측) 쌍. None 이면 구판 목록, ()를 주면 검사하지 않음.
+        """
         n, folds = self.splits(samples)
         X_all = self.extractor.transform(samples.world, samples.handedness)
         pred = np.empty(len(samples), dtype=object)
@@ -87,8 +96,10 @@ class SessionCrossValidator:
                 X_train = self.extractor.transform(w, h)
             clf = make_classifier().fit(X_train, y_train)
             pred[test_idx] = clf.predict_features(X_all[test_idx])
-        labels = [g.value for g in Gesture.trainable() if g.value in set(samples.labels)]
-        return EvaluationReport(samples.labels.astype(object), pred, n, labels)
+        present = set(samples.labels)
+        order = [v for v in label_values(labels) if v in present]
+        confusions = DANGEROUS_CONFUSIONS if dangerous is None else tuple(dangerous)
+        return EvaluationReport(samples.labels.astype(object), pred, n, order, confusions)
 
     def tune(self, samples, param_grid=None):
         """회차 단위 교차 검증으로 랜덤 포레스트 하이퍼파라미터 탐색. 가장 좋은 파라미터 dict 반환."""

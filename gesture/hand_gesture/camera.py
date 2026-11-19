@@ -26,6 +26,15 @@ class Frame:
     timestamp: float    # time.monotonic() 기준 초
 
 
+def crop_image(image, box):
+    """box (x0, y0, x1, y1, 화면 비율) 부분만 잘라 새 배열로. 1픽셀보다 작아지지 않게 함."""
+    h, w = image.shape[:2]
+    x0, y0, x1, y1 = box
+    c0, r0 = int(x0 * w), int(y0 * h)
+    c1, r1 = max(int(x1 * w), c0 + 1), max(int(y1 * h), r0 + 1)
+    return np.ascontiguousarray(image[r0:r1, c0:c1])
+
+
 class Camera:
     """OpenCV 카메라. FOURCC → 해상도 → fps 순서로 지정 (OpenCV가 열면서 포맷을 덮어쓰기 때문)."""
 
@@ -99,6 +108,8 @@ class Camera:
             return None
         if self.config.flip:
             image = cv2.flip(image, 1)
+        if self.config.crop is not None:
+            image = crop_image(image, self.config.crop)
         return Frame(image, time.monotonic())
 
     def _reconnect(self):

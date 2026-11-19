@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from .errors import DatasetError
-from .labels import Gesture
+from .labels import Gesture, label_values
 
 log = logging.getLogger(__name__)
 
@@ -97,8 +97,10 @@ class DatasetWriter:
 
 
 class LandmarkDataset:
-    def __init__(self, path):
+    def __init__(self, path, labels=None):
+        """labels: 읽어들일 라벨 집합. None 이면 구판 Gesture (기존 동작)."""
         self.path = path
+        self.labels = _KNOWN_LABELS if labels is None else set(label_values(labels))
 
     @property
     def exists(self):
@@ -125,7 +127,7 @@ class LandmarkDataset:
         coords = df[IMAGE_COLUMNS + WORLD_COLUMNS].apply(pd.to_numeric, errors="coerce")
         session = pd.to_numeric(df["session"], errors="coerce")
         ok = np.isfinite(coords.to_numpy(np.float64)).all(axis=1) & session.notna().to_numpy()
-        ok &= df["label"].isin(_KNOWN_LABELS).to_numpy() & df["handedness"].isin(["Left", "Right"]).to_numpy()
+        ok &= df["label"].isin(self.labels).to_numpy() & df["handedness"].isin(["Left", "Right"]).to_numpy()
         if (bad := int((~ok).sum())):
             log.warning("%s: 깨졌거나 알 수 없는 줄 %d개를 건너뜁니다 (전체 %d줄).", self.path, bad, total)
         df, coords, session = df[ok], coords[ok], session[ok]

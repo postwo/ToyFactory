@@ -11,9 +11,14 @@ gesture-logistics-robot/
 ├── Makefile                      # make check (정적 분석 + 테스트 + 시나리오 판정), make analyze        [예정]
 │
 ├── gesture/                      # 손동작 인식 (PC 3) - MediaPipe + 랜덤 포레스트                     [진행 중]
-│   ├── collect_data.py           #   1단계: 손동작 데이터 수집
-│   ├── train_model.py            #   2단계: 분류기 학습 (회차 단위 교차 검증)
-│   ├── realtime_test.py          #   3단계: 실시간 확인
+│   ├── collect_data.py           #   [구판 손동작 명령] 1단계: 손동작 데이터 수집
+│   ├── train_model.py            #   [구판 손동작 명령] 2단계: 분류기 학습 (회차 단위 교차 검증)
+│   ├── realtime_test.py          #   [구판 손동작 명령] 3단계: 실시간 확인
+│   ├── collect_kit_data.py       #   [적재 감지] 박스 든 손 / 빈손 데이터 수집
+│   ├── record_kit_video.py       #   [적재 감지] 손 검출 없이 영상만 녹화
+│   ├── extract_kit_video.py      #   [적재 감지] 녹화 영상 → 관절 좌표 CSV
+│   ├── train_kit_model.py        #   [적재 감지] 3단계: 학습 (박스 든 손 / 빈손)
+│   ├── kit_release_live.py       #   [적재 감지] LIMO 위 화각, 손 놓기 판정 실시간 확인 (--crop, --log)
 │   ├── requirements.txt
 │   ├── hand_gesture/             #   패키지 (ROS 노드에서 그대로 import)
 │   │   ├── config.py             #     설정값
@@ -31,6 +36,20 @@ gesture-logistics-robot/
 │   │   ├── visualize.py          #     화면 표시
 │   │   ├── errors.py             #     예외
 │   │   └── cli.py                #     실행 스크립트 공통
+│   ├── kit_transfer/             #   패키지 - 키트박스 적재(전달) 감지
+│   │   ├── zones.py              #     웹캠 구역 판정 (키트박스 / LIMO 적재)
+│   │   ├── zones.yaml            #     구역 좌표 (화면 비율)
+│   │   ├── observations.py       #     추적기 입력 (손, 화면 상태)
+│   │   ├── box_presence.py       #     키트박스 구역의 박스 유무 (영상 차이)
+│   │   ├── tracker.py            #     전달 추적 상태 머신 → KitEvent
+│   │   ├── release.py            #     손 놓기 판정 (LIMO 위 화각, 굽힘 + 손 높이) → KitEvent
+│   │   ├── release_app.py        #     놓기 판정 실시간 확인 앱
+│   │   ├── events.py             #     KitEvent, 취소 사유
+│   │   ├── config.py             #     임계값 (0.5초 쥐기, 5초 제한)
+│   │   ├── collect.py            #     박스 든 손 / 빈손 수집 앱, 회차별 수집 조건 기록
+│   │   ├── recording.py          #     영상 녹화 앱, 영상 → 좌표 추출
+│   │   ├── train.py              #     분류기 학습 → models/kit_rf.joblib
+│   │   └── tests/                #     합성 테스트 (카메라 없이 실행)
 │   ├── tests/                    #   단위 테스트 (웹캠 없이 실행)
 │   ├── data/                     #   수집 데이터 (git 제외)
 │   └── models/                   #   MediaPipe 모델, 학습한 분류기 (git 제외)

@@ -113,3 +113,17 @@ def test_env_rejects_bad_values():
                 {"GESTURE_CONFIRM_HOLD_SECONDS_NOPE": "1"}, {"GESTURE_COLLECT_COUNT": "0"}):
         with pytest.raises(ConfigError):
             GestureConfig.from_env(env)
+
+
+def test_camera_crop_from_env_and_validation():
+    import pytest
+    from hand_gesture.camera import crop_image
+    from hand_gesture.config import CameraConfig, GestureConfig
+    from hand_gesture.errors import ConfigError
+    c = GestureConfig.from_env({"GESTURE_CAMERA_CROP_X0": "0.25", "GESTURE_CAMERA_CROP_Y1": "0.5"}).camera
+    assert c.crop == (0.25, 0.0, 1.0, 0.5)
+    assert CameraConfig().crop is None
+    img = np.zeros((480, 640, 3), np.uint8)
+    assert crop_image(img, c.crop).shape == (240, 480, 3)
+    with pytest.raises(ConfigError):
+        CameraConfig(crop_x0=0.6, crop_x1=0.4)

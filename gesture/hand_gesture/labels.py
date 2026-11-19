@@ -80,6 +80,18 @@ _SPECS = {
 }
 
 
+def label_values(labels=None):
+    """라벨 집합 → 학습에 쓰는 문자열 목록.
+
+    labels 는 Enum 클래스(trainable()이 있으면 그것을 씀)나 멤버 목록. None 이면 구판 Gesture.
+    적재 감지처럼 다른 라벨 집합으로 같은 학습 부품을 쓰기 위해 둔다.
+    """
+    if labels is None:
+        labels = Gesture
+    members = labels.trainable() if hasattr(labels, "trainable") else list(labels)
+    return [getattr(m, "value", m) for m in members]
+
+
 # (정답, 예측) 중 하나라도 있으면 안 되는 혼동. 학습 결과 보고서가 경고함
 DANGEROUS_CONFUSIONS = (
     (Gesture.CLOSED, Gesture.OPEN),         # 정지하려다 출발

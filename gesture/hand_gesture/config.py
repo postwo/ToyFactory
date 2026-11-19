@@ -56,11 +56,25 @@ class CameraConfig:
     open_retries: int = 3               # 시작할 때 열기 재시도 횟수 (계획안: 3번 연속 실패하면 멈춤)
     reconnect_interval: float = 1.0     # 사용 중 끊기면 이 간격(초)으로 재연결 시도
     max_reconnects: object = field(default=None, metadata={"env": _optional_int})   # None이면 무한 재시도
+    # 화면 일부만 잘라 씀 (화면 비율 0~1, flip 뒤 기준). 적재 감지는 LIMO 위만 남김.
+    # 잘라 낸 부분만 MediaPipe에 들어가므로 손이 크게 잡힘. 줌으로 맞출 수 있으면 줌이 화질상 낫다
+    crop_x0: float = 0.0
+    crop_y0: float = 0.0
+    crop_x1: float = 1.0
+    crop_y1: float = 1.0
 
     def __post_init__(self):
         _check(self.width > 0 and self.height > 0 and self.fps > 0, "해상도와 fps는 양수여야 합니다.")
         _check(len(self.fourcc) == 4, "fourcc는 4글자여야 합니다 (예: MJPG).")
         _check(self.open_retries >= 1 and self.reconnect_interval > 0, "재시도 설정이 잘못됐습니다.")
+        _check(0.0 <= self.crop_x0 < self.crop_x1 <= 1.0 and 0.0 <= self.crop_y0 < self.crop_y1 <= 1.0,
+               "crop은 0 <= x0 < x1 <= 1, 0 <= y0 < y1 <= 1 이어야 합니다.")
+
+    @property
+    def crop(self):
+        """(x0, y0, x1, y1). 자르지 않으면 None."""
+        box = (self.crop_x0, self.crop_y0, self.crop_x1, self.crop_y1)
+        return None if box == (0.0, 0.0, 1.0, 1.0) else box
 
 
 @dataclass
