@@ -15,7 +15,7 @@ from .box_presence import BoxPresence, BoxPresenceConfig, zone_patch
 from .config import TransferConfig
 from .events import CancelReason, KitEvent, KitEventType
 from .observations import HandObservation, SceneObservation, largest
-from .release import ReleaseConfig, ReleaseState, ReleaseTracker, finger_curl
+from .release import ReleaseConfig, ReleaseState, ReleaseTracker, Verdict, finger_curl, judge
 from .tracker import TransferState, TransferTracker
 from .zones import KIT_BOX, LIMO_LOAD, Zone, ZoneError, Zones
 
@@ -24,6 +24,6 @@ __all__ = [
     "TransferConfig", "CancelReason", "KitEvent", "KitEventType",
     "HandObservation", "SceneObservation", "largest",
     "TransferState", "TransferTracker",
-    "ReleaseConfig", "ReleaseState", "ReleaseTracker", "finger_curl",
+    "ReleaseConfig", "ReleaseState", "ReleaseTracker", "Verdict", "finger_curl", "judge",
     "KIT_BOX", "LIMO_LOAD", "Zone", "ZoneError", "Zones",
 ]

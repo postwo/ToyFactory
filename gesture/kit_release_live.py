@@ -2,7 +2,8 @@
 
     python kit_release_live.py --crop 0.1,0.3,0.9,1.0 --log data/release_log.csv
 
-박스를 쥐고 LIMO 위로 가져와 손을 펴면 HANDED_OVER 가 나옵니다.
+박스를 쥐고 LIMO 위로 가져와 놓고 손을 펴며 빼면 HANDED_OVER, 편 손으로 와서 박스를 쥐고 가져가면
+CANCELLED(OUT_OF_ZONE) 입니다. 판정은 손이 화면 밖으로 나간 뒤에 나옵니다.
 --crop 은 화면 비율 x0,y0,x1,y1 로, LIMO 위만 남기고 잘라 냅니다 (웹캠 줌으로 맞췄으면 생략).
 a 로 KIT_READY 를 켜고 끕니다.
 """
@@ -28,15 +29,15 @@ def main():
     d = ReleaseConfig()
     parser.add_argument("--camera", help=f"카메라 번호 또는 장치 경로 (기본 {config.camera.device})")
     parser.add_argument("--crop", type=parse_crop, help="LIMO 위만 남길 구역 x0,y0,x1,y1 (화면 비율)")
-    parser.add_argument("--grip-curl", type=float, help=f"쥔 손으로 볼 굽힘 (기본 {d.grip_curl})")
-    parser.add_argument("--open-delta", type=float, help=f"이만큼 펴지면 놓기 (기본 {d.open_delta})")
+    parser.add_argument("--change-delta", type=float,
+                        help=f"LIMO 위 굽힘과 앞뒤 굽힘이 이만큼 달라야 판정 (기본 {d.change_delta})")
     parser.add_argument("--log", help="프레임별 굽힘·상태를 남길 CSV 경로")
     args = parser.parse_args()
 
     setup_logging()
     config.camera = override(config.camera, device=None if args.camera is None else parse_device(args.camera),
                              **(args.crop or {}))
-    release = override(d, grip_curl=args.grip_curl, open_delta=args.open_delta)
+    release = override(d, change_delta=args.change_delta)
     ReleaseLiveApp(config, release, args.log).run()
 
 
