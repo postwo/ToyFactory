@@ -1,4 +1,8 @@
-"""합성 손 좌표. 카메라 없이 전달 동작을 만들어 낸다."""
+"""합성 손 좌표와 박스 유무. 카메라 없이 전달 동작을 만들어 낸다.
+
+추적기가 '집었다'를 박스 유무로 판단하므로, 전달을 만들려면 손 좌표만으로는 모자라고
+박스가 언제 키트박스 구역을 떠났는지도 함께 줘야 한다. boxes() 가 그 타임라인을 만든다.
+"""
 from kit_transfer import HandObservation, SceneObservation, TransferTracker, Zones
 
 FPS = 30.0
@@ -8,6 +12,9 @@ KIT_CENTER = (0.765, 0.75)    # 키트박스 구역 한가운데
 LIMO_CENTER = (0.235, 0.75)   # LIMO 적재 구역 한가운데
 BETWEEN = (0.50, 0.75)        # 두 구역 사이 빈 간격
 OUTSIDE = (0.50, 0.15)        # 구역 밖 (화면 위쪽)
+
+BOX_THERE = SceneObservation(box_in_kit_zone=True)
+BOX_GONE = SceneObservation(box_in_kit_zone=False)
 
 ZONES = Zones.from_dict({
     "zones": {
@@ -39,15 +46,38 @@ def empty(seconds):
     return [[] for _ in range(n)]
 
 
+def boxes(*segments):
+    """(프레임들, 박스가 있는가) 쌍을 프레임마다의 SceneObservation 목록으로 편다.
+
+        reach = hold(KIT_CENTER, 0.5)
+        carry = move(KIT_CENTER, LIMO_CENTER, 1.0)
+        boxes((reach, True), (carry, False))    # 손이 나가면서 박스가 없어진다
+    """
+    out = []
+    for frames, present in segments:
+        out.extend([BOX_THERE if present else BOX_GONE] * len(frames))
+    return out
+
+
 def run(frames, scene=None, tracker=None, armed=True):
-    """프레임 목록을 흘려 넣고 (이벤트 목록, 추적기) 를 돌려준다."""
+    """프레임 목록을 흘려 넣고 (이벤트 목록, 추적기) 를 돌려준다.
+
+    scene 은 SceneObservation 하나(전체 구간 고정)이거나 프레임마다의 목록이다.
+    목록이 프레임보다 짧으면 마지막 값을 유지한다. 기본값은 '박스가 있다' 로,
+    이 상태만으로는 집었다고 확정되지 않으므로 전달이 성립하지 않는다.
+    """
     tracker = tracker or TransferTracker(ZONES)
     tracker.set_armed(armed)
-    scene = scene if scene is not None else SceneObservation(box_in_kit_zone=False)
+    if scene is None:
+        scene = SceneObservation()
     events = []
     t = 0.0
-    for hands in frames:
-        ev = tracker.update(t, hands, scene)
+    for i, hands in enumerate(frames):
+        if isinstance(scene, SceneObservation):
+            s = scene
+        else:
+            s = scene[min(i, len(scene) - 1)] if scene else SceneObservation()
+        ev = tracker.update(t, hands, s)
         if ev is not None:
             events.append(ev)
         t += STEP
