@@ -20,6 +20,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 "msg/LimoStatus.msg"
 "msg/LineError.msg"
 "msg/StationMarker.msg"
+"msg/HandoverEvent.msg"
+"msg/SuctionStatus.msg"
 DEPENDENCIES
 builtin_interfaces std_msgs)
 
