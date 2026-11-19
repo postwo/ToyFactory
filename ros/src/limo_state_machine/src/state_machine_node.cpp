@@ -9,13 +9,19 @@
 
 #include <limo_msgs/msg/line_error.hpp>
 #include <limo_msgs/msg/station_marker.hpp>
+#include <limo_msgs/msg/handover_event.hpp>
+#include <limo_msgs/msg/suction_status.hpp>
 
 using namespace std::chrono_literals;
 
 // 아주 축소된 상태 머신: "신호를 받으면 출발지에서 도착지까지 라인을 따라 주행"만 한다.
-// 계획안 부록 A의 HandAction/StateEvent 등 전체 메시지 체계는 아직 연결하지 않았다 —
-// 지금은 시작 신호를 /start_drive(std_msgs/Bool)로 단순화했고, 상태 전이 로깅(/state_event)과
-// YOLO 기반 정지(사람/정지 표지판)는 다음 단계다. /cmd_vel은 이 노드만 발행한다(계획안 원칙).
+// 계획안 부록 A의 StateEvent 등 전체 메시지 체계는 아직 연결하지 않았다.
+// 출발 신호는 /handover_event(limo_msgs/HandoverEvent) — MediaPipe 적재 감지 노드가
+// 박스를 LIMO에 올리는 전달 동작을 감지하면 HANDED_OVER를 보낸다(계획안 부록 A 그대로).
+// 도킹 후 후진 신호는 /suction_status(limo_msgs/SuctionStatus) — 흡착 매니퓰레이터가
+// 하역을 마치면(status=DONE) 후진을 시작한다. /start_drive(std_msgs/Bool)는 이제 수동
+// 정지(false → IDLE) 용도로만 남아 있다.
+// YOLO 기반 정지(사람/장애물)는 다음 단계다. /cmd_vel은 이 노드만 발행한다(계획안 원칙).
 class StateMachineNode : public rclcpp::Node
 {
 public:
@@ -77,6 +83,14 @@ public:
       "/station", best_effort_qos,
       std::bind(&StateMachineNode::station_callback, this, std::placeholders::_1));
 
+    handover_event_sub_ = create_subscription<limo_msgs::msg::HandoverEvent>(
+      "/handover_event", rclcpp::QoS(10),
+      std::bind(&StateMachineNode::handover_event_callback, this, std::placeholders::_1));
+
+    suction_status_sub_ = create_subscription<limo_msgs::msg::SuctionStatus>(
+      "/suction_status", best_effort_qos,
+      std::bind(&StateMachineNode::suction_status_callback, this, std::placeholders::_1));
+
     start_drive_sub_ = create_subscription<std_msgs::msg::Bool>(
       "/start_drive", rclcpp::QoS(10),
       std::bind(&StateMachineNode::start_drive_callback, this, std::placeholders::_1));
@@ -101,24 +115,37 @@ private:
     have_station_ = true;
   }
 
+  void handover_event_callback(const limo_msgs::msg::HandoverEvent::ConstSharedPtr msg)
+  {
+    // MediaPipe 적재 감지 노드가 보내는 전달 완료/취소 이벤트. HANDED_OVER만 출발을 트리거하고,
+    // CANCELLED(빈손·구역 밖·시간 초과 등)는 무시한다 — 계획안 "전달 감지 규칙".
+    // IDLE이 아닐 때 들어온 HANDED_OVER(이미 주행 중 등)도 무시한다.
+    if (msg->event == limo_msgs::msg::HandoverEvent::HANDED_OVER && state_ == State::IDLE) {
+      state_ = State::DRIVING;
+      traveled_distance_m_ = 0.0;
+      RCLCPP_INFO(get_logger(), "handover_event(HANDED_OVER) 수신, state=DRIVING");
+    }
+  }
+
+  void suction_status_callback(const limo_msgs::msg::SuctionStatus::ConstSharedPtr msg)
+  {
+    // 흡착 매니퓰레이터가 하역을 마치면(status=DONE) DOCKED 상태를 벗어나 후진을 시작한다.
+    // 5Hz로 계속 발행되는 상태값이라 "전환 감지"가 아니라 DOCKED일 때 들어온 DONE에 그대로
+    // 반응한다 — DOCKED를 벗어난 뒤(REVERSING 등)에는 상태 가드로 재트리거를 막는다.
+    if (msg->status == limo_msgs::msg::SuctionStatus::DONE && state_ == State::DOCKED) {
+      state_ = State::REVERSING;
+      reversed_distance_m_ = 0.0;
+      RCLCPP_INFO(
+        get_logger(), "suction_status(DONE) 수신, state=REVERSING (목표 %.3fm)",
+        traveled_distance_m_);
+    }
+  }
+
   void start_drive_callback(const std_msgs::msg::Bool::ConstSharedPtr msg)
   {
-    // /start_drive는 두 가지 뜻으로 겹쳐 쓴다: IDLE에서 true를 받으면 전진 출발,
-    // 도킹 후 DOCKED 상태에서 true를 받으면(전진과 동일한 "신호 받으면 움직인다" 패턴)
-    // 그제서야 후진을 시작한다. DRIVING/REVERSING 중의 true는 무시한다.
-    if (msg->data) {
-      if (state_ == State::IDLE) {
-        state_ = State::DRIVING;
-        traveled_distance_m_ = 0.0;
-        RCLCPP_INFO(get_logger(), "start signal received, state=DRIVING");
-      } else if (state_ == State::DOCKED) {
-        state_ = State::REVERSING;
-        reversed_distance_m_ = 0.0;
-        RCLCPP_INFO(
-          get_logger(), "start signal received, state=REVERSING (목표 %.3fm)",
-          traveled_distance_m_);
-      }
-    } else if (state_ != State::IDLE) {
+    // 출발(/handover_event)과 후진(/suction_status)이 각각 전담 토픽으로 옮겨갔으니,
+    // 이 토픽은 이제 수동 정지 훅으로만 쓴다: false를 받으면 바로 IDLE로 멈춘다.
+    if (!msg->data && state_ != State::IDLE) {
       state_ = State::IDLE;
       RCLCPP_INFO(get_logger(), "stop signal received, state=IDLE");
     }
@@ -277,6 +304,8 @@ private:
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
   rclcpp::Subscription<limo_msgs::msg::LineError>::SharedPtr line_error_sub_;
   rclcpp::Subscription<limo_msgs::msg::StationMarker>::SharedPtr station_sub_;
+  rclcpp::Subscription<limo_msgs::msg::HandoverEvent>::SharedPtr handover_event_sub_;
+  rclcpp::Subscription<limo_msgs::msg::SuctionStatus>::SharedPtr suction_status_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr start_drive_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
