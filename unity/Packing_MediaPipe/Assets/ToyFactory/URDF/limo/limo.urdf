@@ -1,19 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AgileX LIMO 간이 모델 (계획안 7장 '장면 구성' LIMO 항목)
+<!-- AgileX LIMO 아커만 조향 모델 (계획안 7장 '장면 구성' LIMO 항목)
 
-     실측 치수를 기본 도형(박스·원기둥)으로만 옮긴 모델이다. 메시 파일이 없어
-     URDF Importer 가 재질·경로를 다시 이어 줄 필요가 없고, 리포에도 텍스트만 들어간다.
+     치수와 링크·관절 이름은 AgileX 공식 limo_ros2(humble) 의
+     limo_description/urdf/limo_ackerman.xacro · limo_steering_hinge.xacro 를 따랐다.
+     나중에 공식 URDF 로 갈아 끼우더라도 우리 코드가 찾는 이름이 그대로 맞는다.
 
-       본체   322 x 200 x 90 mm   (바닥에서 55~145 mm)
-       바퀴   지름 90 mm, 폭 45 mm, 축간 200 mm, 좌우 175 mm
-       적재함 윗면  바닥에서 157 mm   <- 키트박스가 놓이는 면
-       카메라 앞쪽 155 mm, 높이 155 mm, 20도 아래를 봄 (라인과 마커를 함께 봄)
+       축간(wheelbase)  0.20 m
+       윤거(track)      0.14 m
+       바퀴             지름 0.09 m, 폭 0.045 m
+       조향 한계        ±30도 (±0.523599 rad)
+       최소 회전 반경   0.20 / tan(30도) ≒ 0.35 m
 
-     좌표는 ROS 관례(x 앞, y 왼쪽, z 위)다. URDF Importer 가 Unity 좌표로 바꿔 준다.
-     바퀴 관절은 continuous 로 두되, 처음에는 바퀴 물리 없이 LimoDriver 가 본체를
-     직접 움직인다(계획안 7장). 나중에 바퀴 구동으로 바꿀 때 이 관절을 그대로 쓴다.
+     공식 모델과 다르게 한 곳:
+       - 메시(.dae) 대신 기본 도형만 쓴다. 리포에 텍스트만 들어가고,
+         URDF Importer 가 재질·경로를 다시 이어 줄 일이 없다.
+       - 키트박스를 올리는 cargo_link 와 라인·마커를 보는 camera_link 를 더했다.
+         공식 모델에는 라이다·뎁스 카메라·IMU 가 있지만 우리는 쓰지 않는다.
+
+     좌표는 ROS 관례(x 앞, y 왼쪽, z 위)다. 앞바퀴는 조향 힌지에 달려 있고,
+     굴러가는 축(axis 0 1 0)과 조향 축(axis 0 0 1)이 따로다.
+
+     주행은 LimoDriver 가 맡는다. 계획안대로 처음에는 바퀴 물리 없이 본체만 옮기고,
+     조향 힌지와 바퀴는 보기용으로 돌린다. 배송지에서 키팅 구역으로는 후진으로 돌아온다.
 -->
-<robot name="limo">
+<robot name="limo_ackerman">
 
   <material name="limo_body">
     <color rgba="0.18 0.20 0.22 1" />
@@ -105,11 +115,29 @@
     </visual>
   </link>
 
-  <!-- 바퀴 네 개. 원기둥 축이 z 라서 rpy 로 눕혀 y(좌우) 축에 맞춘다 -->
-  <joint name="front_left_wheel_joint" type="continuous">
+  <!-- ───── 앞: 조향 힌지 + 바퀴 ───── -->
+
+  <joint name="left_steering_hinge_wheel" type="revolute">
     <parent link="base_link" />
+    <child link="left_steering_hinge" />
+    <origin xyz="0.100 0.070 -0.055" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523599" upper="0.523599" effort="5" velocity="0.5" />
+    <dynamics damping="1.0" friction="2.0" />
+  </joint>
+
+  <link name="left_steering_hinge">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00525" ixy="0" ixz="0" iyy="0.00035" iyz="0" izz="0.00525" />
+    </inertial>
+  </link>
+
+  <joint name="front_left_wheel" type="continuous">
+    <parent link="left_steering_hinge" />
     <child link="front_left_wheel_link" />
-    <origin xyz="0.100 0.0875 -0.055" rpy="0 0 0" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
     <axis xyz="0 1 0" />
   </joint>
 
@@ -134,10 +162,27 @@
     </collision>
   </link>
 
-  <joint name="front_right_wheel_joint" type="continuous">
+  <joint name="right_steering_hinge_wheel" type="revolute">
     <parent link="base_link" />
+    <child link="right_steering_hinge" />
+    <origin xyz="0.100 -0.070 -0.055" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="-0.523599" upper="0.523599" effort="5" velocity="0.5" />
+    <dynamics damping="1.0" friction="2.0" />
+  </joint>
+
+  <link name="right_steering_hinge">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <mass value="0.25" />
+      <inertia ixx="0.00525" ixy="0" ixz="0" iyy="0.00035" iyz="0" izz="0.00525" />
+    </inertial>
+  </link>
+
+  <joint name="front_right_wheel" type="continuous">
+    <parent link="right_steering_hinge" />
     <child link="front_right_wheel_link" />
-    <origin xyz="0.100 -0.0875 -0.055" rpy="0 0 0" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
     <axis xyz="0 1 0" />
   </joint>
 
@@ -162,17 +207,19 @@
     </collision>
   </link>
 
-  <joint name="rear_left_wheel_joint" type="continuous">
+  <!-- ───── 뒤: 구동 바퀴 ───── -->
+
+  <joint name="rear_left_wheel" type="continuous">
     <parent link="base_link" />
     <child link="rear_left_wheel_link" />
-    <origin xyz="-0.100 0.0875 -0.055" rpy="0 0 0" />
+    <origin xyz="-0.100 0.070 -0.055" rpy="0 0 0" />
     <axis xyz="0 1 0" />
   </joint>
 
   <link name="rear_left_wheel_link">
     <inertial>
       <origin xyz="0 0 0" rpy="1.5708 0 0" />
-      <mass value="0.25" />
+      <mass value="0.5" />
       <inertia ixx="0.00016875" ixy="0" ixz="0" iyy="0.00016875" iyz="0" izz="0.00025313" />
     </inertial>
     <visual>
@@ -190,17 +237,17 @@
     </collision>
   </link>
 
-  <joint name="rear_right_wheel_joint" type="continuous">
+  <joint name="rear_right_wheel" type="continuous">
     <parent link="base_link" />
     <child link="rear_right_wheel_link" />
-    <origin xyz="-0.100 -0.0875 -0.055" rpy="0 0 0" />
+    <origin xyz="-0.100 -0.070 -0.055" rpy="0 0 0" />
     <axis xyz="0 1 0" />
   </joint>
 
   <link name="rear_right_wheel_link">
     <inertial>
       <origin xyz="0 0 0" rpy="1.5708 0 0" />
-      <mass value="0.25" />
+      <mass value="0.5" />
       <inertia ixx="0.00016875" ixy="0" ixz="0" iyy="0.00016875" iyz="0" izz="0.00025313" />
     </inertial>
     <visual>

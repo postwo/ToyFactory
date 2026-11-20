@@ -73,14 +73,25 @@ sortingOrder 100)가 생기고, Text·Image·Button 이 배치된 채로 스크�
 3. 씬에 생긴 `limo` 로봇을 고른 뒤, LIMO 들여오기 창의 **선택한 LIMO 에 ROS 붙이기** 를 누릅니다.
 
 URDF 는 메시 없이 박스·원기둥만 쓰므로 STL·DAE 를 따로 넣거나 재질을 다시 이어 줄 일이
-없습니다. 치수는 실측값입니다.
+없습니다. **아커만 조향 모델**이고, 치수와 링크·관절 이름은 AgileX 공식
+`limo_ros2`(humble) 의 `limo_description/urdf/limo_ackerman.xacro` 를 따랐습니다. 나중에
+공식 URDF 로 갈아 끼워도 우리 코드가 찾는 이름이 그대로 맞습니다.
 
 | 항목 | 값 |
 | --- | --- |
 | 본체 | 322 × 200 × 90 mm (바닥에서 55~145 mm) |
-| 바퀴 | 지름 90 mm, 폭 45 mm, 축간 200 mm, 좌우 175 mm |
+| 바퀴 | 지름 90 mm, 폭 45 mm |
+| 축간(wheelbase) · 윤거(track) | 200 mm · **140 mm** |
+| 조향 | 앞 힌지 2개, **±30°** (`left/right_steering_hinge_wheel`) |
+| 최소 회전 반경 | 0.20 / tan(30°) ≒ **0.35 m** |
 | 적재함 윗면 | 바닥에서 157 mm — 키트박스가 놓이는 면 |
 | 앞 카메라 | 앞 155 mm, 높이 155 mm, 20° 아래 (라인과 마커를 함께 봄) |
+
+> 공식 모델을 그대로 쓰고 싶으면 `.xacro` 를 평문 URDF 로 펴야 합니다. Unity URDF
+> Importer 는 `.xacro` 를 읽지 못합니다. 우분투 ROS 노트북에서
+> `ros2 run xacro xacro limo_ackerman.xacro > limo_ackerman.urdf` 를 돌리고,
+> `package://limo_description/meshes/...` 경로를 Unity 쪽으로 고친 뒤 `.dae` 메시도
+> 같이 가져오면 됩니다.
 
 ### 2. 기본 도형으로 만들기
 
@@ -91,18 +102,32 @@ ROS 붙이기가 URDF 로 불러온 로봇과 똑같이 동작합니다. 놓을 
 
 ## LIMO 주행 확인
 
-`LimoDriver` 가 `/cmd_vel` (geometry_msgs/Twist) 을 받아 움직입니다. 계획안 7장대로
-처음에는 바퀴 물리 없이 속도만 적용하고, 바퀴는 보기용으로만 굴립니다.
+`LimoDriver` 가 `/cmd_vel` (geometry_msgs/Twist) 을 받아 **아커만 조향**으로 움직입니다.
+계획안 7장대로 처음에는 바퀴 물리 없이 속도만 적용하고, 조향 힌지와 바퀴는 보기용으로만
+돌립니다.
 
-- `linear.x` → 앞뒤 (m/s), `angular.z` → 좌회전이 + (rad/s)
+- `linear.x` → 앞뒤 (m/s, **음수면 후진**), `angular.z` → 좌회전이 + (rad/s)
+- 받은 각속도를 자전거 모델로 조향각으로 바꿉니다. `조향각 = atan(각속도 × 축간 / 선속도)`
+- **속도가 0 이면 방향이 바뀌지 않습니다.** 아커만은 제자리 회전을 못 합니다
+- 안쪽 바퀴가 바깥쪽보다 더 꺾이는 아커만 기하까지 화면에 반영합니다
 - `0.5초` 동안 새 명령이 없으면 멈춥니다 (계획안 9장 입력 끊김). Inspector 에서 바꿉니다.
 - 뿌리에 `ArticulationBody` 가 있으면 `TeleportRoot` 로 옮겨 물리와 싸우지 않습니다.
 
 Play 를 누른 뒤 PC 2 에서 이렇게 보내 봅니다.
 
 ```bash
-ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}, angular: {z: 0.0}}"
+ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}, angular: {z: 0.4}}"
 ```
+
+후진 복귀는 `linear.x` 를 음수로 줍니다.
+
+```bash
+ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: -0.3}, angular: {z: 0.0}}"
+```
+
+**복귀는 돌아서지 않고 후진입니다.** 배송지에서 180° 돌려면 지름 0.7 m 이상이 필요한데
+경로가 막다른 길이라, 계획안대로 갈 때 전진·올 때 후진으로 둡니다. 그래서 바닥 라인의
+꺾이는 곳은 반경 0.35 m 이상으로 둥글게 그려야 합니다.
 
 ## LIMO 카메라 발행
 
