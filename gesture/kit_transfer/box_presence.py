@@ -19,9 +19,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from .observations import SceneObservation
-from .zones import KIT_BOX
+from .zones import KIT_BOX, Zone
 
 log = logging.getLogger(__name__)
+
+# 화각을 LIMO 적재함 위로 좁힌 판에서는 화면 전체가 적재함이라 구역을 나누지 않는다.
+WHOLE_FRAME = Zone("whole_frame", "화면 전체", 0.0, 0.0, 1.0, 1.0)
 
 
 @dataclass(frozen=True)
@@ -75,20 +78,40 @@ def zone_patch(frame, zone, grid):
 class BoxPresence:
     """기준 사진과 비교해 박스 유무를 알려 준다.
 
-        p = BoxPresence(zones)
-        p.arm(frame)                  # KIT_READY: 박스가 있는 상태를 기준으로 찍는다
+        p = BoxPresence(zones)                    # 키트박스 구역 (박스가 있는 모습을 기준으로)
+        p.arm(frame)                  # KIT_READY: 지금 모습을 기준으로 찍는다
         p.update(frame)               # 프레임마다. True=있음, False=없음, None=기준 없음
         tracker.update(t, hands, p.scene())
 
+    쓰는 자리가 둘이고, 기준 사진의 방향이 서로 반대다.
+
+        키트박스 구역    BoxPresence(zones)       박스가 **있는** 모습을 기준으로 찍어,
+                                                 많이 달라지면 "나갔다"
+        LIMO 적재함      BoxPresence.limo_deck()  **빈** 적재함을 기준으로 찍어,
+                                                 많이 달라지면 "생겼다"
+
     손이 구역을 지날 때는 차이가 크게 나므로, hand_in_zone=True 를 주면 판단을 멈추고
-    직전 값을 유지한다. 전달 추적이 '놓았는지'를 보는 시점에는 손이 LIMO 적재 구역에 있으므로
-    키트박스 구역은 비어 있고, 그때의 판단이 쓰인다.
+    직전 값을 유지한다. 두 자리 모두 판단이 쓰이는 시점에는 손이 그 구역에 없다 —
+    키트박스 구역은 손이 LIMO 로 간 뒤이고, LIMO 적재함은 손이 화면에서 나간 뒤다.
     """
 
-    def __init__(self, zones, config=None):
-        self.zones = zones
+    def __init__(self, where, config=None, reference_has_box=True, zone=KIT_BOX):
+        """where: Zones 모음(그러면 zone 이름의 구역을 본다) 또는 볼 구역 Zone 하나.
+
+        reference_has_box: 기준 사진에 박스가 있나. False 면 판단이 뒤집힌다.
+        """
+        self.zone = where if isinstance(where, Zone) else where[zone]
+        self.reference_has_box = bool(reference_has_box)
         self.config = config or BoxPresenceConfig()
         self.reset()
+
+    @classmethod
+    def limo_deck(cls, config=None, zone=None):
+        """LIMO 적재함용. 화각이 적재함 위만 보므로 기본은 화면 전체를 본다.
+
+        빈 적재함을 기준으로 찍으므로 arm() 은 **박스가 없을 때** 불러야 한다.
+        """
+        return cls(zone or WHOLE_FRAME, config, reference_has_box=False)
 
     def reset(self):
         self._reference = None
@@ -106,9 +129,9 @@ class BoxPresence:
         return self._present
 
     def arm(self, frame):
-        """지금 구역 모습을 '박스가 있는 상태'로 기준 삼는다."""
-        self._reference = zone_patch(frame, self.zones[KIT_BOX], self.config.grid)
-        self._present = True
+        """지금 구역 모습을 기준 삼는다 (박스가 있는 모습, limo_deck 이면 빈 모습)."""
+        self._reference = zone_patch(frame, self.zone, self.config.grid)
+        self._present = self.reference_has_box
         self._pending = None
         self._streak = 0
         self.change_ratio = 0.0
@@ -124,10 +147,11 @@ class BoxPresence:
         if hand_in_zone:
             return self._present      # 손이 가리는 동안은 직전 판단을 유지
 
-        patch = zone_patch(frame, self.zones[KIT_BOX], self.config.grid)
+        patch = zone_patch(frame, self.zone, self.config.grid)
         changed = np.abs(patch - self._reference) > self.config.pixel_threshold
         self.change_ratio = float(changed.mean())
-        guess = self.change_ratio <= self.config.change_ratio   # 덜 변했으면 박스가 그대로
+        # 덜 변했으면 기준 사진 그대로다. 그게 '있음'인지 '없음'인지는 기준 사진이 정한다.
+        guess = (self.change_ratio <= self.config.change_ratio) == self.reference_has_box
 
         if guess == self._present:
             self._pending, self._streak = None, 0
@@ -145,6 +169,10 @@ class BoxPresence:
     def scene(self):
         """전달 추적에 넣을 SceneObservation.
 
-        기준이 없으면 True 로 둔다. 모르는 상태에서 출발시키는 것보다 막는 쪽이 안전하다.
+        기준이 없을 때는 양쪽 다 **막는 쪽**으로 둔다. 키트박스 구역은 "박스가 그대로 있다"(True),
+        LIMO 적재함은 "박스가 안 올라왔다"(False) 가 막는 쪽이다. 모르는 상태에서 빈 LIMO 를
+        출발시키는 것보다, 기준을 못 찍었으면 아무 전달도 성립하지 않는 편이 안전하다.
         """
-        return SceneObservation(box_in_kit_zone=True if self._present is None else self._present)
+        if self.reference_has_box:
+            return SceneObservation(box_in_kit_zone=True if self._present is None else self._present)
+        return SceneObservation(box_on_limo_deck=False if self._present is None else self._present)
