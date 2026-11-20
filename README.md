@@ -64,12 +64,16 @@ gesture-logistics-robot/
 │   ├── limo_arm/                 #   로봇팔 제어 - MoveIt / 강화학습 정책 (Python)
 │   └── limo_bringup/             #   launch 파일, 파라미터 (sim.yaml, real.yaml, zones.yaml)
 │
-├── unity/                        # Unity 6.6 시뮬레이션 (PC 1)                                       [예정]
-│   ├── Assets/
-│   │   ├── Scripts/              #   LIMO 주행, 카메라 발행, 로봇팔 구동, 시뮬레이션 제어 서비스 (C#)
-│   │   ├── Scenes/               #   주행 맵, 강화학습 전용 장면
-│   │   └── URDF/                 #   LIMO, 로봇팔 URDF
-│   └── ml-agents/                #   로봇팔 손 뻗기 강화학습 설정 (PPO), 학습 결과 ONNX
+├── unity/                        # Unity 6 시뮬레이션 (PC 1)                                         [진행 중]
+│   ├── README.md                 #   ROS 연결 설정, LIMO 들여오기·주행 확인 절차
+│   ├── Packing_MediaPipe/        #   Unity 프로젝트 (6000.6.0f1 · URP)
+│   │   └── Assets/ToyFactory/
+│   │       ├── Scripts/          #     ROS 토픽 상수, LIMO 주행(/cmd_vel), 앞 카메라 발행 (C#)
+│   │       ├── Editor/           #     테이블 만들기, LIMO 들여오기, URDF 진단·복구 도구
+│   │       ├── URDF/fr5/         #     FR5 URDF + STL
+│   │       ├── URDF/limo/        #     LIMO URDF (실측 치수를 기본 도형으로 옮긴 모델)
+│   │       └── Textures/Markers/ #     ArUco 마커 텍스처 (ID 1·2·4)
+│   └── ml-agents/                #   흡착 손 뻗기 강화학습 설정 (PPO), 학습 결과 ONNX         [예정]
 │
 ├── scenarios/                    # 자동 회귀 테스트                                                  [예정]
 │   ├── run_scenario.py           #   시나리오 실행 + rosbag 기록
