@@ -65,11 +65,12 @@ gesture-logistics-robot/
 │   └── limo_bringup/             #   launch 파일, 파라미터 (sim.yaml, real.yaml, zones.yaml)
 │
 ├── unity/                        # Unity 6 시뮬레이션 (PC 1)                                         [진행 중]
-│   ├── README.md                 #   ROS 연결 설정, LIMO 들여오기·주행 확인 절차
+│   ├── README.md                 #   ROS 연결 설정, 관제 화면·LIMO 들여오기, 로봇 세우기
 │   ├── Packing_MediaPipe/        #   Unity 프로젝트 (6000.6.0f1 · URP)
 │   │   └── Assets/ToyFactory/
 │   │       ├── Scripts/          #     ROS 토픽 상수, LIMO 주행(/cmd_vel), 앞 카메라 발행 (C#)
-│   │       ├── Editor/           #     테이블 만들기, LIMO 들여오기, URDF 진단·복구 도구
+│   │       ├── Control/          #     중앙 관제 화면 - 상태 용어, 시연 소스, uGUI 패널 (C#)
+│   │       ├── Editor/           #     관제 화면·LIMO 올리기, URDF 로봇 세우기, 테이블, 진단
 │   │       ├── URDF/fr5/         #     FR5 URDF + STL
 │   │       ├── URDF/limo/        #     LIMO URDF (실측 치수를 기본 도형으로 옮긴 모델)
 │   │       └── Textures/Markers/ #     ArUco 마커 텍스처 (ID 1·2·4)
