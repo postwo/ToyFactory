@@ -89,9 +89,17 @@ URDF 는 메시 없이 박스·원기둥만 쓰므로 STL·DAE 를 따로 넣거
 
 > 공식 모델을 그대로 쓰고 싶으면 `.xacro` 를 평문 URDF 로 펴야 합니다. Unity URDF
 > Importer 는 `.xacro` 를 읽지 못합니다. 우분투 ROS 노트북에서
-> `ros2 run xacro xacro limo_ackerman.xacro > limo_ackerman.urdf` 를 돌리고,
-> `package://limo_description/meshes/...` 경로를 Unity 쪽으로 고친 뒤 `.dae` 메시도
-> 같이 가져오면 됩니다.
+> `ros2 run xacro xacro limo_ackerman.xacro > limo_ackerman.urdf` 를 돌리면 됩니다.
+
+**메시**: 공식 `.dae` 는 `limo_base.dae` 52 MB, `limo_wheel.dae` 11 MB 로 그대로 쓰기에
+너무 큽니다 (FR5 링크 7개를 다 합쳐도 12 MB 입니다). 폴리곤을 줄여서
+`URDF/limo/meshes/` 에 넣습니다. 받는 곳·줄이는 법·원점 주의사항은
+[`URDF/limo/meshes/README.md`](Packing_MediaPipe/Assets/ToyFactory/URDF/limo/meshes/README.md)
+에 있습니다.
+
+> 원본 `.dae` 를 `Assets/` 안에 두지 마세요. Unity 가 `Assets/` 아래 파일을 전부
+> 임포트해서, 52 MB COLLADA 하나에 한참 걸리고 `Library/` 가 불어납니다. 줄이기 전
+> 원본은 리포 밖에 두고, 줄인 결과만 `meshes/` 에 넣습니다.
 
 ### 2. 기본 도형으로 만들기
 
