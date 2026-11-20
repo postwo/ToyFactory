@@ -38,9 +38,17 @@ class SceneObservation:
 
     기본값이 True 인 것은 안전한 쪽이기 때문이다. 박스가 있다고 보면
     집었다고 확정할 수 없고, 따라서 빈 LIMO 를 출발시킬 수 없다.
+
+    box_on_limo_deck 은 화각을 LIMO 적재함 위로 좁힌 판에서 쓴다 (BoxPresence.limo_deck).
+    빈 적재함을 기준으로 찍어 박스가 생겼는지를 본다. 손 움직임이 '놓았다'고 해도
+    적재함에 박스가 안 보이면 전달이 성립하지 않는다 (M1: 빈손 오인 0회).
+
+    None 은 **정보 없음**이고, 그때 추적기는 이 근거를 아예 쓰지 않는다. False 와 다르다.
+    박스 유무를 연결하지 않고 손 움직임만으로 돌리는 경우가 있어 둘을 가른다.
     """
 
     box_in_kit_zone: bool = True
+    box_on_limo_deck: object = None     # True=있음, False=없음, None=정보 없음
 
 
 def largest(hands):

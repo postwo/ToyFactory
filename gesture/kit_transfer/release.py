@@ -34,10 +34,19 @@ MediaPipe 손 관절의 '움직임'으로 박스를 놓는 순간을 잡기로 �
 화면 전체가 LIMO 적재 구역이라는 전제다. 구역 판정은 하지 않는다.
 손 높이는 화면 비율 y (아래로 갈수록 큼) 다. 카메라가 LIMO 를 위에서 내려다본다는 전제다.
 
+손 움직임만으로는 빈손으로 주먹을 쥐고 들어와 펴고 나가는 것을 가를 수 없다. 그래서 적재함에
+박스가 실제로 올라왔는지를 함께 본다 (BoxPresence.limo_deck — 빈 적재함을 기준으로 찍어 박스가
+'생긴' 것을 본다). 손 움직임은 '놓았다'를 **제안**할 뿐이고, 박스 유무가 **거부권**을 가진다.
+적재함에 박스가 안 보이면 HANDED_OVER 가 나올 길이 없으므로, "빈손을 박스 든 손으로 오인 0회"(M1)가
+손 판정 성능과 무관하게 지켜진다. 반대 방향으로는 쓰지 않는다 — 박스가 보인다고 해서 손 움직임이
+'놓았다'가 아닌 것을 전달로 올리지는 않는다. 근거 하나가 막기만 하고 올리지는 못하게 두는 쪽이 안전하다.
+
 한계:
-- 빈손으로 주먹을 쥐고 들어와 펴고 나가면 HANDED_OVER 다. "빈 LIMO 출발 0회"(M1)를 구조로 막으려면
-  LIMO 위 박스 유무(box_presence.py) 같은 다른 근거를 함께 써야 한다.
 - 판정은 손이 나간 뒤에 나온다 (나간 뒤 lost_grace_seconds).
+- scene 을 주지 않으면(기본) 거부권 없이 손 움직임만으로 판정하므로 위 M1 보장이 없다.
+  빈손으로 주먹을 쥐고 펴면 HANDED_OVER 가 난다. 실제 셀에서는 반드시 연결해야 한다.
+- '가져감'(TAKEN) 에는 거부권을 걸지 않았다. 막아야 하는 것은 빈 LIMO 출발뿐이고,
+  취소를 박스 유무로 또 거르면 취소가 늦어지거나 빠지기만 한다.
 
 MediaPipe 를 import 하지 않는다. 손은 `.world` (21, 3) 와 `.center` (x, y) 만 있으면 되므로
 합성 손으로 전부 시험할 수 있고, update_curl() 로 로그의 굽힘·높이를 그대로 다시 돌려 볼 수도 있다.
@@ -167,6 +176,7 @@ class ReleaseTracker:
         self.config = config or ReleaseConfig()
         self._armed = False
         self._last = None           # 마지막으로 확정된 (Verdict, 내용). 다음 판정까지 남는다
+        self._scene = None          # 마지막으로 받은 화면 상태. 판정 시점의 값이 쓰인다
         self.reset()
 
     # ---- 상태 ----
@@ -196,30 +206,46 @@ class ReleaseTracker:
         return self._last
 
     @property
+    def box_on_deck(self):
+        """적재함에 박스가 보이나. True/False, 근거를 못 받았으면 None (화면 표시·거부권용)."""
+        return None if self._scene is None else self._scene.box_on_limo_deck
+
+    @property
     def armed(self):
         return self._armed
 
     def set_armed(self, armed):
-        """셀이 KIT_READY 로 바뀌면 True, 아니면 False. 바뀔 때마다 처음부터 다시 센다."""
+        """셀이 KIT_READY 로 바뀌면 True, 아니면 False. 바뀔 때마다 처음부터 다시 센다.
+
+        화면 상태도 버린다. 지난 LIMO 에 박스가 있었다는 판단이 다음 LIMO 의 전달을
+        허락하는 데 쓰이면 안 된다.
+        """
         armed = bool(armed)
         if armed != self._armed:
             self._armed = armed
             self._last = None
+            self._scene = None
             self.reset()
 
     # ---- 한 프레임 ----
 
-    def update(self, t, hands):
-        """프레임 하나를 넣는다. 확정된 이벤트가 있으면 KitEvent, 없으면 None."""
+    def update(self, t, hands, scene=None):
+        """프레임 하나를 넣는다. 확정된 이벤트가 있으면 KitEvent, 없으면 None.
+
+        scene: SceneObservation. box_on_limo_deck 이 False 면 '놓았다' 판정을 거부한다.
+        안 주면 손 움직임만으로 판정한다 (M1 보장 없음, 모듈 설명 참고).
+        """
         hand = _largest(hands or [])
         if hand is None:
-            return self.update_curl(t, None, None)
-        return self.update_curl(t, finger_curl(hand.world), float(hand.center[1]))
+            return self.update_curl(t, None, None, scene)
+        return self.update_curl(t, finger_curl(hand.world), float(hand.center[1]), scene)
 
-    def update_curl(self, t, raw_curl, y):
+    def update_curl(self, t, raw_curl, y, scene=None):
         """굽힘·높이로 직접 한 프레임 (손이 없으면 raw_curl=None). 로그 재생·시험용."""
         if not self._armed:
             return None
+        if scene is not None:
+            self._scene = scene
         self._measure(raw_curl)
         if self._curl is None:
             return self._missing(t)
@@ -259,6 +285,10 @@ class ReleaseTracker:
             self._last = (verdict, info)
         log.info("방문 판정 %s %s t=%.2f", verdict.name, info, t)
         if verdict is Verdict.PLACED:
+            if self.box_on_deck is False:
+                # 놓는 손짓은 맞는데 적재함이 비어 있다. 빈손으로 주먹을 쥐고 펴면 이렇게 보인다.
+                log.info("놓는 동작이었지만 적재함에 박스가 없다 → CANCELLED(NO_OBJECT) t=%.2f", t)
+                return KitEvent(t, KitEventType.CANCELLED, CancelReason.NO_OBJECT)
             return KitEvent(t, KitEventType.HANDED_OVER)
         if verdict is Verdict.TAKEN:
             return KitEvent(t, KitEventType.CANCELLED, CancelReason.OUT_OF_ZONE)

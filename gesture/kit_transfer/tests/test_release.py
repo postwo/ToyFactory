@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from kit_transfer import CancelReason, KitEventType
+from kit_transfer import CancelReason, KitEventType, SceneObservation
 from kit_transfer.release import ReleaseConfig, ReleaseState, ReleaseTracker, Verdict, finger_curl, judge
 
 FPS = 30.0
@@ -70,12 +70,13 @@ def gone(seconds):
     return [[] for _ in range(max(1, int(round(seconds * FPS))))]
 
 
-def run(seq, tracker=None, armed=True):
+def run(seq, tracker=None, armed=True, scene=None):
+    """scene 을 주면 매 프레임 같은 화면 상태를 넣는다 (안 주면 박스 유무를 안 보는 경우)."""
     tracker = tracker or ReleaseTracker()
     tracker.set_armed(armed)
     events = []
     for i, hands in enumerate(seq):
-        e = tracker.update(i * STEP, hands)
+        e = tracker.update(i * STEP, hands, scene)
         if e is not None:
             events.append(e)
     return events, tracker
@@ -88,6 +89,10 @@ def kinds(events):
 HANDED = (KitEventType.HANDED_OVER, CancelReason.NONE)
 TAKEN = (KitEventType.CANCELLED, CancelReason.OUT_OF_ZONE)
 TIMEOUT = (KitEventType.CANCELLED, CancelReason.TIMEOUT)
+NO_OBJECT = (KitEventType.CANCELLED, CancelReason.NO_OBJECT)
+
+DECK_FULL = SceneObservation(box_on_limo_deck=True)
+DECK_EMPTY = SceneObservation(box_on_limo_deck=False)
 
 
 def 놓고_빠짐():
@@ -288,6 +293,51 @@ def test_실카메라_로그에서_잰_폭_안에_기본_임계값이_있다():
         in enumerate([(approach, 0.3)] * 15 + [(base, 0.6)] * 30 + [(leave, 0.3)] * 15)]
     assert judge(visit(base, base - 0.078), cfg)[0] is Verdict.PLACED
     assert judge(visit(base - 0.028, base - 0.028), cfg)[0] is Verdict.PASSED
+
+
+# ---- 적재함 박스 유무 거부권 (M1) ----
+
+def test_적재함에_박스가_없으면_놓기는_전달이_아니다():
+    """빈손으로 주먹을 쥐고 내려와 펴며 빠지면 손 움직임은 '놓았다'와 똑같이 보인다.
+    적재함이 비어 있으면 HANDED_OVER 가 나올 길 자체가 없다 — M1 을 구조로 막는 지점이다.
+    """
+    events, _ = run(놓고_빠짐(), scene=DECK_EMPTY)
+    assert kinds(events) == [NO_OBJECT]
+
+
+def test_적재함에_박스가_있으면_그대로_전달이다():
+    events, _ = run(놓고_빠짐(), scene=DECK_FULL)
+    assert kinds(events) == [HANDED]
+
+
+def test_박스_유무를_안_주면_손_움직임만으로_판정한다():
+    """연결하지 않으면 거부권이 없다. 그 경우 M1 이 보장되지 않는다는 것을 이 시험이 드러낸다."""
+    events, tracker = run(놓고_빠짐())
+    assert kinds(events) == [HANDED]
+    assert tracker.box_on_deck is None
+
+
+def test_박스가_보여도_지나간_손은_전달이_아니다():
+    """거부권은 막기만 한다. 박스가 보인다고 '놓았다'가 아닌 것을 전달로 올리지는 않는다."""
+    events, _ = run(down(GRIP) + frames(GRIP, seconds=1.0) + up(GRIP) + gone(0.6), scene=DECK_FULL)
+    assert events == []
+
+
+def test_가져감은_박스가_있어도_취소다():
+    """막아야 하는 것은 빈 LIMO 출발뿐이라, 가져감에는 거부권을 걸지 않았다."""
+    events, _ = run(집어_감(), scene=DECK_FULL)
+    assert kinds(events) == [TAKEN]
+
+
+def test_KIT_READY_를_다시_켜면_지난_박스_판단은_버린다():
+    """지난 LIMO 에 박스가 있었다는 판단이 다음 LIMO 의 전달을 허락하면 안 된다."""
+    tracker = ReleaseTracker()
+    tracker.set_armed(True)
+    tracker.update_curl(0.0, GRIP, BOTTOM, DECK_FULL)
+    assert tracker.box_on_deck is True
+    tracker.set_armed(False)
+    tracker.set_armed(True)
+    assert tracker.box_on_deck is None
 
 
 # ---- 설정 ----
