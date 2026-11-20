@@ -323,8 +323,8 @@ Unity는 실물 없이 주행, 인식, 매니퓰레이터, 상태 머신을 검�
 
 | **요소** | **내용** |
 |:---|:---|
-| LIMO | LIMO URDF를 URDF Importer로 불러옴. `/cmd_vel`을 받아 차동 구동 (처음에는 바퀴 물리 없이 속도만 적용) |
-| LIMO 카메라 | 압축 이미지 토픽 발행 (640×480, 15fps부터) |
+| LIMO | `unity/Packing_MediaPipe/Assets/ToyFactory/URDF/limo/limo.urdf` 를 URDF Importer로 불러옴 (실측 치수를 기본 도형으로 옮긴 모델). `/cmd_vel`을 받아 차동 구동 (처음에는 바퀴 물리 없이 속도만 적용) |
+| LIMO 카메라 | `/limo/camera/image_raw/compressed` 로 압축 이미지 발행 (640×480, 15fps부터). 실물에서는 카메라 드라이버 토픽을 launch 에서 이 이름으로 리맵 |
 | 바닥 라인 | 1번 ↔ 2번을 잇는 오른쪽 세로 경로 |
 | 스테이션 | 1번 키팅 구역, 2번 재료 배송지에 ArUco 마커 판 |
 | FR5 | FR5 URDF + 그리퍼. MoveIt 경로대로 관절 구동. 집는 순간 물체를 그리퍼에 고정 |
@@ -703,6 +703,7 @@ LIMO 위치를 무작위로 바꿔 가며 RL과 MoveIt을 각 20회 돌리고(S8
 | `/robot_status` | RobotStatus | 상태 머신 | rosbag | 10Hz | best effort, depth 1 |
 | `/perception_stats` | PerceptionStats | 인식 노드들 (PC 3) | rosbag | 1Hz | best effort, depth 5 |
 | `/cmd_vel` | geometry_msgs/Twist | 상태 머신 | LIMO | 20Hz | reliable, depth 1 |
+| `/limo/camera/image_raw/compressed` | sensor_msgs/CompressedImage | LIMO 카메라 (Unity 또는 실물 드라이버) | 라인 검출, 스테이션 인식, YOLO | 15Hz | best effort, depth 1 |
 | `/voice_order` (확장) | VoiceOrder | 음성 인식 노드 (PC 3) | 셀 작업 관리 노드 | 명령 해석 시 | reliable, depth 10 |
 
 명령, 상태 전이, 매니퓰레이터 결과처럼 하나라도 잃으면 안 되는 메시지는 reliable, 카메라에서 나오는 값처럼 최신 값만 중요한 메시지는 best effort로 둡니다. `/suction_status`와 `/fr5_status`를 주기적으로 보내는 이유는 "응답 없음"(2초)을 감지하기 위해서입니다.
