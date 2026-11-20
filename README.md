@@ -18,7 +18,7 @@ gesture-logistics-robot/
 │   ├── record_kit_video.py       #   [적재 감지] 손 검출 없이 영상만 녹화
 │   ├── extract_kit_video.py      #   [적재 감지] 녹화 영상 → 관절 좌표 CSV
 │   ├── train_kit_model.py        #   [적재 감지] 3단계: 학습 (박스 든 손 / 빈손)
-│   ├── kit_release_live.py       #   [적재 감지] LIMO 위 화각, 손 놓기 판정 실시간 확인 (--crop, --log)
+│   ├── kit_release_live.py       #   [적재 감지] LIMO 위 화각, 손 놓기 판정 실시간 확인 (--crop, --log, --no-box-check)
 │   ├── requirements.txt
 │   ├── hand_gesture/             #   패키지 (ROS 노드에서 그대로 import)
 │   │   ├── config.py             #     설정값
@@ -40,9 +40,9 @@ gesture-logistics-robot/
 │   │   ├── zones.py              #     웹캠 구역 판정 (키트박스 / LIMO 적재)
 │   │   ├── zones.yaml            #     구역 좌표 (화면 비율)
 │   │   ├── observations.py       #     추적기 입력 (손, 화면 상태)
-│   │   ├── box_presence.py       #     키트박스 구역의 박스 유무 (영상 차이)
+│   │   ├── box_presence.py       #     박스 유무 (영상 차이) — 키트박스 구역, LIMO 적재함
 │   │   ├── tracker.py            #     전달 추적 상태 머신 → KitEvent
-│   │   ├── release.py            #     손 놓기 판정 (LIMO 위 화각, 굽힘 + 손 높이) → KitEvent
+│   │   ├── release.py            #     손 놓기 판정 (굽힘 + 손 높이, 적재함 박스 유무가 거부권) → KitEvent
 │   │   ├── release_app.py        #     놓기 판정 실시간 확인 앱
 │   │   ├── events.py             #     KitEvent, 취소 사유
 │   │   ├── config.py             #     임계값 (0.5초 쥐기, 5초 제한)
