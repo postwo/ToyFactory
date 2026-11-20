@@ -466,8 +466,11 @@ Claude Code 사용 규칙: 수정은 요청과 계획 승인 뒤에만, 같은 �
 | 주행·인식 지표 | 선속도, 각속도, 라인 오차, 라인 실패율, 진공 압력, 웹캠 fps | `/robot_status`, `/suction_status`, `/perception_stats` |
 | 상태 전이 | LIMO와 셀의 전이 기록: 시각, 계통, 전이, 원인 코드, 음성 안내 | `/state_event`, `/cell_status` |
 | 입력 토픽·우선순위 | 토픽별 마지막 수신 후 경과와 끊김 기준, 지금 이기는 우선순위, 마지막 운영자 입력 | 9장 입력 끊김, `/operator_command` |
+| 시뮬레이션 제어·가짜 입력 | 비상정지·재개, 전달 완료·취소, 사람 세우기·치우기, 리셋 버튼 | `/operator_command`, `/kit_event`, `/sim/*` |
 
-화면은 `unity/Packing_MediaPipe/Assets/ToyFactory/Control/`에 두고, 메뉴 **ToyFactory → 관제 화면 올리기**로 씬에 올립니다. UI Toolkit으로 그리되 UXML·USS 자산 없이 코드에서 만들어, 씬 파일을 건드리지 않고 자산 참조가 끊길 일도 없게 합니다.
+화면은 `unity/Packing_MediaPipe/Assets/ToyFactory/Control/`에 두고, 메뉴 **ToyFactory → 관제 화면 올리기**로 씬에 올립니다. uGUI Canvas(Screen Space Overlay)에 Text·Image·Button을 올려 두고, 스크립트는 Inspector 참조로 값만 채웁니다. 만들어지는 것이 보통 GameObject라 배치·색·글꼴은 에디터에서 바로 고치면 되고, 버튼 연결도 Inspector의 On Click ()에 그대로 보입니다. 씬 충돌을 줄이려면 프리팹으로 두고 씬에는 인스턴스만 놓습니다(협업 컨벤션 8.2).
+
+맨 아래 버튼 줄만 시뮬레이션 쪽으로 명령을 보냅니다. 계획안 7장 '자동 실행 구성'대로 버튼 입력과 전달 동작은 시뮬레이션 안에서 받을 수 없으므로, 자동 테스트는 가짜 퍼블리셔를 쓰고 사람이 확인할 때는 이 버튼을 누릅니다. 관제 화면 자체는 토픽을 받아 보여 주기만 합니다.
 
 값을 대 주는 곳은 `IControlSource` 하나로 갈아 끼웁니다. 지금은 한 사이클을 되풀이하는 시연 소스가 붙어 있고, 4단계에서 적재 감지 노드가 `/kit_event`를 발행하고 `limo_msgs`·`cell_msgs`가 생기면 그 토픽들을 구독하는 소스로 바꿔 끼웁니다. 화면은 끊김·우선순위를 직접 판정하지 않고, 노드가 보낸 값을 그대로 보여 줍니다.
 

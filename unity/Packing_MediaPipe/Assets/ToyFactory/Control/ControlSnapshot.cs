@@ -157,4 +157,26 @@ namespace ToyFactory.Control
         ControlSnapshot Snapshot { get; }
         void Tick(float deltaTime);
     }
+
+    /// <summary>
+    /// 시뮬레이션 제어와 가짜 입력 (계획안 7장).
+    /// 버튼 입력과 전달 동작은 시뮬레이션 안에서 받을 수 없으므로, 자동 테스트에서는
+    /// 정해진 시각에 /operator_command 와 /kit_event 를 발행하는 가짜 퍼블리셔를 쓴다.
+    /// 화면의 버튼은 그 가짜 퍼블리셔를 사람이 손으로 누르는 것에 해당한다.
+    /// 관제 화면 자체는 보기 전용이고, 이 길은 시뮬레이션 쪽에만 닿는다.
+    /// </summary>
+    public interface IControlCommands
+    {
+        /// <summary>/operator_command — 비상정지·재개 버튼</summary>
+        void SendOperator(OperatorAction action);
+
+        /// <summary>/kit_event — 전달 완료·취소</summary>
+        void SendKitEvent(KitEventCode code, KitCancelReason reason);
+
+        /// <summary>/sim/reset_pose — 셀을 처음으로</summary>
+        void ResetCell();
+
+        /// <summary>/sim/spawn_person — 경로 위 사람 세우기·치우기</summary>
+        void SetPerson(bool visible);
+    }
 }

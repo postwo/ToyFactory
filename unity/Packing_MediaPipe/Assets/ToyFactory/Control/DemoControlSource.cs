@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace ToyFactory.Control
 {
-    public class DemoControlSource : IControlSource
+    public class DemoControlSource : IControlSource, IControlCommands
     {
         enum Phase
         {
@@ -93,6 +93,13 @@ namespace ToyFactory.Control
         KitCancelReason m_CancelReason = KitCancelReason.None;
         float m_KitEventAt;
 
+        // 버튼으로 들어온 가짜 입력
+        bool m_Stopped;
+        OperatorAction m_LastOperator = OperatorAction.None;
+        float m_OperatorAt = -99f;
+        /// <summary>-1 단계 흐름대로, 0 사람 없음, 1 사람 세움</summary>
+        int m_PersonOverride = -1;
+
         public ControlSnapshot Snapshot { get { return m_Snapshot; } }
 
         public DemoControlSource()
@@ -138,14 +145,97 @@ namespace ToyFactory.Control
         public void Tick(float deltaTime)
         {
             m_Time += deltaTime;
-            m_Elapsed += deltaTime;
 
-            AdvanceCell();
-            AdvanceHandover();
+            // 비상정지 중에는 단계가 더 가지 않는다 (계획안 5장: 재개 버튼을 눌러야 이어서 간다).
+            if (!m_Stopped)
+            {
+                m_Elapsed += deltaTime;
+                AdvanceCell();
+                AdvanceHandover();
+                if (m_Elapsed >= Current.Duration) LeavePhase();
+            }
 
-            if (m_Elapsed >= Current.Duration) LeavePhase();
             ExpireVoice();
             Publish();
+        }
+
+        // ───── 버튼으로 들어오는 가짜 입력 (IControlCommands) ─────
+
+        public void SendOperator(OperatorAction action)
+        {
+            m_LastOperator = action;
+            m_OperatorAt = m_Time;
+
+            if (action == OperatorAction.Stop && !m_Stopped)
+            {
+                m_Stopped = true;
+                Log("LIMO", ControlVocabulary.Info(Current.Limo).Code, "STOPPED", "ESTOP", VoiceCode.None, "비상정지 버튼");
+                Log("CELL", ControlVocabulary.Info(Current.Cell).Code, "PAUSED", "ESTOP", VoiceCode.None, null);
+            }
+            else if (action == OperatorAction.Resume && m_Stopped)
+            {
+                m_Stopped = false;
+                Log("LIMO", "STOPPED", ControlVocabulary.Info(Current.Limo).Code, "RESUME", VoiceCode.Resume, "재개 버튼");
+                Log("CELL", "PAUSED", ControlVocabulary.Info(Current.Cell).Code, "RESUME", VoiceCode.None, null);
+            }
+        }
+
+        public void SendKitEvent(KitEventCode code, KitCancelReason reason)
+        {
+            if (code == KitEventCode.HandedOver)
+            {
+                // 키트가 준비되기 전에 올리면 계획안대로 NOT_READY 로 거른다.
+                if (Current.Cell != CellState.KitReady)
+                {
+                    RecordKitEvent(KitEventCode.Cancelled, KitCancelReason.NotReady);
+                    return;
+                }
+                RecordKitEvent(KitEventCode.HandedOver, KitCancelReason.None);
+                m_BoxInKitZone = false;
+                m_BoxOnLimo = true;
+                GoTo(Phase.DepartWait, "HANDED_OVER", "HANDED_OVER", VoiceCode.None, "버튼으로 보낸 가짜 /kit_event");
+                return;
+            }
+            RecordKitEvent(KitEventCode.Cancelled, reason);
+        }
+
+        public void ResetCell()
+        {
+            m_Stopped = false;
+            m_Skewered = 0;
+            m_BoxOnLimo = false;
+            m_BoxInKitZone = false;
+            m_KitEvent = KitEventCode.None;
+            m_CancelReason = KitCancelReason.None;
+            m_PersonOverride = -1;
+            m_Snapshot.Kitted.Clear();
+            GoTo(Phase.Kitting, "SIM_RESET", "SIM_RESET", VoiceCode.None, "/sim/reset_pose");
+        }
+
+        public void SetPerson(bool visible)
+        {
+            m_PersonOverride = visible ? 1 : 0;
+        }
+
+        /// <summary>단계를 건너뛴다. 상태가 바뀌면 전이 기록도 남긴다.</summary>
+        void GoTo(Phase next, string limoCause, string cellCause, VoiceCode voice, string note)
+        {
+            PhaseSpec from = Current;
+            PhaseSpec to = m_Phases[next];
+            if (from.Limo != to.Limo)
+            {
+                m_LimoCause = limoCause;
+                Log("LIMO", ControlVocabulary.Info(from.Limo).Code, ControlVocabulary.Info(to.Limo).Code,
+                    limoCause, voice, note);
+            }
+            if (from.Cell != to.Cell)
+            {
+                m_CellCause = cellCause;
+                Log("CELL", ControlVocabulary.Info(from.Cell).Code, ControlVocabulary.Info(to.Cell).Code,
+                    cellCause, VoiceCode.None, null);
+            }
+            m_Phase = next;
+            m_Elapsed = 0f;
         }
 
         void AdvanceCell()
@@ -306,14 +396,21 @@ namespace ToyFactory.Control
             s.Destination = p.Destination;
             s.RoutePosition = p.From + (p.To - p.From) * f;
 
-            bool moving = p.Limo == LimoState.Following;
+            // 비상정지 중이면 LIMO 는 STOPPED 로 덮어쓴다 (우선순위 3).
+            if (m_Stopped)
+            {
+                s.Limo = LimoState.Stopped;
+                s.LimoCause = "ESTOP";
+            }
+
+            bool moving = !m_Stopped && p.Limo == LimoState.Following;
             s.LinearMps = moving ? 0.3f + Mathf.Sin(m_Time * 2.3f) * 0.012f : 0f;
             s.AngularRadps = moving ? Mathf.Sin(m_Time * 3.1f) * 0.02f : 0f;
             s.LineError = moving ? Mathf.Sin(m_Time * 1.7f) * 0.08f : 0f;
             s.LineFailRatio = moving ? Mathf.Max(0f, 2f + Mathf.Sin(m_Time * 0.9f) * 2f) : 0f;
 
-            s.Cell = p.Cell;
-            s.CellCause = m_CellCause;
+            s.Cell = m_Stopped ? CellState.Paused : p.Cell;
+            s.CellCause = m_Stopped ? "ESTOP" : m_CellCause;
             s.CardId = s_CardIds[m_CardIndex];
             s.Sequence.Clear();
             s.Sequence.AddRange(s_Cards[m_CardIndex]);
@@ -325,10 +422,13 @@ namespace ToyFactory.Control
 
             s.Voice = m_Voice;
             s.VoiceAt = m_VoiceAt;
-            s.Operator = OperatorAction.None;
-            s.EstopLatched = false;
+            // OperatorCommand 는 버튼을 누르지 않아도 최신 값을 5 Hz 로 보낸다.
+            // 누른 뒤 2초가 지나면 NONE 으로 돌아간다.
+            s.Operator = m_Time - m_OperatorAt < 2f ? m_LastOperator : OperatorAction.None;
+            s.EstopLatched = m_Stopped;
 
-            s.PersonVisible = p.Person && (m_Phase == Phase.PersonStop || s.RoutePosition >= 0.2f);
+            bool personByPhase = p.Person && (m_Phase == Phase.PersonStop || s.RoutePosition >= 0.2f);
+            s.PersonVisible = m_PersonOverride == 1 || (m_PersonOverride != 0 && personByPhase);
             s.PersonDistance = s.PersonVisible ? Mathf.Max(0.55f, 1.6f - Mathf.Abs(s.RoutePosition - 0.42f) * 4f) : 0f;
             s.WebcamFps = 28.6f + Mathf.Sin(m_Time) * 0.8f;
 
