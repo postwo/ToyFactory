@@ -277,6 +277,19 @@ def test_judge_는_내용도_알려준다():
     assert info["approach"] == pytest.approx(0.10)
 
 
+def test_실카메라_로그에서_잰_폭_안에_기본_임계값이_있다():
+    """2026-11-20 에 로그 10회를 판정 코드로 다시 돌려 보니, 제일 얇게 통과한 회차의 앞뒤 차이가
+    0.078, 판정이 안 난 회차의 가장 큰 차이가 0.028 이었다. 기본 임계값은 그 사이여야 한다.
+    위로 넘으면 진짜 동작을 놓치고, 아래로 내려가면 그냥 지나간 손까지 판정한다.
+    """
+    base, cfg = 0.26, ReleaseConfig()
+    visit = lambda approach, leave: [
+        (i * STEP, c, y) for i, (c, y)
+        in enumerate([(approach, 0.3)] * 15 + [(base, 0.6)] * 30 + [(leave, 0.3)] * 15)]
+    assert judge(visit(base, base - 0.078), cfg)[0] is Verdict.PLACED
+    assert judge(visit(base - 0.028, base - 0.028), cfg)[0] is Verdict.PASSED
+
+
 # ---- 설정 ----
 
 @pytest.mark.parametrize("kwargs", [

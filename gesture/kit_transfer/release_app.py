@@ -77,6 +77,8 @@ class ReleaseLiveApp(CameraApp):
         o.text(img, f"curl: {curl}  in {fmt('approach')} / on {fmt('base')} / out {fmt('leave_min')}~{fmt('leave_max')}"
                     f"  (change {c.change_delta:.2f})", 2)
         o.text(img, f"{label}: {verdict.name}", 5, GUESS_COLOR[verdict], 0.8)
+        o.text(img, f"event: {self.last_event}", 3, YELLOW, 0.8)
+        o.text(img, f"fps: {self.fps.fps:.1f}", 4, WHITE if self.fps.fps >= self.config.runtime.min_fps else RED, 0.5)
 
     def _shown(self):
         """손이 있으면 지금 나가면 나올 판정, 없으면 마지막으로 확정된 판정 (다음 손이 올 때까지 남김)."""
@@ -84,5 +86,3 @@ class ReleaseLiveApp(CameraApp):
         if t.state is ReleaseState.IDLE and t.last is not None:
             return "result", *t.last
         return "guess", *t.guess()
-        o.text(img, f"event: {self.last_event}", 3, YELLOW, 0.8)
-        o.text(img, f"fps: {self.fps.fps:.1f}", 4, WHITE if self.fps.fps >= self.config.runtime.min_fps else RED, 0.5)
