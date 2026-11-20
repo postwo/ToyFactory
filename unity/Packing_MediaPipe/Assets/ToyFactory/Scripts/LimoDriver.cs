@@ -1,14 +1,13 @@
 // LIMO 주행: /cmd_vel 을 받아 아커만 조향으로 움직인다.
 //
-// 계획안 7장 '장면 구성'대로 처음에는 바퀴 물리 없이 속도만 적용한다. 본체는 자전거
-// 모델로 옮기고, 조향 힌지와 바퀴는 보기용으로만 돌린다.
+// 물리 모드는 WheelCollider로 구동한다. 간이 모드는 자전거 모델로 차체를 옮긴다.
 //
 // 아커만은 차동과 달리 제자리에서 돌지 못한다. 속도가 0 이면 아무리 돌려도 방향이
 // 바뀌지 않는다. 그래서 배송지에서 키팅 구역으로는 돌아서지 않고 그대로 후진한다.
 //
 //   자전거 모델:  각속도 = 선속도 * tan(조향각) / 축간
 //   뒤집으면:     조향각 = atan(각속도 * 축간 / 선속도)
-//   최소 회전 반경 = 축간 / tan(조향 한계) = 0.20 / tan(30도) ≒ 0.35 m
+//   뒤축 중심 최소 회전 반경 = 축간 / tan(안쪽 앞바퀴 조향 한계) + 윤거 / 2
 //
 // 좌표 변환: ROS 는 x 앞 · y 왼쪽 · z 위(오른손), Unity 는 z 앞 · x 오른쪽 · y 위(왼손).
 // 선속도는 linear.x 를 Unity 의 forward 로, 각속도는 angular.z 를 부호를 뒤집어 쓴다.
@@ -57,8 +56,17 @@ namespace ToyFactory.Robot
         [Tooltip("바퀴가 도는 축(바퀴 로컬 좌표). 원기둥 기본 축이 y 다")]
         [SerializeField] Vector3 m_WheelSpinAxis = Vector3.up;
 
+        [Header("물리 주행")]
+        [SerializeField] bool m_PhysicsDrive;
+        [SerializeField] float m_ChassisMassKg = 4.8f;
+        [SerializeField] float m_MaxWheelTorqueNm = 0.18f;
+        [SerializeField] float m_BrakeTorqueNm = 0.3f;
+
         ROSConnection m_Ros;
         ArticulationBody m_Body;
+        Rigidbody m_Chassis;
+        WheelCollider[] m_PhysicsWheels;
+        Quaternion[] m_MeshRotations;
         bool m_Subscribed;
         float m_TargetLinear;
         float m_TargetAngular;
@@ -76,6 +84,8 @@ namespace ToyFactory.Robot
         {
             get
             {
+                if (m_Chassis != null)
+                    return -Vector3.Dot(m_Chassis.angularVelocity, transform.up);
                 if (m_WheelBaseM <= 0f) return 0f;
                 return LinearMps * Mathf.Tan(m_SteerDeg * Mathf.Deg2Rad) / m_WheelBaseM;
             }
@@ -100,6 +110,11 @@ namespace ToyFactory.Robot
         void Start()
         {
             m_Body = GetComponent<ArticulationBody>();
+            if (m_PhysicsDrive && !InitializePhysics())
+            {
+                enabled = false;
+                return;
+            }
             m_Ros = ROSConnection.GetOrCreateInstance();
             m_Ros.Subscribe<TwistMsg>(m_CmdVelTopic, OnCmdVel);
             m_Subscribed = true;
@@ -115,36 +130,54 @@ namespace ToyFactory.Robot
             }
         }
 
+        void OnDisable()
+        {
+            if (m_PhysicsWheels == null) return;
+            foreach (WheelCollider wheel in m_PhysicsWheels)
+            {
+                if (wheel == null) continue;
+                wheel.motorTorque = 0f;
+                wheel.brakeTorque = m_BrakeTorqueNm;
+            }
+        }
+
         void OnCmdVel(TwistMsg msg)
         {
-            m_TargetLinear = Mathf.Clamp((float)msg.linear.x, -m_MaxLinearMps, m_MaxLinearMps);
-            m_TargetAngular = (float)msg.angular.z;
+            float speed = (float)msg.linear.x;
+            float yawRate = (float)msg.angular.z;
+            m_TargetLinear = float.IsFinite(speed) ? Mathf.Clamp(speed, -m_MaxLinearMps, m_MaxLinearMps) : 0f;
+            m_TargetAngular = float.IsFinite(yawRate) ? yawRate : 0f;
             m_LastMessageTime = Time.timeAsDouble;
         }
 
+        bool InputIsStale => m_LastMessageTime < 0.0
+            || Time.timeAsDouble - m_LastMessageTime > m_InputTimeoutSec;
+
         void Update()
         {
-            bool stale = m_LastMessageTime < 0.0
-                || Time.timeAsDouble - m_LastMessageTime > m_InputTimeoutSec;
+            if (m_PhysicsDrive) return;
+            bool stale = InputIsStale;
 
             LinearMps = stale ? 0f : m_TargetLinear;
 
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            SteerToward(stale ? 0f : DesiredSteerDeg(), dt);
+            SteerToward(stale ? 0f : DesiredSteerDeg(LinearMps), dt);
             Move(dt);
             SpinWheels(dt);
         }
 
         /// <summary>받은 각속도를 내려면 얼마나 꺾어야 하는지.</summary>
-        float DesiredSteerDeg()
+        float DesiredSteerDeg(float speed)
         {
             // 속도가 거의 0 이면 아커만은 방향을 바꿀 수 없다. 바퀴만 헛돌 뿐이라 0 으로 둔다.
-            if (Mathf.Abs(LinearMps) < 0.01f || m_TargetAngular == 0f) return 0f;
+            if (Mathf.Abs(speed) < 0.01f || m_TargetAngular == 0f) return 0f;
 
-            float steerRad = Mathf.Atan(m_TargetAngular * m_WheelBaseM / LinearMps);
-            return Mathf.Clamp(steerRad * Mathf.Rad2Deg, -m_MaxSteerDeg, m_MaxSteerDeg);
+            float curvature = m_TargetAngular / speed;
+            // 조향 제한은 회전 중심에 가까운 실제 앞바퀴에 적용한다.
+            float maxCurvature = 1f / (m_WheelBaseM / Mathf.Tan(m_MaxSteerDeg * Mathf.Deg2Rad) + m_TrackM * 0.5f);
+            return Mathf.Atan(m_WheelBaseM * Mathf.Clamp(curvature, -maxCurvature, maxCurvature)) * Mathf.Rad2Deg;
         }
 
         void SteerToward(float targetDeg, float dt)
@@ -182,24 +215,107 @@ namespace ToyFactory.Robot
         {
             if (m_SteeringHinges.Length == 0) return;
 
-            float left = m_SteerDeg;
-            float right = m_SteerDeg;
+            SetHinge(0, WheelSteerDeg(0));
+            SetHinge(1, WheelSteerDeg(1));
+        }
+
+        float WheelSteerDeg(int index)
+        {
+            if (index >= 2) return 0f;
             float tan = Mathf.Tan(m_SteerDeg * Mathf.Deg2Rad);
-            if (Mathf.Abs(tan) > 1e-4f)
+            float lateral = (index == 0 ? -1f : 1f) * m_TrackM * 0.5f;
+            return Mathf.Atan(tan / (1f + lateral * tan / m_WheelBaseM)) * Mathf.Rad2Deg;
+        }
+
+        bool InitializePhysics()
+        {
+            if (GetComponentInChildren<ArticulationBody>() != null || m_WheelVisuals.Length != 4
+                || System.Array.Exists(m_WheelVisuals, wheel => wheel == null)
+                || m_WheelBaseM <= 0f || m_WheelRadiusM <= 0f)
             {
-                // 뒤축 중심에서 회전 중심까지 거리. 부호가 곧 도는 방향이다.
-                float radius = m_WheelBaseM / tan;
-                float inner = Mathf.Atan(m_WheelBaseM / (Mathf.Abs(radius) - m_TrackM * 0.5f)) * Mathf.Rad2Deg;
-                float outer = Mathf.Atan(m_WheelBaseM / (Mathf.Abs(radius) + m_TrackM * 0.5f)) * Mathf.Rad2Deg;
-                float sign = Mathf.Sign(m_SteerDeg);
-                // 왼쪽으로 돌면 왼 바퀴가 안쪽이다.
-                left = sign * (sign > 0f ? inner : outer);
-                right = sign * (sign > 0f ? outer : inner);
+                Debug.LogError("[ToyFactory] LIMO 물리 주행에는 ArticulationBody가 없는 차체와 바퀴 4개가 필요합니다.", this);
+                return false;
             }
 
-            SetHinge(0, left);
-            SetHinge(1, right);
+            m_Chassis = GetComponent<Rigidbody>();
+            if (m_Chassis == null) m_Chassis = gameObject.AddComponent<Rigidbody>();
+            m_Chassis.mass = m_ChassisMassKg;
+            m_Chassis.isKinematic = false;
+            m_Chassis.useGravity = true;
+            m_Chassis.interpolation = RigidbodyInterpolation.Interpolate;
+            m_Chassis.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            m_Chassis.centerOfMass = new Vector3(0f, 0.06f, 0f);
+
+            const float suspensionTravel = 0.015f;
+            // 바퀴당 정하중에서 서스펜션이 정상 길이만큼 눌렸을 때 메시 중심과 맞춘다.
+            float springRate = m_ChassisMassKg * Physics.gravity.magnitude / (4f * suspensionTravel * 0.25f);
+            m_PhysicsWheels = new WheelCollider[4];
+            m_MeshRotations = new Quaternion[4];
+            for (int i = 0; i < m_PhysicsWheels.Length; i++)
+            {
+                Transform visual = m_WheelVisuals[i];
+                m_MeshRotations[i] = Quaternion.Inverse(transform.rotation) * visual.rotation;
+                var mount = new GameObject(visual.name + " Collider");
+                mount.transform.SetParent(transform, false);
+                mount.transform.localPosition = transform.InverseTransformPoint(visual.position)
+                    + Vector3.up * (suspensionTravel * 0.75f);
+                WheelCollider wheel = mount.AddComponent<WheelCollider>();
+                wheel.radius = m_WheelRadiusM;
+                wheel.mass = 0.25f;
+                wheel.wheelDampingRate = 0.005f;
+                wheel.suspensionDistance = suspensionTravel;
+                wheel.suspensionSpring = new JointSpring { spring = springRate, damper = 80f, targetPosition = 0.5f };
+                wheel.brakeTorque = m_BrakeTorqueNm;
+                m_PhysicsWheels[i] = wheel;
+            }
+            m_PhysicsWheels[0].ConfigureVehicleSubsteps(1f, 8, 4);
+            return true;
         }
+
+        void FixedUpdate()
+        {
+            if (m_PhysicsWheels == null) return;
+
+            float target = InputIsStale ? 0f : m_TargetLinear;
+            LinearMps = Vector3.Dot(m_Chassis.linearVelocity, transform.forward);
+            m_SteerDeg = Mathf.MoveTowards(m_SteerDeg, DesiredSteerDeg(target),
+                m_SteerRateDegPerSec * Time.fixedDeltaTime);
+            float curvature = Mathf.Tan(m_SteerDeg * Mathf.Deg2Rad) / m_WheelBaseM;
+            for (int i = 0; i < m_PhysicsWheels.Length; i++)
+            {
+                WheelCollider wheel = m_PhysicsWheels[i];
+                wheel.steerAngle = -WheelSteerDeg(i);
+                if (Mathf.Abs(target) < 0.01f)
+                {
+                    wheel.motorTorque = 0f;
+                    wheel.brakeTorque = m_BrakeTorqueNm;
+                    continue;
+                }
+
+                Vector3 forward = transform.rotation * Quaternion.Euler(0f, wheel.steerAngle, 0f) * Vector3.forward;
+                float lateral = wheel.transform.localPosition.x;
+                float frontOffset = i < 2 ? m_WheelBaseM : 0f;
+                Vector2 pathFactor = new Vector2(1f + curvature * lateral, curvature * frontOffset);
+                float targetWheelSpeed = target * pathFactor.magnitude;
+                float speed = Vector3.Dot(m_Chassis.GetPointVelocity(wheel.transform.position), forward);
+                wheel.brakeTorque = 0f;
+                wheel.motorTorque = wheel.isGrounded
+                    ? Mathf.Clamp((targetWheelSpeed - speed) * 0.6f, -m_MaxWheelTorqueNm, m_MaxWheelTorqueNm)
+                    : 0f;
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (m_PhysicsWheels == null) return;
+            for (int i = 0; i < m_PhysicsWheels.Length; i++)
+            {
+                m_PhysicsWheels[i].GetWorldPose(out Vector3 position, out Quaternion rotation);
+                m_WheelVisuals[i].SetPositionAndRotation(position, rotation * m_MeshRotations[i]);
+            }
+        }
+
+        public void EnablePhysicsDrive() => m_PhysicsDrive = true;
 
         void SetHinge(int index, float degrees)
         {

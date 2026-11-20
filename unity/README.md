@@ -11,7 +11,7 @@ Unity 6 (6000.6.0f1) · URP 프로젝트입니다. 실물 없이 주행·인식�
 | `Assets/ToyFactory/Control/` | 중앙 관제 화면 — 상태 용어, 화면 값, 시연 소스, uGUI 패널 |
 | `Assets/ToyFactory/Editor/` | 에디터 도구 — 관제 화면·LIMO 들여오기, URDF 로봇 세우기, 테이블 만들기, URDF 진단·복구 |
 | `Assets/ToyFactory/URDF/fr5/` | FR5 매니퓰레이터 URDF (SolidWorks 내보내기 + STL) |
-| `Assets/ToyFactory/URDF/limo/` | LIMO URDF (실측 치수를 기본 도형으로 옮긴 모델) |
+| `Assets/ToyFactory/URDF/limo/` | LIMO URDF (경량화한 AgileX 시각 메시) |
 | `Assets/ToyFactory/Textures/Markers/` | ArUco 마커 텍스처 (ID 1·2·4) |
 | `Assets/Scenes/SampleScene.unity` | 작업대·FR5·주행 라인을 배치한 기본 씬 |
 
@@ -83,7 +83,7 @@ URDF 는 메시 없이 박스·원기둥만 쓰므로 STL·DAE 를 따로 넣거
 | 바퀴 | 지름 90 mm, 폭 45 mm |
 | 축간(wheelbase) · 윤거(track) | 200 mm · **140 mm** |
 | 조향 | 앞 힌지 2개, **±30°** (`left/right_steering_hinge_wheel`) |
-| 최소 회전 반경 | 0.20 / tan(30°) ≒ **0.35 m** |
+| 뒤축 중심 최소 회전 반경 | 앞바퀴 조향 한계 30° 기준 약 **0.42 m** |
 | 적재함 윗면 | 바닥에서 157 mm — 키트박스가 놓이는 면 |
 | 앞 카메라 | 앞 155 mm, 높이 155 mm, 20° 아래 (라인과 마커를 함께 봄) |
 
@@ -108,18 +108,42 @@ URDF 를 아직 안 불러왔거나 빠르게 한 대 더 놓고 싶을 때 씁�
 ROS 붙이기가 URDF 로 불러온 로봇과 똑같이 동작합니다. 놓을 위치와 바라보는 방향을
 창에서 정할 수 있습니다.
 
+## FR5 키팅 재료
+
+`Assets/ToyFactory/Prefabs/Kitting/`에서 재료 프리팹 10종을 씬으로 끌어다 놓습니다.
+루트의 Y=0이 재료 바닥이므로 상판 높이에 배치합니다. 프리팹마다 중력이 적용되는
+Rigidbody와 마찰이 있는 볼록 MeshCollider가 있습니다.
+
+- `GraspCenter`는 재료 중앙의 집기 후보 위치입니다.
+- `GraspApproach`는 윗면에서 30 mm 위의 접근 후보 위치입니다. 그리퍼 자세는 제어 쪽에서 정합니다.
+- 사진에 표기된 치수는 미터 단위로 적용했습니다. 표기되지 않은 두께와 무게는
+  실측 뒤 조정할 초기값입니다. 베리·포도의 꼬챙이 구멍은 시각 메시로 표현합니다.
+  파지용 볼록 콜라이더를 쓰므로 실제 꼬챙이 삽입 판정에는 별도 충돌 모델이 필요합니다.
+
+빠진 프리팹은 **ToyFactory → 키팅 재료 프리팹 만들기**에서 생성할 수 있습니다.
+
+같은 폴더의 `KitBox.prefab`은 215 × 45 × 45 mm, 바닥·벽·칸막이 두께 3 mm인
+5칸 박스입니다. 각 칸의 내부 치수는 39.4 × 39 × 42 mm(가로 × 깊이 × 높이)입니다.
+재료 바닥을 놓을 위치는 `Slot_01`~`Slot_05`입니다.
+`KitBoxLid.prefab`의 루트를 박스의 `LidSeat`에 맞추면 닫힌 위치가 됩니다.
+`HandleGrasp`는 윗면 중앙에 세운 손잡이의 중심입니다. 뚜껑은 가로 양끝이 열린
+ㄷ자 단면입니다. 사진에서 추정한 긴 옆판 높이는 25 mm, 손잡이는 100 × 12 × 6 mm입니다.
+박스와 긴 옆판 사이에는 한쪽당 0.5 mm의 여유를 뒀습니다.
+
 ## LIMO 주행 확인
 
-`LimoDriver` 가 `/cmd_vel` (geometry_msgs/Twist) 을 받아 **아커만 조향**으로 움직입니다.
-계획안 7장대로 처음에는 바퀴 물리 없이 속도만 적용하고, 조향 힌지와 바퀴는 보기용으로만
-돌립니다.
+`LimoDriver`가 `/cmd_vel` (geometry_msgs/Twist)을 받아 **아커만 조향**으로 움직입니다.
+`SampleScene`에서는 물리 주행을 사용합니다. 기본 도형으로 만든 LIMO에 적용하려면 편집 모드에서
+**ToyFactory → 선택한 LIMO 물리 주행 켜기**를 실행합니다. 재생하면 차체에 Rigidbody,
+바퀴 네 개에 WheelCollider가 생깁니다. 앞바퀴는 조향하고 네 바퀴 모두에 토크를 적용합니다.
+주행 경로는 상판 콜라이더 위에 배치합니다. 바퀴가 상판에서 벗어나면 중력의 영향을 받습니다.
 
 - `linear.x` → 앞뒤 (m/s, **음수면 후진**), `angular.z` → 좌회전이 + (rad/s)
 - 받은 각속도를 자전거 모델로 조향각으로 바꿉니다. `조향각 = atan(각속도 × 축간 / 선속도)`
 - **속도가 0 이면 방향이 바뀌지 않습니다.** 아커만은 제자리 회전을 못 합니다
 - 안쪽 바퀴가 바깥쪽보다 더 꺾이는 아커만 기하까지 화면에 반영합니다
 - `0.5초` 동안 새 명령이 없으면 멈춥니다 (계획안 9장 입력 끊김). Inspector 에서 바꿉니다.
-- 뿌리에 `ArticulationBody` 가 있으면 `TeleportRoot` 로 옮겨 물리와 싸우지 않습니다.
+- 물리 모드에서는 정지 명령 또는 입력 끊김 시 네 바퀴에 제동 토크를 적용합니다.
 
 Play 를 누른 뒤 PC 2 에서 이렇게 보내 봅니다.
 
@@ -173,6 +197,5 @@ URDF 로 막 들여온 로봇은 그대로 재생하면 떨어지거나 팔이 �
 전용이라, 켜 두면 매 프레임 `InvalidOperationException` 이 콘솔에 쌓입니다. URDF 를 다시
 들여오면 또 붙으니 그때 한 번 더 누르면 됩니다.
 
-LIMO 는 계획안대로 바퀴 물리 없이 `LimoDriver` 가 본체를 직접 옮기므로 관절 드라이브가
-필요 없습니다. 뿌리에 `ArticulationBody` 가 있으면 `TeleportRoot` 로 옮겨 물리와 싸우지
-않습니다.
+URDF로 직접 가져온 ArticulationBody 모델은 간이 주행 경로를 사용합니다. 물리 주행은
+기본 도형으로 생성한 LIMO 계층에 적용하며, AgileX 시각 메시도 이 계층에 붙일 수 있습니다.

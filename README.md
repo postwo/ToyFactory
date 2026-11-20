@@ -72,7 +72,7 @@ gesture-logistics-robot/
 │   │       ├── Control/          #     중앙 관제 화면 - 상태 용어, 시연 소스, uGUI 패널 (C#)
 │   │       ├── Editor/           #     관제 화면·LIMO 올리기, URDF 로봇 세우기, 테이블, 진단
 │   │       ├── URDF/fr5/         #     FR5 URDF + STL
-│   │       ├── URDF/limo/        #     LIMO URDF (실측 치수를 기본 도형으로 옮긴 모델)
+│   │       ├── URDF/limo/        #     LIMO URDF (경량화한 AgileX 시각 메시)
 │   │       └── Textures/Markers/ #     ArUco 마커 텍스처 (ID 1·2·4)
 │   └── ml-agents/                #   흡착 손 뻗기 강화학습 설정 (PPO), 학습 결과 ONNX         [예정]
 │

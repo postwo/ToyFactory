@@ -8,6 +8,7 @@
 //
 // 링크 이름을 URDF 와 똑같이 두기 때문에 두 경우 모두 같은 코드로 바퀴와 카메라를 찾는다.
 using ToyFactory.Robot;
+using Unity.Robotics.UrdfImporter;
 using UnityEditor;
 using UnityEngine;
 
@@ -61,6 +62,183 @@ namespace ToyFactory.EditorTools
             w.Show();
         }
 
+        [MenuItem("ToyFactory/선택한 LIMO 물리 주행 켜기", false, 22)]
+        static void EnableSelectedLimoPhysics()
+        {
+            LimoDriver driver = Selection.activeGameObject?.GetComponentInParent<LimoDriver>();
+            if (EditorApplication.isPlayingOrWillChangePlaymode || driver == null
+                || driver.GetComponentInChildren<ArticulationBody>() != null)
+            {
+                Debug.LogError("[ToyFactory] 편집 모드에서 기본 도형으로 만든 LIMO를 선택하세요.");
+                return;
+            }
+
+            AttachRosWheelReferences(driver);
+            Undo.RecordObject(driver, "LIMO 물리 주행 켜기");
+            driver.EnablePhysicsDrive();
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(driver.gameObject.scene);
+            Debug.Log("[ToyFactory] LIMO 물리 주행을 켰습니다. Play 시 Rigidbody와 WheelCollider가 생성됩니다.", driver);
+        }
+
+        static void AttachRosWheelReferences(LimoDriver driver)
+        {
+            var wheels = new Transform[k_WheelNames.Length];
+            for (int i = 0; i < wheels.Length; i++)
+                wheels[i] = FindByName(driver.transform, k_WheelNames[i]);
+            Undo.RecordObject(driver, "LIMO 바퀴 연결");
+            driver.SetParts(new[] { FindByName(driver.transform, k_LeftHinge),
+                FindByName(driver.transform, k_RightHinge) }, wheels);
+        }
+
+        [MenuItem("ToyFactory/선택한 LIMO에 메시 적용", false, 21)]
+        static void ApplySelectedLimoMeshes()
+        {
+            Transform root = Selection.activeTransform;
+            while (root != null && root.GetComponent<LimoDriver>() == null)
+                root = root.parent;
+
+            if (root == null)
+            {
+                Debug.LogError("[ToyFactory] Hierarchy에서 LIMO를 선택하세요.");
+                return;
+            }
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit == null)
+            {
+                Debug.LogError("[ToyFactory] URP Lit 셰이더를 찾지 못했습니다.");
+                return;
+            }
+
+            var robot = new Unity.Robotics.UrdfImporter.Robot(
+                System.IO.Path.GetFullPath(k_UrdfPath));
+            const string visualName = "AgileX Visual";
+            string[] linkNames = { "base_link", k_WheelNames[0], k_WheelNames[1], k_WheelNames[2], k_WheelNames[3] };
+            var links = new Transform[linkNames.Length];
+            var primitives = new MeshRenderer[linkNames.Length];
+            var definitions = new Link.Visual[linkNames.Length];
+            var models = new GameObject[linkNames.Length];
+
+            for (int i = 0; i < linkNames.Length; i++)
+            {
+                string linkName = linkNames[i];
+                Transform link = FindByName(root, linkName);
+                Transform primitive = i == 0 && link != null ? link.Find("Body") : link;
+                links[i] = link;
+                primitives[i] = primitive == null ? null : primitive.GetComponent<MeshRenderer>();
+                definitions[i] = robot.links.Find(item => item.name == linkName)?.visuals.Find(
+                    visual => visual.geometry.mesh != null);
+                string uri = definitions[i]?.geometry.mesh.filename;
+                const string prefix = "package://meshes/";
+                if (uri != null && uri.StartsWith(prefix, System.StringComparison.Ordinal))
+                {
+                    string folder = System.IO.Path.GetDirectoryName(k_UrdfPath).Replace('\\', '/');
+                    models[i] = AssetDatabase.LoadAssetAtPath<GameObject>(folder + "/" + uri.Substring("package://".Length));
+                }
+
+                if (primitives[i] == null || models[i] == null || models[i].GetComponentInChildren<MeshRenderer>() == null)
+                {
+                    Debug.LogError($"[ToyFactory] {linkName} 기본 도형 또는 메시를 찾지 못했습니다. 기본 도형 LIMO를 선택하세요.");
+                    return;
+                }
+            }
+
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("LIMO 시각 메시 적용");
+            var materials = new System.Collections.Generic.Dictionary<Color32, Material>();
+            for (int i = 0; i < links.Length; i++)
+            {
+                Transform link = links[i];
+                if (i > 0)
+                {
+                    // 구형 간이 모델의 바퀴 링크 또는 신형 모델의 앞 조향 힌지를 옮긴다.
+                    Transform axle = link.parent == links[0] ? link : link.parent;
+                    if (axle.parent == links[0])
+                    {
+                        Vector3 position = axle.localPosition;
+                        position.x = (i % 2 == 1 ? -1f : 1f) * k_TrackHalf;
+                        if (axle.localPosition != position)
+                        {
+                            Undo.RecordObject(axle, "LIMO 윤거 맞추기");
+                            axle.localPosition = position;
+                        }
+                    }
+                }
+                if (link.Find(visualName) != null)
+                    continue;
+
+                Undo.RecordObject(primitives[i], "기본 도형 렌더러 숨기기");
+                primitives[i].enabled = false;
+
+                var mount = new GameObject(visualName);
+                Undo.RegisterCreatedObjectUndo(mount, "LIMO 메시 추가");
+                Undo.SetTransformParent(mount.transform, link, "LIMO 메시 연결");
+                if (i != 0)
+                {
+                    // 기존 원기둥은 Y축이 차축이 되도록 미리 회전되어 있다.
+                    // 바퀴 피벗은 그대로 두고 모델의 기준 방향만 보정한다.
+                    Undo.RecordObject(link, "LIMO 바퀴 메시 배율");
+                    link.localScale = Vector3.one;
+                }
+                mount.transform.localPosition = Vector3.zero;
+                mount.transform.localScale = Vector3.one;
+                mount.transform.localRotation = i == 0 ? Quaternion.identity : Quaternion.Inverse(link.localRotation);
+
+                var origin = new GameObject("URDF Origin");
+                Undo.RegisterCreatedObjectUndo(origin, "URDF 메시 원점");
+                Undo.SetTransformParent(origin.transform, mount.transform, "URDF 메시 원점 연결");
+                origin.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                origin.transform.localScale = Vector3.one;
+                UrdfOrigin.ImportOriginData(origin.transform, definitions[i].origin);
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(models[i], origin.transform);
+                Undo.RegisterCreatedObjectUndo(model, "AgileX 모델 연결");
+                Transform asset = models[i].transform;
+                model.transform.SetLocalPositionAndRotation(asset.localPosition, asset.localRotation);
+                model.transform.localScale = asset.localScale;
+                ApplyUrpMaterials(model, urpLit, materials);
+            }
+            Transform tray = FindByName(root, "cargo_link")?.Find("Tray");
+            MeshRenderer trayRenderer = tray == null ? null : tray.GetComponent<MeshRenderer>();
+            if (trayRenderer != null && trayRenderer.enabled)
+            {
+                Undo.RecordObject(trayRenderer, "간이 적재판 렌더러 숨기기");
+                trayRenderer.enabled = false;
+            }
+            Undo.CollapseUndoOperations(undoGroup);
+            AssetDatabase.SaveAssets();
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(root.gameObject.scene);
+            Debug.Log($"[ToyFactory] {root.name}: 본체와 바퀴 네 개에 AgileX 메시를 적용했습니다.");
+        }
+
+        static void ApplyUrpMaterials(GameObject model, Shader shader,
+            System.Collections.Generic.Dictionary<Color32, Material> materials)
+        {
+            foreach (MeshRenderer renderer in model.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Material[] slots = renderer.sharedMaterials;
+                for (int index = 0; index < slots.Length; index++)
+                {
+                    Material source = slots[index];
+                    if (source != null && source.shader == shader)
+                        continue;
+
+                    Color32 color = source != null && source.HasProperty("_Color")
+                        ? source.GetColor("_Color")
+                        : Color.gray;
+                    if (!materials.TryGetValue(color, out Material material))
+                    {
+                        string hex = ColorUtility.ToHtmlStringRGB(color);
+                        material = GetOrCreateMaterial("LimoVisual_" + hex, color);
+                        materials.Add(color, material);
+                    }
+                    slots[index] = material;
+                }
+                renderer.sharedMaterials = slots;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+            }
+        }
+
         void OnGUI()
         {
             EditorGUILayout.Space(4f);
@@ -93,7 +271,7 @@ namespace ToyFactory.EditorTools
                     "적재함 윗면 {8:0.###} m · 카메라 {9:0.#}도 아래",
                     k_BodyLength, k_BodyWidth, k_BodyHeight, k_WheelRadius * 2f,
                     k_WheelBaseHalf * 2f, k_TrackHalf * 2f, k_MaxSteerDeg,
-                    k_WheelBaseHalf * 2f / Mathf.Tan(k_MaxSteerDeg * Mathf.Deg2Rad),
+                    k_WheelBaseHalf * 2f / Mathf.Tan(k_MaxSteerDeg * Mathf.Deg2Rad) + k_TrackHalf,
                     k_BodyCenterY + k_TrayCenterY + k_TrayHeight * 0.5f, k_CameraPitchDeg),
                 MessageType.None);
 
