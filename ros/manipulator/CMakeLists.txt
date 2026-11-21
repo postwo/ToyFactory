@@ -1,4 +1,4 @@
-# FR5 실물 매니퓰레이터 전용 도구 (읽기 전용). 로봇 스크립트는 C++로 작성한다.
+# FR5 실물 제어 도구 모음 (그리퍼, 티칭 자세). 로봇 스크립트는 C++로 작성한다.
 #
 # 빌드:
 #   cmake -S . -B build -DFAIRINO_SDK_DIR=<libfairino 폴더>
@@ -33,10 +33,24 @@ file(CREATE_LINK "${FAIRINO_REAL}" "${SDKLIB}/libfairino.so" SYMBOLIC)
 set(FAIRINO_LIB "${SDKLIB}/libfairino.so")
 message(STATUS "libfairino: ${FAIRINO_REAL}")
 
-foreach(tool connect_test state_monitor)
-  add_executable(${tool} src/${tool}.cpp)
-  target_include_directories(${tool} PRIVATE "${FAIRINO_SDK_DIR}/include" src)
+# 명령줄·환경 변수 해석에 Boost.Program_options 를 쓴다 (sudo apt install libboost-program-options-dev).
+find_package(Boost REQUIRED COMPONENTS program_options)
+
+# 공통 라이브러리: 연결, 명령줄, 자세 저장, 이동, 그리퍼. 도구는 이 위에 얹는 얇은 실행 파일이다.
+add_library(fr5_core STATIC
+  src/robot_session.cpp
+  src/command_line.cpp
+  src/taught_pose.cpp
+  src/pose_store.cpp
+  src/motion_controller.cpp
+  src/gripper_controller.cpp)
+target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
+target_compile_options(fr5_core PRIVATE -Wall -Wextra)
+target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pthread)
+
+foreach(tool gripper_tool pose_tool)
+  add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
-  target_link_libraries(${tool} PRIVATE "${FAIRINO_LIB}" pthread)
+  target_link_libraries(${tool} PRIVATE fr5_core)
   set_target_properties(${tool} PROPERTIES BUILD_RPATH "${SDKLIB}")
 endforeach()
