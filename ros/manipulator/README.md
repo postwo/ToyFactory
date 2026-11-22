@@ -81,6 +81,7 @@ set -a; source .env; set +a
 ./build/pick_tool approach --x=-627.6 --y=-28.5 --confirm-motion   # 과일 위 약 4 cm(hover)까지 가서 멈춤. 그리퍼는 열린 상태
 ./build/pick_tool grasp    --x=-627.6 --y=-28.5 --confirm-motion   # 내려가 닫고, 잡았는지 확인한 뒤 hover 높이로 올라옴
 ./build/pick_tool pick     --x=-627.6 --y=-28.5 --confirm-motion   # approach + grasp
+./build/pick_tool carry    --confirm-motion                         # 잡은 과일을 꼬치 위(skewer_above)까지 운반하고 멈춤 (놓지 않음)
 ```
 
 - `approach` 는 이동 높이를 닿는 한 가장 높게(250, 150, 100 mm) 고른다. 높은 곳에서는 틀 먼 쪽(x -840 mm 근처)이 안 닿는다.
@@ -90,4 +91,4 @@ set -a; source .env; set +a
 - 명령 사이에 몇 초 간격을 두고 접속한다. 바로 이어 접속하면 `로봇 연결 실패 (RPC=-2)` 가 일시적으로 날 수 있다.
 - 꼬치(저장된 자세 `skewer`) 수평 80 mm 안의 목표와, 꼬치 근처를 낮게 지나가는 경로는 거부한다. 작업 범위 밖 좌표와 속도 한도 초과도 거부한다.
 - 바닥 높이는 `FR5_FLOOR_Z`(기본 -60 mm, 손가락 끝을 바닥에 대 보고 잰 값), 집기 전 그리퍼 열림은 `FR5_PICK_OPEN`(기본 70 %)이다.
-- 집은 과일을 꼬치로 가져가 놓는 동작은 아직 없다. `--auto-mode` 는 수동 모드에서 시작할 때 쓴다.
+- `carry` 는 그리퍼가 과일을 잡고 있을 때(상태 2, 위치 20~95 %)만 움직인다. 수직으로 올라간 뒤 수평으로 `skewer_above` 로 간다. 꿰는 동작은 아직 없다. `--auto-mode` 는 수동 모드에서 시작할 때 쓴다.

@@ -40,7 +40,7 @@ PYTHONNOUSERSITE=1 python3 depth_noise.py --label 45cm --csv results/depth_noise
 ```bash
 PYTHONNOUSERSITE=1 python3 capture_scan.py scan_top        # 팔이 scan_top 에 있을 때 컬러·깊이 저장
 PYTHONNOUSERSITE=1 python3 locate_fruits.py scan_top       # 과일별 x, y, z 출력 (results/scan_top_positions.json)
-PYTHONNOUSERSITE=1 python3 detect_fruits.py scan_top       # 화면 속 위치만 찾아 results/scan_top_fruits.png 로 표시
+PYTHONNOUSERSITE=1 python3 detect_fruits.py scan_top       # 화면 속 위치와 구멍이 위를 향하는지 찾아 results/scan_top_fruits.png 로 표시
 ```
 
 보정값은 `handeye.json` 이다 (카메라가 손목에 붙은 방식: 회전 `R_tc`, 위치 `t_c`, 해상도별 카메라 내부값). **카메라를 손목에서 건드렸거나 나사를 풀었다면 다시 구한다.** 틀어졌는지는 `scan_top` 에서 찍은 흰 책상면의 기울기로 확인한다 (정상 약 1°, 틀어지면 10° 이상으로 보인다).
@@ -59,3 +59,9 @@ PYTHONNOUSERSITE=1 python3 detect_fruits.py scan_top       # 화면 속 위치�
 ```bash
 ros2 launch realsense2_camera rs_launch.py rgb_camera.color_profile:=1920,1080,30 depth_module.depth_profile:=848,480,30 align_depth.enable:=true
 ```
+
+### 스캔 자세와 구멍 방향
+
+- 스캔 자세는 셋이다. `scan_top`(주황, 하양, 빨강), `scan_bottom`(빨강, 파랑), `scan_far`(틀 먼 쪽 구석의 연두). 손가락이 시야를 가리는 자리는 자세마다 고정이라, 과일이 어느 자세에서 보이는지는 놓인 곳에 따라 달라진다.
+- `detect_fruits.py` 는 과일 덩어리 안에서 과일 색이 아닌 채로 둘러싸인 빈 곳을 구멍으로 보고, 구멍이 위를 향하는지 판정한다. 하양이 눕혀져 구멍이 옆을 향하면 위에서 구멍이 안 보인다. 저장된 사진 9장으로 확인했을 때 하양(세움/눕힘), 주황, 파랑은 맞았고, 연두는 옆을 향한 것으로 나왔다. **빨강은 구멍이 어두운 고무 마개 안에 있어 아직 판정하지 않는다.**
+- 낮은 높이(손가락 끝이 바닥 위 약 80 mm 이하)에서는 과일이 두 손가락 사이에 보이지만 깊이가 안 나온다(카메라 최소 거리 약 17 cm). 화면 위치와 높이 가정만으로 구한 위치는 가정 높이 1 mm 마다 약 1.4 mm 변해서 스캔 높이 결과보다 나빴다(연두 12.9 mm 대 4.6 mm). 접근 단계 보정에는 쓰지 않는다.
