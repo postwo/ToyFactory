@@ -48,7 +48,7 @@ target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
 target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pthread)
 
-foreach(tool gripper_tool pose_tool)
+foreach(tool gripper_tool pose_tool nudge_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
   target_link_libraries(${tool} PRIVATE fr5_core)

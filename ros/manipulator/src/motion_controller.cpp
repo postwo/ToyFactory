@@ -59,4 +59,55 @@ bool MotionController::MoveTo(const TaughtPose& target, int vel_percent) {
   return true;
 }
 
+bool MotionController::GetGlobalSpeed(double& percent) {
+  ROBOT_STATE_PKG pkg{};
+  if (!Check("GetRobotRealTimeState", robot_.GetRobotRealTimeState(&pkg))) return false;
+  percent = pkg.speedScaleAuto;
+  return true;
+}
+
+bool MotionController::SetGlobalSpeed(int percent) { return Check("SetSpeed", robot_.SetSpeed(percent)); }
+
+bool MotionController::HasIkSolution(const DescPose& target_tcp) {
+  TaughtPose now;
+  if (!ReadCurrent(now)) return false;
+  DescPose target = target_tcp;
+  uint8_t has_solution = 0;
+  if (!Check("GetInverseKinHasSolution", robot_.GetInverseKinHasSolution(0, &target, &now.joints, &has_solution)))
+    return false;
+  return has_solution != 0;
+}
+
+bool MotionController::MoveLinearTo(const DescPose& target_tcp, int vel_percent) {
+  TaughtPose now;
+  if (!ReadCurrent(now)) return false;
+
+  ROBOT_STATE_PKG pkg{};
+  if (!Check("GetRobotRealTimeState", robot_.GetRobotRealTimeState(&pkg))) return false;
+  if (pkg.main_code != 0) {
+    std::cout << "남아 있는 오류 " << pkg.main_code << "/" << pkg.sub_code << " 를 지웁니다.\n";
+    if (!Check("ResetAllError", robot_.ResetAllError())) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  }
+
+  DescPose target = target_tcp;
+  uint8_t has_solution = 0;
+  if (!Check("GetInverseKinHasSolution", robot_.GetInverseKinHasSolution(0, &target, &now.joints, &has_solution)))
+    return false;
+  if (!has_solution) {
+    std::cerr << "[오류] 목표 위치에 역운동학 해가 없습니다 (닿지 않는 위치). 움직이지 않았습니다.\n";
+    return false;
+  }
+
+  ExaxisPos ext_axis(0, 0, 0, 0);
+  DescPose offset;
+  // 블로킹(-1): 도착하면 반환한다.
+  if (!Check("MoveL", robot_.MoveL(&target, pkg.tool, pkg.user, float(vel_percent), 0.0f, 100.0f, -1.0f, 0,
+                                   &ext_axis, 0, 0, &offset))) {
+    PrintState();
+    return false;
+  }
+  return true;
+}
+
 }  // namespace fr5
