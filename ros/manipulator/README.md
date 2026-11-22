@@ -72,3 +72,20 @@ set -a; source .env; set +a
 - `move` 는 `--anchor`(기본 `scan_bottom`) 자세 주변 `--box-x/-y/-z` 안에서만 움직인다. `to` 는 `--min-z` 아래로 가지 않고 `--max-travel` 보다 멀리 가지 않는다.
 - 음수는 `--dx=-10` 처럼 등호로 붙여 쓴다. `--global-speed` 로 컨트롤러 자동 모드 전체 속도 배율을 바꿀 수 있다 (`--vel-max` 이하만).
 - 높은 곳(z 250 mm)에서는 틀 먼 쪽(x -840 mm 근처)이 안 닿는다. 먼저 내려가고 나서 수평 이동한다.
+
+### 집기 (`pick_tool`)
+
+카메라가 구한 과일 중심 좌표(`ros/vision/locate_fruits.py` 출력)로 가서 과일을 집는다. 그리퍼는 수직으로 쓴다.
+
+```bash
+./build/pick_tool approach --x=-627.6 --y=-28.5 --confirm-motion   # 과일 위 약 4 cm(hover)까지 가서 멈춤. 그리퍼는 열린 상태
+./build/pick_tool grasp    --x=-627.6 --y=-28.5 --confirm-motion   # 내려가 닫고, 잡았는지 확인한 뒤 hover 높이로 올라옴
+./build/pick_tool pick     --x=-627.6 --y=-28.5 --confirm-motion   # approach + grasp
+```
+
+- `approach` 는 이동 높이를 닿는 한 가장 높게(250, 150, 100 mm) 고른다. 높은 곳에서는 틀 먼 쪽(x -840 mm 근처)이 안 닿는다.
+- `approach` 후에 눈으로 과일이 두 손가락 가운데에 있는지 확인하고 `grasp` 를 하는 순서를 권한다. `grasp` 는 hover 자리(x, y 3 mm, z 5 mm 이내, 수직)에서만 내려간다.
+- 잡았는지는 그리퍼 동작 상태 2(물체 잡음)로 판단한다. 못 잡으면 그리퍼를 열고 올라와 실패로 끝낸다.
+- 꼬치(저장된 자세 `skewer`) 수평 80 mm 안의 목표와, 꼬치 근처를 낮게 지나가는 경로는 거부한다. 작업 범위 밖 좌표와 속도 한도 초과도 거부한다.
+- 바닥 높이는 `FR5_FLOOR_Z`(기본 -60 mm, 손가락 끝을 바닥에 대 보고 잰 값), 집기 전 그리퍼 열림은 `FR5_PICK_OPEN`(기본 70 %)이다.
+- 집은 과일을 꼬치로 가져가 놓는 동작은 아직 없다. `--auto-mode` 는 수동 모드에서 시작할 때 쓴다.
