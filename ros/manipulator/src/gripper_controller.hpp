@@ -25,6 +25,8 @@ class GripperController {
 
   bool ApplyConfig(int company, int device);
   bool Activate(int state);          // 0 리셋, 1 활성화
+  bool EnsureActive();               // 활성화 상태가 0이면 활성화한다
+  bool ReadStatus(int& position, int& done_state);  // 현재 위치 [%], 동작 상태(1 도달, 2 물체 잡음, 3 놓침, 0 시간 초과)
   bool MoveAndWait(int position);    // 0~100 %, 목표 도달·물체 잡음이면 true
   bool Demo();                       // 위치 50, 60, 50, 40, 50 % 로 차례로 이동
 

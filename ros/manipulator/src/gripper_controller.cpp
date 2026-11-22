@@ -53,6 +53,25 @@ bool GripperController::Activate(int state) {
   return true;
 }
 
+bool GripperController::EnsureActive() {
+  uint16_t fault = 0, status = 0;
+  if (!Check("GetGripperActivateStatus", robot_.GetGripperActivateStatus(&fault, &status))) return false;
+  if (status == 1) return true;
+  std::cout << "그리퍼를 활성화합니다.\n";
+  return Activate(1);
+}
+
+bool GripperController::ReadStatus(int& position, int& done_state) {
+  uint16_t fault = 0;
+  uint8_t pos = 0, done = 0;
+  if (!Check("GetGripperCurPosition", robot_.GetGripperCurPosition(&fault, &pos)) ||
+      !Check("GetGripperMotionDone", robot_.GetGripperMotionDone(&fault, &done)))
+    return false;
+  position = pos;
+  done_state = done;
+  return true;
+}
+
 // 비블로킹(1)으로 이동 명령을 보내고 완료될 때까지 조회한다. 목표 도달(1)이나 물체 잡음(2)이면 true.
 bool GripperController::MoveAndWait(int position) {
   if (!InRange(position, 0, 100) || !InRange(options_.vel_percent, 1, 100) ||
