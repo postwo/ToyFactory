@@ -4,6 +4,8 @@
 //   approach   과일 위 약 4 cm(바닥 + hover 높이)까지 가서 멈춘다. 그리퍼는 수직, 열린 상태.
 //   grasp      approach 로 멈춰 있는 그 자리에서 내려가 그리퍼를 닫고, 잡았는지 확인한 뒤 hover 높이로 올라온다.
 //   pick       approach + grasp 를 이어서 한다.
+//   carry      과일을 잡은 채(그리퍼 상태 2) 꼬치 위 자세(저장된 skewer_above)까지 운반해 멈춘다.
+//              --x, --y 는 필요 없다. 수직으로 올라간 뒤 수평으로 이동한다. 과일을 놓지 않는다.
 //
 // 이동 순서(approach): 이동 높이(travel z)를 닿는 한 가장 높은 값(250, 150, 100 mm)으로 정하고,
 //   (필요하면 수직으로 올라간 뒤) 과일 위 travel z 로 이동 → 수직으로 hover 높이까지 내려간다.
@@ -66,6 +68,7 @@ class PickTool {
 
   int Run() {
     const std::string& cmd = cli_.command();
+    if (cmd == "carry") return RunCarry();
     if (cmd != "approach" && cmd != "grasp" && cmd != "pick") {
       std::cerr << "[오류] 알 수 없는 명령: " << cmd << "\n";
       return 2;
@@ -93,6 +96,68 @@ class PickTool {
   }
 
  private:
+  // 잡은 과일을 skewer_above 까지 운반한다.
+  int RunCarry() {
+    const int vel = cli_.GetInt("vel"), vel_max = cli_.GetInt("vel-max");
+    if (vel < 1 || vel > vel_max) {
+      std::cerr << "[오류] --vel 은 1~" << vel_max << " 범위만 허용합니다.\n";
+      return 2;
+    }
+    fr5::PoseStore store(cli_.GetString("pose-file"));
+    store.Load();
+    const fr5::TaughtPose* above = store.Find("skewer_above");
+    if (!above) {
+      std::cerr << "[오류] 저장된 자세 skewer_above 가 없습니다.\n";
+      return 1;
+    }
+    if (!cli_.Flag("confirm-motion")) {
+      std::cerr << "[안내] carry 는 로봇을 움직입니다. 주변을 확인하고 --confirm-motion 을 붙이세요.\n"
+                << "      목표: skewer_above x " << above->tcp.tran.x << " y " << above->tcp.tran.y << " z "
+                << above->tcp.tran.z << "\n";
+      return 2;
+    }
+    fr5::RobotSession session(cli_.GetString("ip"));
+    if (!session.Connect()) return 1;
+    fr5::MotionController motion(session.robot());
+    fr5::GripperOptions go;
+    go.index = cli_.GetInt("index");
+    go.vel_percent = cli_.GetInt("gripper-vel");
+    go.force_percent = cli_.GetInt("force");
+    fr5::GripperController gripper(session.robot(), go);
+    int rc = 1;
+    do {
+      int position = -1, state = -1;
+      if (!gripper.ReadStatus(position, state)) break;
+      if (state != 2 || position < 20 || position > 95) {
+        std::cerr << "[오류] 과일을 잡고 있지 않습니다 (그리퍼 위치 " << position << "%, 동작 상태 " << state
+                  << "). 움직이지 않았습니다.\n";
+        break;
+      }
+      std::cout << "과일을 잡고 있습니다 (그리퍼 위치 " << position << "%).\n";
+      fr5::TaughtPose now;
+      if (!motion.ReadCurrent(now)) break;
+      if (cli_.Flag("auto-mode") && !motion.SwitchToAutoMode()) break;
+      if (now.tcp.tran.z < above->tcp.tran.z - 5.0) {
+        DescPose up = now.tcp;
+        up.tran.z = above->tcp.tran.z;
+        std::cout << "[이동] 수직으로 올라가기: z " << up.tran.z << std::endl;
+        if (!motion.MoveLinearTo(up, vel)) break;
+      }
+      std::cout << "[이동] 꼬치 위로: x " << above->tcp.tran.x << " y " << above->tcp.tran.y << " z " << above->tcp.tran.z
+                << std::endl;
+      if (!motion.MoveLinearTo(above->tcp, vel)) break;
+      int p2 = -1, s2 = -1;
+      if (!gripper.ReadStatus(p2, s2)) break;
+      std::cout << "꼬치 위에 도착했습니다. 그리퍼 위치 " << p2 << "%, 동작 상태 " << s2 << "\n";
+      if (s2 != 2) {
+        std::cerr << "[경고] 운반 중 과일을 놓친 것 같습니다.\n";
+        break;
+      }
+      rc = 0;
+    } while (false);
+    session.Exit(rc);
+  }
+
   bool ReadParams() {
     p_.x = ToDouble(cli_, "x");
     p_.y = ToDouble(cli_, "y");
@@ -292,7 +357,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (cli.Flag("help") || cli.command().empty()) {
-    std::cerr << "사용법: pick_tool approach|grasp|pick --x=<mm> --y=<mm> --confirm-motion\n" << cli.Help();
+    std::cerr << "사용법: pick_tool approach|grasp|pick --x=<mm> --y=<mm> --confirm-motion | carry --confirm-motion\n"
+              << cli.Help();
     return cli.Flag("help") ? 0 : 2;
   }
   try {
