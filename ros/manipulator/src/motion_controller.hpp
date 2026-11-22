@@ -22,6 +22,17 @@ class MotionController {
   // 컨트롤러에 적용된 공구·작업 좌표계 번호를 그대로 쓰고, 남아 있는 오류는 먼저 지운다.
   bool MoveTo(const TaughtPose& target, int vel_percent);
 
+  // 자동 모드의 전체 속도 배율 [%]. 이동 명령의 속도 값에 이 배율이 곱해져 실제 속도가 정해진다.
+  bool GetGlobalSpeed(double& percent);
+  bool SetGlobalSpeed(int percent);
+
+  // 현재 관절을 기준으로 목표 TCP 에 역운동학 해가 있는지 본다 (움직이지 않는다).
+  bool HasIkSolution(const DescPose& target_tcp);
+
+  // TCP 를 목표 위치·자세(작업 좌표계 기준)로 직선 이동한다. 작은 보정 이동용이다.
+  // 현재 관절에서 역운동학 해가 없으면 움직이지 않는다.
+  bool MoveLinearTo(const DescPose& target_tcp, int vel_percent);
+
  private:
   FRRobot& robot_;
 };
