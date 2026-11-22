@@ -6,7 +6,9 @@
 
 사용:
   python3 detect_fruits.py scan_top          # results/scan_top_color.png, _depth.npy 를 읽음
-결과: results/scan_top_fruits.png (표시 그림), 터미널에 이름, 중심 픽셀, 깊이(mm), 넓이(px)
+결과: results/scan_top_fruits.png (표시 그림), 터미널에 이름, 중심 픽셀, 깊이(mm), 넓이(px), 구멍이 위를 향하는지.
+구멍 판정: 과일 색이 아닌 채로 덩어리에 둘러싸인 빈 곳을 구멍으로 본다. 구멍이 옆을 향해 눕혀진 과일은 위에서 안 보인다.
+빨강은 구멍이 어두운 고무 마개 안에 있어서 아직 판정하지 않는다.
 
 색 범위는 갈색 골판지 바닥에서 시험한 값이다. 조명이나 노출이 바뀌면 다시 맞춰야 한다.
 """
@@ -86,6 +88,64 @@ def color_masks(bgr: np.ndarray) -> Dict[str, np.ndarray]:
     }
 
 
+def raw_masks(bgr: np.ndarray) -> Dict[str, np.ndarray]:
+    """색 임곗값만 적용한 마스크 (열기·닫기·바닥 껍질 제한 없음). 구멍은 이 마스크에서 빈 곳으로 나타난다."""
+    scale = bgr.shape[1] / BASE_WIDTH
+    hsv = cv2.cvtColor(cv2.GaussianBlur(bgr, (_odd(5 * scale),) * 2, 0), cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    return {
+        "red": (((h <= 5) | (h >= 172)) & (s > 110) & (v > 110)).astype(np.uint8) * 255,
+        "orange": ((h >= 8) & (h <= 14) & (s > 135) & (v > 140)).astype(np.uint8) * 255,
+        "lime": ((h >= 24) & (h <= 40) & (s > 40) & (s < 140) & (v > 130)).astype(np.uint8) * 255,
+        "blue": ((h >= 90) & (h <= 115) & (s > 90) & (v > 70)).astype(np.uint8) * 255,
+        "white": ((s < 55) & (v > 140)).astype(np.uint8) * 255,
+    }
+
+
+@dataclass
+class Hole:
+    visible: bool          # 위에서 구멍이 보이는가 (보이면 구멍이 위를 향함)
+    cx: float = float("nan")
+    cy: float = float("nan")
+    area: int = 0
+    ratio: float = 0.0     # 구멍 넓이 / 과일 덩어리 넓이
+
+
+MIN_HOLE_RATIO = 0.012   # 이보다 작으면 구멍이 아니라 점 무늬로 본다
+MAX_HOLE_RATIO = 0.35
+
+
+def find_hole(bgr: np.ndarray, name: str, blob: np.ndarray) -> Hole:
+    """과일 덩어리 안에서, 과일 색이 아닌 채로 둘러싸인 가장 큰 빈 곳을 구멍으로 본다.
+
+    blob 은 detect 가 찾은 덩어리(불리언 마스크). 구멍이 덩어리 가장자리와 닿거나 너무 작으면(점 무늬)
+    구멍이 안 보이는 것으로 본다. 하양이 눕혀져 구멍이 옆을 향할 때 윗면에 점 무늬만 보이는 경우가 이에 해당한다.
+    """
+    scale = bgr.shape[1] / BASE_WIDTH
+    raw = raw_masks(bgr)[name] > 0
+    b = (blob * 255).astype(np.uint8)
+    contours, _ = cv2.findContours(b, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return Hole(False)
+    filled = np.zeros_like(b)
+    cv2.fillPoly(filled, [max(contours, key=cv2.contourArea)], 255)          # 구멍을 메운 덩어리 윤곽
+    k = _odd(5 * scale)
+    interior = cv2.erode(filled, np.ones((k, k), np.uint8)) > 0              # 가장자리는 제외
+    candidate = (interior & ~raw).astype(np.uint8) * 255
+    candidate = cv2.morphologyEx(candidate, cv2.MORPH_OPEN, np.ones((_odd(3 * scale),) * 2, np.uint8))
+    n, labels, stats, cents = cv2.connectedComponentsWithStats(candidate)
+    area_blob = float((filled > 0).sum())
+    best = None
+    for i in range(1, n):
+        a = stats[i, cv2.CC_STAT_AREA]
+        if MIN_HOLE_RATIO * area_blob <= a <= MAX_HOLE_RATIO * area_blob and (best is None or a > stats[best, cv2.CC_STAT_AREA]):
+            best = i
+    if best is None:
+        return Hole(False)
+    return Hole(True, float(cents[best][0]), float(cents[best][1]), int(stats[best, cv2.CC_STAT_AREA]),
+                float(stats[best, cv2.CC_STAT_AREA]) / area_blob)
+
+
 def detect(bgr: np.ndarray, depth: Optional[np.ndarray]) -> Dict[str, Blob]:
     found: Dict[str, Blob] = {}
     scale = bgr.shape[1] / BASE_WIDTH
@@ -104,6 +164,33 @@ def detect(bgr: np.ndarray, depth: Optional[np.ndarray]) -> Dict[str, Blob]:
                 d = float(np.median(valid))
         found[name] = Blob(name, cx, cy, int(blob.sum()), d)
     return found
+
+
+def detect_with_holes(bgr: np.ndarray, depth: Optional[np.ndarray] = None) -> Dict[str, "tuple"]:
+    """과일별 (Blob, Hole). Hole.visible 이 True 이면 구멍이 위를 향한 것으로 본다."""
+    scale = bgr.shape[1] / BASE_WIDTH
+    out = {}
+    for name, mask in color_masks(bgr).items():
+        blob = _largest(mask, scale)
+        if blob is None:
+            continue
+        found = detect_one(bgr, depth, name, blob)
+        out[name] = (found, find_hole(bgr, name, blob))
+    return out
+
+
+def detect_one(bgr: np.ndarray, depth: Optional[np.ndarray], name: str, blob: np.ndarray) -> Blob:
+    scale = bgr.shape[1] / BASE_WIDTH
+    ys, xs = np.nonzero(blob)
+    cx, cy = float(xs.mean()), float(ys.mean())
+    d = float("nan")
+    if depth is not None:
+        r = int(DEPTH_PATCH * scale)
+        patch = depth[max(0, int(cy) - r):int(cy) + r + 1, max(0, int(cx) - r):int(cx) + r + 1]
+        valid = patch[patch > 0]
+        if valid.size:
+            d = float(np.median(valid))
+    return Blob(name, cx, cy, int(blob.sum()), d)
 
 
 COLORS = {"red": (0, 0, 255), "orange": (0, 140, 255), "lime": (0, 255, 160), "blue": (255, 120, 0), "white": (200, 200, 200)}
@@ -127,10 +214,24 @@ def main():
         cv2.putText(out, b.name, (int(b.cx - 20 * z), int(b.cy - 24 * z)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * z, (0, 0, 0), 4)
         cv2.putText(out, b.name, (int(b.cx - 20 * z), int(b.cy - 24 * z)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * z, c, 2)
     cv2.imwrite(str(results / f"{name}_fruits.png"), out)
-    (results / f"{name}_fruits.json").write_text(json.dumps({k: vars(v) for k, v in found.items()}, indent=1))
+    holes = {k: h for k, (_, h) in detect_with_holes(bgr, depth).items()}
+    summary = {}
+    for k, v in found.items():
+        d = vars(v).copy()
+        h = holes.get(k)
+        d["hole_up"] = None if (k == "red" or h is None) else bool(h.visible)  # 빨강은 구멍(어두운 고무 마개)을 아직 못 찾아 판정하지 않는다
+        if d["hole_up"]:
+            d["hole_pixel"] = [h.cx, h.cy]
+        summary[k] = d
+    (results / f"{name}_fruits.json").write_text(json.dumps(summary, indent=1))
     for key in ("orange", "lime", "white", "blue", "red"):
         b = found.get(key)
-        print(f"{key:7s}", "못 찾음" if b is None else f"픽셀 ({b.cx:6.1f}, {b.cy:6.1f})  깊이 {b.depth_mm:6.0f} mm  넓이 {b.area} px")
+        if b is None:
+            print(f"{key:7s} 못 찾음")
+            continue
+        state = summary[key]["hole_up"]
+        hole = "판정 안 함" if state is None else ("위를 향함 (%.0f, %.0f)" % tuple(summary[key]["hole_pixel"]) if state else "위에서 안 보임(옆을 향하거나 눕혀짐)")
+        print(f"{key:7s} 픽셀 ({b.cx:6.1f}, {b.cy:6.1f})  깊이 {b.depth_mm:6.0f} mm  넓이 {b.area} px  구멍: {hole}")
 
 
 if __name__ == "__main__":
