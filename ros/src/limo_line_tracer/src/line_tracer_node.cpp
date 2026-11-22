@@ -25,13 +25,18 @@ public:
     declare_parameter("roi_y_l", 350);
     declare_parameter("roi_y_h", 480);
 
-    // 검은색 테이프 기준 HLS 임계값. 실차 디버그 영상으로 확인(2026-11-15): 저명도(L)만으로
-    // 테이프가 잘 잡혀서 색상(H)·채도(S)는 전체 범위로 열어둔다.
-    declare_parameter("lane_h_l", 0);
-    declare_parameter("lane_l_l", 0);
-    declare_parameter("lane_s_l", 0);
-    declare_parameter("lane_h_h", 180);
-    declare_parameter("lane_l_h", 70);
+    // 노란색 테이프 기준 HLS 임계값 (OpenCV HLS: H 0~180, L·S 0~255).
+    // 트랙 테이프를 검은색에서 노란색으로 교체해서 명도(L)가 아니라 색상(H)·채도(S)로 잡는다.
+    // - H 15~40: 노랑(약 30) 주변. 주황·연두 쪽 조명 편차까지 조금 여유를 둔다.
+    // - S 60~: 회색·흰색 바닥과 반사광(채도 낮음)을 걸러낸다.
+    // - L 40~220: 그림자 진 어두운 부분과 하얗게 날아간 반사 부분을 뺀다.
+    // 실차 카메라 화면으로 확인(2026-11-22): 테이프 H 23~26, L 96~112, S 92~154(5~95%),
+    // 바닥 S는 99%가 44 이하 — 그림자 구간 여유로 S 하한을 60으로 둔다.
+    declare_parameter("lane_h_l", 15);
+    declare_parameter("lane_l_l", 40);
+    declare_parameter("lane_s_l", 60);
+    declare_parameter("lane_h_h", 40);
+    declare_parameter("lane_l_h", 220);
     declare_parameter("lane_s_h", 255);
 
     // 트랙은 "좌우 경계 테이프 두 줄" 구조라서 ROI 전체를 하나의 블롭으로 보면
