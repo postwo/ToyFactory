@@ -8,7 +8,8 @@
 // 이동 순서(approach): 이동 높이(travel z)를 닿는 한 가장 높은 값(250, 150, 100 mm)으로 정하고,
 //   (필요하면 수직으로 올라간 뒤) 과일 위 travel z 로 이동 → 수직으로 hover 높이까지 내려간다.
 //   높은 곳에서는 틀 먼 쪽(x -840 mm 근처)이 안 닿아서 낮은 이동 높이를 고른다.
-// 잡았는지 판단: 그리퍼 동작 상태가 2(물체 잡음)이면 성공. 아니면 그리퍼를 열고 hover 높이로 올라온 뒤 실패로 끝낸다.
+// 잡았는지 판단: 닫은 직후 상태가 2(물체 잡음)이고, 15 mm 들어 올린 뒤와 hover 도착 후에도 상태 2에 위치가 5% 안으로 같아야 성공.
+//   아니면 그리퍼를 열고 hover 높이로 올라온 뒤 실패로 끝낸다 (잡았다가 미끄러져 놓친 경우를 거른다).
 //
 // 안전 장치:
 //   - 꼬치(저장된 자세 skewer) 근처(수평 80 mm 안)는 낮은 높이로 지나가지 않는다.
@@ -19,9 +20,11 @@
 // 실행 예: ./build/pick_tool approach --x=-675.3 --y=-59.6 --confirm-motion
 //          ./build/pick_tool grasp    --x=-675.3 --y=-59.6 --confirm-motion
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <thread>
 #include <vector>
 
 #include "command_line.hpp"
@@ -224,16 +227,35 @@ class PickTool {
     gripper.MoveAndWait(0);  // 물체를 잡으면 상태 2 로 끝난다. 반환값 대신 상태를 직접 읽는다.
     int position = -1, state = -1;
     if (!gripper.ReadStatus(position, state)) return false;
-    const bool grasped = (state == 2);
+    bool grasped = (state == 2);
     std::cout << "그리퍼 위치 " << position << "%, 동작 상태 " << state << " -> " << (grasped ? "물체 잡음" : "물체를 못 잡음") << "\n";
 
     DescPose up = down;
     up.tran.z = p_.hover_z();
+    if (grasped) {
+      // 잡은 채 조금(15 mm) 들어 본다. 미끄러지면 그리퍼 상태가 바뀌거나 더 닫힌다.
+      DescPose lift = down;
+      lift.tran.z = down.tran.z + 15.0;
+      if (!MoveTo(motion, lift, "15 mm 들어 보기")) return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      int pos2 = -1, state2 = -1;
+      if (!gripper.ReadStatus(pos2, state2)) return false;
+      std::cout << "들어 올린 뒤 그리퍼 위치 " << pos2 << "%, 동작 상태 " << state2 << "\n";
+      grasped = (state2 == 2 && std::abs(pos2 - position) <= 5);
+      if (!grasped) std::cerr << "[실패] 들어 올리자 그리퍼 상태가 바뀌었습니다 (잡았다가 놓친 것으로 판단).\n";
+    }
     if (!grasped) {
       std::cerr << "[실패] 물체를 잡지 못했습니다. 그리퍼를 열고 올라갑니다.\n";
       gripper.MoveAndWait(p_.open_pct);
     }
     if (!MoveTo(motion, up, "hover 높이로 올라오기")) return false;
+    if (grasped) {
+      int pos3 = -1, state3 = -1;
+      if (!gripper.ReadStatus(pos3, state3)) return false;
+      std::cout << "hover 도착 후 그리퍼 위치 " << pos3 << "%, 동작 상태 " << state3 << "\n";
+      grasped = (state3 == 2 && std::abs(pos3 - position) <= 5);
+      if (!grasped) std::cerr << "[실패] 올라오는 동안 놓쳤습니다.\n";
+    }
     if (grasped) std::cout << "집기 성공: 과일을 잡고 hover 높이에 있습니다.\n";
     return grasped;
   }
