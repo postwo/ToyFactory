@@ -22,10 +22,10 @@ def _setup(context, *_):
     only = LaunchConfiguration('only').perform(context)
     d = cfg['domains']
     ctrl_dom = int(os.environ.get('GLR_DOMAIN_CONTROL', d['mock_control' if mock else 'control']))
-    # 메인 서버의 두 번째 도메인(LIMO)은 2단계에서 ros_bridge 가 직접 연다.
     nodes = {
+        # 메인 서버는 두 도메인을 직접 열므로 ROS_DOMAIN_ID 를 주지 않는다 (GLR_MOCK 로 mock 전달).
         'main': Node(package='glr_main_server', executable='main_server_node',
-                     parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+                     additional_env={'GLR_MOCK': '1' if mock else '0'}),
         'camera': Node(package='glr_camera_server', executable='camera_server_node',
                        parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
         'control': Node(package='glr_control', executable='control_node',

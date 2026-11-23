@@ -11,5 +11,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    entry_points={'console_scripts': ['main_server_node = glr_main_server.main_server_node:main']},
+    entry_points={'console_scripts': [
+        'main_server_node = glr_main_server.main_server_node:main',
+        'bridge_selftest = glr_main_server.bridge_selftest:main',
+    ]},
 )
