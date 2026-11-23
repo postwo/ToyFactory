@@ -1,0 +1,18 @@
+# AI 서버 설정 (PC2). API 키·토큰은 환경변수로만 읽는다:
+#   GLR_AI_TOKEN (API 토큰), ANTHROPIC_API_KEY (Claude)
+server:
+  host: "0.0.0.0"
+  port: 8001
+auth:
+  token_env: GLR_AI_TOKEN
+  allowed_ips: []          # 비우면 제한 없음. 예: ["192.168.0.10"]
+ollama:
+  url: "http://localhost:11434"
+  model: "TODO"            # 예: qwen2.5:7b
+  timeout_s: 30
+claude:
+  model: "TODO"            # API 모델 ID
+  limit_per_hour: 0        # TODO: 0 이면 호출 안 함
+  limit_per_day: 0
+  limit_monthly_cost_usd: 0
+skip_ollama_while_robot_busy: false   # PC1 에서 돌릴 때 true (YOLO 와 GPU 경쟁 방지)

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_main_server</name>
+  <version>0.1.0</version>
+  <description>S1 메인 서버: 주문 큐, 상태 머신, 인터록, FastAPI</description>
+  <maintainer email="todo@todo.todo">postwo</maintainer>
+  <license>BSD</license>
+  <depend>rclpy</depend>
+  <depend>glr_interfaces</depend>
+  <depend>std_msgs</depend>
+  <export><build_type>ament_python</build_type></export>
+</package>
