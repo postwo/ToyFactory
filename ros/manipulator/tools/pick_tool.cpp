@@ -6,6 +6,9 @@
 //   pick       approach + grasp 를 이어서 한다.
 //   carry      과일을 잡은 채(그리퍼 상태 2) 꼬치 위 자세(저장된 skewer_above)까지 운반해 멈춘다.
 //              --x, --y 는 필요 없다. 수직으로 올라간 뒤 수평으로 이동한다. 과일을 놓지 않는다.
+//   place      잡은 과일을 지금 x, y 자리에 내려놓는다. 지금 자리 바로 아래 바닥 2 mm 위까지 수직으로 내려가
+//              그리퍼를 천천히(속도 10%) 열고, 연 채로 hover 높이까지 올라온다. 높은 곳에서 놓아 쓰러지는 것을 막는다.
+//              --x, --y 는 선택이다. 주면 지금 자리와 3 mm 안으로 같아야 한다 (엉뚱한 자리에 놓지 않게 확인).
 //
 // 이동 순서(approach): 이동 높이(travel z)를 닿는 한 가장 높은 값(250, 150, 100 mm)으로 정하고,
 //   (필요하면 수직으로 올라간 뒤) 과일 위 travel z 로 이동 → 수직으로 hover 높이까지 내려간다.
@@ -69,6 +72,7 @@ class PickTool {
   int Run() {
     const std::string& cmd = cli_.command();
     if (cmd == "carry") return RunCarry();
+    if (cmd == "place") return RunPlace();
     if (cmd != "approach" && cmd != "grasp" && cmd != "pick") {
       std::cerr << "[오류] 알 수 없는 명령: " << cmd << "\n";
       return 2;
@@ -153,6 +157,111 @@ class PickTool {
         std::cerr << "[경고] 운반 중 과일을 놓친 것 같습니다.\n";
         break;
       }
+      rc = 0;
+    } while (false);
+    session.Exit(rc);
+  }
+
+  // 잡은 과일을 지금 자리 바로 아래 바닥에 내려놓는다.
+  int RunPlace() {
+    Params p;
+    p.floor_z = ToDouble(cli_, "floor-z");
+    p.hover_clear = ToDouble(cli_, "hover-clear");
+    p.vel = cli_.GetInt("vel");
+    const double place_clear = ToDouble(cli_, "place-clear");
+    const int release_vel = cli_.GetInt("release-vel");
+    const int release_open = cli_.GetInt("release-open");
+    const int vel_max = cli_.GetInt("vel-max");
+    if (p.vel < 1 || p.vel > vel_max) {
+      std::cerr << "[오류] --vel 은 1~" << vel_max << " 범위만 허용합니다.\n";
+      return 2;
+    }
+    if (place_clear < 2 || place_clear > 30) {
+      std::cerr << "[오류] --place-clear 는 2~30 mm 입니다 (바닥에 닿지 않게 2 mm 이상).\n";
+      return 2;
+    }
+    if (release_vel < 1 || release_vel > 30 || release_open < 70 || release_open > 100) {
+      std::cerr << "[오류] --release-vel 은 1~30, --release-open 은 70~100 입니다.\n";
+      return 2;
+    }
+    const double release_z = p.floor_z + place_clear;
+    const double hover_z = p.hover_z();
+    if (hover_z < release_z + 20.0) {
+      std::cerr << "[오류] --hover-clear 는 --place-clear 보다 20 mm 넘게 커야 합니다.\n";
+      return 2;
+    }
+    if (!cli_.Flag("confirm-motion")) {
+      std::cerr << "[안내] place 는 로봇을 움직입니다. 주변을 확인하고 --confirm-motion 을 붙이세요.\n"
+                << "      지금 자리에서 z " << release_z << " 까지 내려가 속도 " << release_vel << "% 로 " << release_open
+                << "% 까지 열고, z " << hover_z << " 까지 올라옵니다.\n";
+      return 2;
+    }
+    fr5::RobotSession session(cli_.GetString("ip"));
+    if (!session.Connect()) return 1;
+    fr5::MotionController motion(session.robot());
+    fr5::GripperOptions go;
+    go.index = cli_.GetInt("index");
+    go.vel_percent = release_vel;  // 놓을 때는 느리게 연다
+    go.force_percent = cli_.GetInt("force");
+    fr5::GripperController gripper(session.robot(), go);
+    int rc = 1;
+    do {
+      int position = -1, state = -1;
+      if (!gripper.ReadStatus(position, state)) break;
+      if (state != 2 || position < 20 || position > 95) {
+        std::cerr << "[오류] 과일을 잡고 있지 않습니다 (그리퍼 위치 " << position << "%, 동작 상태 " << state
+                  << "). 움직이지 않았습니다.\n";
+        break;
+      }
+      fr5::TaughtPose now;
+      if (!motion.ReadCurrent(now)) break;
+      const bool vertical = std::fabs(std::fabs(now.tcp.rpy.rx) - 180.0) < 2.0 && std::fabs(now.tcp.rpy.ry) < 2.0;
+      if (!vertical) {
+        std::cerr << "[오류] 그리퍼가 수직이 아닙니다 (rx " << now.tcp.rpy.rx << " ry " << now.tcp.rpy.ry
+                  << "). 움직이지 않았습니다.\n";
+        break;
+      }
+      if (!cli_.GetString("x").empty() || !cli_.GetString("y").empty()) {
+        const double tx = ToDouble(cli_, "x"), ty = ToDouble(cli_, "y");
+        if (std::hypot(now.tcp.tran.x - tx, now.tcp.tran.y - ty) > 3.0) {
+          std::cerr << "[오류] 지금 자리(x " << now.tcp.tran.x << " y " << now.tcp.tran.y << ")가 --x, --y 와 3 mm 넘게 다릅니다. "
+                    << "움직이지 않았습니다.\n";
+          break;
+        }
+      }
+      fr5::PoseStore store(cli_.GetString("pose-file"));
+      store.Load();
+      if (const fr5::TaughtPose* sk = store.Find("skewer")) {
+        if (std::hypot(now.tcp.tran.x - sk->tcp.tran.x, now.tcp.tran.y - sk->tcp.tran.y) < kSkewerClearMm) {
+          std::cerr << "[오류] 꼬치에서 수평 " << kSkewerClearMm << " mm 안입니다. 여기에는 내려놓지 않습니다.\n";
+          break;
+        }
+      }
+      if (now.tcp.tran.z < release_z - 1.0) {
+        std::cerr << "[오류] 지금 z " << now.tcp.tran.z << " 가 놓는 높이 " << release_z << " 보다 낮습니다. 움직이지 않았습니다.\n";
+        break;
+      }
+      if (cli_.Flag("auto-mode") && !motion.SwitchToAutoMode()) break;
+      std::cout << std::fixed << std::setprecision(1) << "[이동] 내려놓을 높이로: z " << release_z << " (현재 z " << now.tcp.tran.z
+                << ")" << std::endl;
+      DescPose down = now.tcp;
+      down.tran.z = release_z;
+      if (now.tcp.tran.z > release_z + 0.5 && !motion.MoveLinearTo(down, p.vel)) break;
+
+      std::cout << "그리퍼를 속도 " << release_vel << "% 로 엽니다.\n";
+      gripper.MoveAndWait(release_open);
+      int open_pos = -1, open_state = -1;
+      if (!gripper.ReadStatus(open_pos, open_state)) break;
+      std::cout << "연 뒤 그리퍼 위치 " << open_pos << "%, 동작 상태 " << open_state << "\n";
+      if (open_pos < release_open - 5) {
+        std::cerr << "[실패] 그리퍼가 충분히 열리지 않았습니다. 과일을 끌고 올라가지 않도록 여기서 멈춥니다.\n";
+        break;
+      }
+      DescPose up = down;
+      up.tran.z = hover_z;
+      std::cout << "[이동] 연 채로 올라오기: z " << up.tran.z << std::endl;
+      if (!motion.MoveLinearTo(up, p.vel)) break;
+      std::cout << "내려놓기 성공: x " << now.tcp.tran.x << " y " << now.tcp.tran.y << " 에 놓고 hover 높이로 올라왔습니다.\n";
       rc = 0;
     } while (false);
     session.Exit(rc);
@@ -346,6 +455,9 @@ int main(int argc, char** argv) {
       .AddValue("grasp-clear", "잡는 높이 = 바닥 + 이 값 [mm]", "", "6")
       .AddValue("hover-clear", "hover 높이 = 바닥 + 이 값 [mm]", "", "90")
       .AddValue("open", "집기 전 그리퍼 열림 [%]", "FR5_PICK_OPEN", "70")
+      .AddValue("place-clear", "place: 놓는 높이 = 바닥 + 이 값 [mm] (2 이상)", "FR5_PLACE_CLEAR", "2")
+      .AddValue("release-vel", "place: 그리퍼를 여는 속도 [%] (느리게)", "FR5_RELEASE_VEL", "10")
+      .AddValue("release-open", "place: 놓을 때 그리퍼 열림 [%]", "FR5_RELEASE_OPEN", "100")
       .AddValue("index", "그리퍼 번호 (이 장비는 1)", "FR5_GRIPPER_INDEX", "1")
       .AddValue("gripper-vel", "그리퍼 속도 [%]", "FR5_GRIPPER_VEL", "30")
       .AddValue("force", "그리퍼 힘 [%]", "FR5_GRIPPER_FORCE", "30")
@@ -357,7 +469,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (cli.Flag("help") || cli.command().empty()) {
-    std::cerr << "사용법: pick_tool approach|grasp|pick --x=<mm> --y=<mm> --confirm-motion | carry --confirm-motion\n"
+    std::cerr << "사용법: pick_tool approach|grasp|pick --x=<mm> --y=<mm> --confirm-motion | carry|place --confirm-motion\n"
               << cli.Help();
     return cli.Flag("help") ? 0 : 2;
   }
