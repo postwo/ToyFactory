@@ -6,6 +6,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 
 #include <limo_msgs/msg/line_error.hpp>
 #include <limo_msgs/msg/station_marker.hpp>
@@ -47,15 +48,28 @@ public:
     declare_parameter("docking_steering_gain_x", 2.0);
     declare_parameter("docking_steering_sign_x", 1.0);
     declare_parameter("docking_steering_gain_yaw", 0.6);
-    declare_parameter("docking_steering_sign_yaw", 1.0);
+    // 실주행(2026-11-23): +1.0일 때 도착 yaw_error가 왕복마다 -0.037 → -0.042 → -0.074rad로
+    // 커지며 우측으로 틀어졌다(양의 피드백). -1.0으로 뒤집자 -0.005/0.000/-0.005rad로 유지됐다.
+    declare_parameter("docking_steering_sign_yaw", -1.0);
     declare_parameter("docking_max_angular_speed", 0.3);
     // station_node가 주는 yaw는 마커를 정면으로 볼 때 0이 아니라 ±π 근처다(실측 -3.13~-3.14).
     // 조향에는 (yaw - docking_yaw_offset_rad)를 -π~π로 감은 값을 쓴다 — 정면 정렬 시 0.
     declare_parameter("docking_yaw_offset_rad", M_PI);
-    // 도킹 정지 후 전진한 만큼 그대로 후진해서 복귀한다. 오도메트리를 쓰지 않고
-    // 이 노드가 직접 발행한 cmd.linear.x를 매 control_loop(50ms)마다 적분해 이동 거리를
-    // 추정한다(바퀴 슬립 등으로 실제 거리와는 오차가 있을 수 있음 — 추후 /odom 연결 시 교체).
+    // 도킹 정지 후 출발 지점으로 후진 복귀한다. 출발(HANDED_OVER) 순간의 오도메트리 pose를
+    // 저장해 두고, 현재 위치를 출발 방향축에 투영한 전후 거리가 0이 될 때까지 후진한다.
+    // 실주행(2026-11-23): 명령 속도 적분 방식은 전진 경로(우측 출발 → 레인 중앙으로 S자)가
+    // 후진 직선보다 길고 저속 접근/급정지 차이까지 겹쳐 왕복마다 ~1.5cm씩 더 후진했다.
+    // 토픽은 EKF 출력(/odometry/filtered)을 쓴다 — 원시 /odom(바퀴만)은 스키드 스티어라
+    // yaw가 3회 왕복에 34° 틀어졌고, filtered는 yaw≈0, 위치 오차 ~7mm였다.
     declare_parameter("reverse_linear_speed", 0.15);
+    declare_parameter("odom_topic", "/odometry/filtered");
+    declare_parameter("odom_timeout_sec", 0.5);
+    // 남은 거리가 이 값 이하로 줄면 속도를 비례해서 줄인다(급정지 관성 밀림 완화).
+    declare_parameter("reverse_slowdown_distance_m", 0.10);
+    declare_parameter("reverse_min_linear_speed", 0.04);
+    declare_parameter("reverse_stop_tolerance_m", 0.005);
+    // 안전장치: 오도메트리 모드에서도 명령 적분 거리가 전진 거리 + 이 값을 넘으면 멈춘다.
+    declare_parameter("reverse_max_overshoot_m", 0.10);
 
     base_linear_speed_ = get_parameter("base_linear_speed").as_double();
     steering_gain_ = get_parameter("steering_gain").as_double();
@@ -75,6 +89,11 @@ public:
     docking_max_angular_speed_ = get_parameter("docking_max_angular_speed").as_double();
     docking_yaw_offset_rad_ = get_parameter("docking_yaw_offset_rad").as_double();
     reverse_linear_speed_ = get_parameter("reverse_linear_speed").as_double();
+    odom_timeout_sec_ = get_parameter("odom_timeout_sec").as_double();
+    reverse_slowdown_distance_m_ = get_parameter("reverse_slowdown_distance_m").as_double();
+    reverse_min_linear_speed_ = get_parameter("reverse_min_linear_speed").as_double();
+    reverse_stop_tolerance_m_ = get_parameter("reverse_stop_tolerance_m").as_double();
+    reverse_max_overshoot_m_ = get_parameter("reverse_max_overshoot_m").as_double();
 
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
 
@@ -96,6 +115,10 @@ public:
     suction_status_sub_ = create_subscription<limo_msgs::msg::SuctionStatus>(
       "/suction_status", best_effort_qos,
       std::bind(&StateMachineNode::suction_status_callback, this, std::placeholders::_1));
+
+    odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+      get_parameter("odom_topic").as_string(), rclcpp::QoS(10),
+      std::bind(&StateMachineNode::odom_callback, this, std::placeholders::_1));
 
     start_drive_sub_ = create_subscription<std_msgs::msg::Bool>(
       "/start_drive", rclcpp::QoS(10),
@@ -121,6 +144,29 @@ private:
     have_station_ = true;
   }
 
+  void odom_callback(const nav_msgs::msg::Odometry::ConstSharedPtr msg)
+  {
+    const auto & q = msg->pose.pose.orientation;
+    last_odom_ = Pose2D{
+      msg->pose.pose.position.x,
+      msg->pose.pose.position.y,
+      std::atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))};
+    last_odom_time_ = now();
+    have_odom_ = true;
+  }
+
+  bool odom_fresh()
+  {
+    return have_odom_ && (now() - last_odom_time_).seconds() <= odom_timeout_sec_;
+  }
+
+  // 출발 pose 기준, 현재 위치를 출발 방향축에 투영한 전진 거리(m). 출발점보다 뒤면 음수.
+  double odom_progress_from_start() const
+  {
+    return (last_odom_.x - start_pose_->x) * std::cos(start_pose_->yaw) +
+           (last_odom_.y - start_pose_->y) * std::sin(start_pose_->yaw);
+  }
+
   void handover_event_callback(const limo_msgs::msg::HandoverEvent::ConstSharedPtr msg)
   {
     // MediaPipe 적재 감지 노드가 보내는 전달 완료/취소 이벤트. HANDED_OVER만 출발을 트리거하고,
@@ -129,7 +175,16 @@ private:
     if (msg->event == limo_msgs::msg::HandoverEvent::HANDED_OVER && state_ == State::IDLE) {
       state_ = State::DRIVING;
       traveled_distance_m_ = 0.0;
-      RCLCPP_INFO(get_logger(), "handover_event(HANDED_OVER) 수신, state=DRIVING");
+      if (odom_fresh()) {
+        start_pose_ = last_odom_;
+        RCLCPP_INFO(
+          get_logger(), "handover_event(HANDED_OVER) 수신, state=DRIVING (출발 odom x=%.3f y=%.3f yaw=%.3f)",
+          start_pose_->x, start_pose_->y, start_pose_->yaw);
+      } else {
+        start_pose_.reset();
+        RCLCPP_WARN(
+          get_logger(), "handover_event(HANDED_OVER) 수신, state=DRIVING — odom 없음, 후진은 명령 적분 방식");
+      }
     }
   }
 
@@ -141,9 +196,16 @@ private:
     if (msg->status == limo_msgs::msg::SuctionStatus::DONE && state_ == State::DOCKED) {
       state_ = State::REVERSING;
       reversed_distance_m_ = 0.0;
-      RCLCPP_INFO(
-        get_logger(), "suction_status(DONE) 수신, state=REVERSING (목표 %.3fm)",
-        traveled_distance_m_);
+      reverse_use_odom_ = start_pose_.has_value() && odom_fresh();
+      if (reverse_use_odom_) {
+        RCLCPP_INFO(
+          get_logger(), "suction_status(DONE) 수신, state=REVERSING (odom 기준 남은 거리 %.3fm, 명령 적분 %.3fm)",
+          odom_progress_from_start(), traveled_distance_m_);
+      } else {
+        RCLCPP_WARN(
+          get_logger(), "suction_status(DONE) 수신, state=REVERSING (odom 없음 — 명령 적분 %.3fm만큼 후진)",
+          traveled_distance_m_);
+      }
     }
   }
 
@@ -165,12 +227,18 @@ private:
            !std::isnan(last_station_.x) && !std::isnan(last_station_.yaw);
   }
 
+  // 마커 정면 기준 yaw 오차(-π~π). 정면 정렬 시 0.
+  double marker_yaw_error() const
+  {
+    const double yaw_raw = last_station_.yaw - docking_yaw_offset_rad_;
+    return std::atan2(std::sin(yaw_raw), std::cos(yaw_raw));
+  }
+
   // ArUco로 마커 중심에 정렬하며 저속 접근(비주얼 서보잉). x(좌우 오프셋)와
   // yaw 오차(정면 기준으로 감은 값)를 0으로 줄이는 방향으로 조향한다.
   geometry_msgs::msg::Twist marker_servo_cmd() const
   {
-    const double yaw_raw = last_station_.yaw - docking_yaw_offset_rad_;
-    const double yaw_error = std::atan2(std::sin(yaw_raw), std::cos(yaw_raw));
+    const double yaw_error = marker_yaw_error();
     double angular =
       docking_steering_sign_x_ * docking_steering_gain_x_ * last_station_.x +
       docking_steering_sign_yaw_ * docking_steering_gain_yaw_ * yaw_error;
@@ -190,17 +258,45 @@ private:
     geometry_msgs::msg::Twist cmd;  // 기본값: 정지(0,0)
 
     if (state_ == State::REVERSING) {
-      // 도킹 지점에서 전진한 거리(traveled_distance_m_)만큼 후진한다. 후진 중에는
-      // line_error/station을 보지 않고 직진만 한다 — 카메라가 전방을 보므로 후진 경로를
-      // 시각적으로 교정할 입력이 없다.
-      cmd.linear.x = -reverse_linear_speed_;
+      // 후진 중에는 line_error/station을 보지 않고 직진만 한다 — 카메라가 전방을 보므로
+      // 후진 경로를 시각적으로 교정할 입력이 없다.
       cmd.angular.z = 0.0;
-      reversed_distance_m_ += reverse_linear_speed_ * kDtSec;
-
-      if (reversed_distance_m_ >= traveled_distance_m_) {
-        RCLCPP_INFO(
-          get_logger(), "후진 완료(%.3fm) — 정지", reversed_distance_m_);
-        state_ = State::IDLE;
+      if (reverse_use_odom_) {
+        const double remaining = odom_progress_from_start();
+        if (!odom_fresh()) {
+          RCLCPP_WARN(get_logger(), "후진 중 odom 끊김 — 정지(남은 거리 %.3fm)", remaining);
+          state_ = State::IDLE;
+        } else if (remaining <= reverse_stop_tolerance_m_) {
+          RCLCPP_INFO(
+            get_logger(), "후진 완료(odom 기준 출발점 대비 %.3fm, 명령 적분 %.3fm) — 정지",
+            remaining, reversed_distance_m_);
+          state_ = State::IDLE;
+        } else if (reversed_distance_m_ >= traveled_distance_m_ + reverse_max_overshoot_m_) {
+          RCLCPP_WARN(
+            get_logger(), "후진 명령 적분 %.3fm가 안전 한도 초과 — 정지(odom 남은 거리 %.3fm)",
+            reversed_distance_m_, remaining);
+          state_ = State::IDLE;
+        } else {
+          double speed = reverse_linear_speed_;
+          if (remaining < reverse_slowdown_distance_m_) {
+            speed = std::max(
+              reverse_min_linear_speed_,
+              reverse_linear_speed_ * remaining / reverse_slowdown_distance_m_);
+          }
+          cmd.linear.x = -speed;
+          reversed_distance_m_ += speed * kDtSec;
+        }
+      } else {
+        // 폴백: odom이 없으면 기존처럼 명령 속도 적분 거리(traveled_distance_m_)만큼 후진.
+        cmd.linear.x = -reverse_linear_speed_;
+        reversed_distance_m_ += reverse_linear_speed_ * kDtSec;
+        if (reversed_distance_m_ >= traveled_distance_m_) {
+          RCLCPP_INFO(
+            get_logger(), "후진 완료(명령 적분 %.3fm) — 정지", reversed_distance_m_);
+          state_ = State::IDLE;
+        }
+      }
+      if (state_ == State::IDLE) {
         cmd = geometry_msgs::msg::Twist();
       }
     } else if (state_ == State::DRIVING) {
@@ -282,9 +378,10 @@ private:
       {
         RCLCPP_INFO(
           get_logger(),
-          "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지, "
+          "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f, x=%.3fm, yaw_error=%.3frad) 인식 — 정지, "
           "후진은 /suction_status(DONE) 대기(%.3fm)",
-          target_marker_id_, last_station_.y, last_station_.size_ratio, traveled_distance_m_);
+          target_marker_id_, last_station_.y, last_station_.size_ratio,
+          last_station_.x, marker_yaw_error(), traveled_distance_m_);
         state_ = State::DOCKED;
         cmd = geometry_msgs::msg::Twist();
       }
@@ -316,6 +413,23 @@ private:
   double docking_max_angular_speed_;
   double docking_yaw_offset_rad_;
   double reverse_linear_speed_;
+  double odom_timeout_sec_;
+  double reverse_slowdown_distance_m_;
+  double reverse_min_linear_speed_;
+  double reverse_stop_tolerance_m_;
+  double reverse_max_overshoot_m_;
+
+  struct Pose2D
+  {
+    double x = 0.0;
+    double y = 0.0;
+    double yaw = 0.0;
+  };
+  bool have_odom_ = false;
+  Pose2D last_odom_;
+  rclcpp::Time last_odom_time_;
+  std::optional<Pose2D> start_pose_;
+  bool reverse_use_odom_ = false;
 
   enum class State { IDLE, DRIVING, DOCKED, REVERSING };
   State state_ = State::IDLE;
@@ -334,6 +448,7 @@ private:
   rclcpp::Subscription<limo_msgs::msg::StationMarker>::SharedPtr station_sub_;
   rclcpp::Subscription<limo_msgs::msg::HandoverEvent>::SharedPtr handover_event_sub_;
   rclcpp::Subscription<limo_msgs::msg::SuctionStatus>::SharedPtr suction_status_sub_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr start_drive_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

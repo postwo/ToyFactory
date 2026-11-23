@@ -13,6 +13,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(limo_msgs REQUIRED)
 
 add_executable(state_machine_node src/state_machine_node.cpp)
@@ -21,6 +22,7 @@ ament_target_dependencies(state_machine_node
   rclcpp
   std_msgs
   geometry_msgs
+  nav_msgs
   limo_msgs)
 
 install(TARGETS state_machine_node
