@@ -1,6 +1,7 @@
 #include "motion_controller.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <thread>
@@ -8,6 +9,27 @@
 #include "sdk_check.hpp"
 
 namespace fr5 {
+
+MotionController::MotionController(FRRobot& robot) : robot_(robot) {
+  if (const char* env = std::getenv("FR5_TOOL")) {
+    char* end = nullptr;
+    const long v = std::strtol(env, &end, 10);
+    if (end != env && *end == '\0' && v >= 0 && v <= 14) expected_tool_ = int(v);
+    else std::cerr << "[경고] FR5_TOOL='" << env << "' 는 0~14 정수가 아니라서 무시합니다 (기본 " << expected_tool_ << ").\n";
+  }
+}
+
+bool MotionController::RequireExpectedTool() {
+  ROBOT_STATE_PKG pkg{};
+  if (!Check("GetRobotRealTimeState", robot_.GetRobotRealTimeState(&pkg))) return false;
+  if (pkg.tool == expected_tool_) return true;
+  std::cerr << "[오류] 컨트롤러에 공구 좌표계 " << pkg.tool << "번이 적용돼 있습니다 (기대 " << expected_tool_
+            << "번). 저장된 자세와 도구의 좌표는 " << expected_tool_ << "번 기준이라, 이대로 움직이면 손가락 끝이 다른 곳으로 갑니다."
+            << " 움직이지 않았습니다.\n"
+            << "  - 웹 화면에서 공구 좌표계를 " << expected_tool_ << "번으로 바꾸거나 SDK SetToolCoord 로 적용하세요.\n"
+            << "  - 다른 번호를 쓰는 게 맞다면 환경 변수 FR5_TOOL 을 그 번호로 두세요.\n";
+  return false;
+}
 
 bool MotionController::ReadCurrent(TaughtPose& out) {
   // flag 1: 최신 값을 읽는다 (0이면 블로킹 조회).
@@ -20,6 +42,7 @@ void MotionController::PrintState() {
   if (!Check("GetRobotRealTimeState", robot_.GetRobotRealTimeState(&pkg))) return;
   std::cout << "상태: 모드 " << (pkg.robot_mode == 0 ? "자동" : "수동") << ", 운동 상태 " << int(pkg.robot_state)
             << " (1 정지, 2 운행, 3 일시정지, 4 드래그), 고장 코드 " << pkg.main_code << "/" << pkg.sub_code
+            << ", 공구 좌표계 " << pkg.tool << (pkg.tool == expected_tool_ ? "" : "  [주의: 기대 " + std::to_string(expected_tool_) + "번과 다름]")
             << "\n";
 }
 
@@ -31,6 +54,7 @@ bool MotionController::SwitchToAutoMode() {
 }
 
 bool MotionController::MoveTo(const TaughtPose& target, int vel_percent) {
+  if (!RequireExpectedTool()) return false;
   TaughtPose now;
   if (!ReadCurrent(now)) return false;
   std::cout << std::fixed << std::setprecision(2) << "관절 변화량 [deg]: ";
@@ -69,6 +93,7 @@ bool MotionController::GetGlobalSpeed(double& percent) {
 bool MotionController::SetGlobalSpeed(int percent) { return Check("SetSpeed", robot_.SetSpeed(percent)); }
 
 bool MotionController::HasIkSolution(const DescPose& target_tcp) {
+  if (!RequireExpectedTool()) return false;
   TaughtPose now;
   if (!ReadCurrent(now)) return false;
   DescPose target = target_tcp;
@@ -79,6 +104,7 @@ bool MotionController::HasIkSolution(const DescPose& target_tcp) {
 }
 
 bool MotionController::MoveLinearTo(const DescPose& target_tcp, int vel_percent) {
+  if (!RequireExpectedTool()) return false;
   TaughtPose now;
   if (!ReadCurrent(now)) return false;
 

@@ -67,6 +67,7 @@ class PoseTool {
   }
 
   int Save(fr5::MotionController& motion) {
+    if (!motion.RequireExpectedTool()) return 1;  // 다른 공구 기준 좌표를 저장하면 이후 모든 이동이 어긋난다
     fr5::TaughtPose now;
     if (!motion.ReadCurrent(now)) return 1;
     now.name = name_;
