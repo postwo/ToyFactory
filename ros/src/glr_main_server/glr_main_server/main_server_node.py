@@ -1,56 +1,73 @@
-"""메인 서버 (2단계): domain 두 개를 한 프로세스에서 열고 각각 heartbeat 를 발행한다.
+"""메인 서버 (3단계): 두 도메인 ROS 브리지 + FastAPI(:8000) 를 한 프로세스에서 실행한다.
 
-- 두 도메인 모두에 /health/main_server 1Hz 발행
-- 같은 도메인에서 다른 instance_id 의 main_server heartbeat 가 보이면
-  중복 실행으로 보고 명령 기능을 잠근다 (설계 원칙 1). 3단계에서 FastAPI 가 locked 를 읽는다.
-3단계에서 FastAPI 를 이 프로세스에 붙인다.
+- 두 도메인에 /health/main_server 1Hz 발행, 같은 도메인의 다른 main_server 감지 시 명령 잠금
+- LIMO 도메인의 /limo_state(heartbeat 겸용), /station, /limo_status 를 구독 (limo_link.py)
+- 제어 도메인의 /health/camera_server, /health/control 을 구독해 /status 에 반영
+- 비상 정지: 두 도메인에 /emergency_stop(래치) 발행. 제어도 직접 구독한다.
+메인 서버는 mock 이면 실제 도메인(0/1)에 연결하지 않는다.
 """
 import logging
-import signal
 import threading
-import time
 import uuid
 
+import uvicorn
 from glr_interfaces.msg import Health
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool
 
+from glr_main_server.api import create_app
+from glr_main_server.limo_link import LimoLink
 from glr_main_server.config import is_mock, load_config, resolve_domains
 from glr_main_server.ros_bridge import DomainRunner, RosBridge
+from glr_main_server.state import WATCHED, StatusStore
 
 log = logging.getLogger('main_server')
 
+# 늦게 켜진 노드도 마지막 비상 정지 상태를 받도록 래치(transient_local)
+ESTOP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
 
 class MainServer:
-    def __init__(self, bridge: RosBridge, mock: bool, health_rate_hz: float) -> None:
+    def __init__(self, bridge: RosBridge, store: StatusStore, health_rate_hz: float) -> None:
         self.bridge = bridge
-        self.mock = mock
-        self.instance_id = uuid.uuid4().hex[:8]
-        self.commands_locked = False
-        self.lock_reason = ''
-        self._lock = threading.Lock()
+        self.store = store
+        self.instance_id = store.instance_id
+        self.limo = LimoLink(bridge.limo, store)
         for runner in (bridge.limo, bridge.control):
             runner.create_timer(1.0 / health_rate_hz, lambda r=runner: self._beat(r))
             runner.subscribe(Health, '/health/main_server',
-                             lambda m, r=runner: self._on_peer_health(r, m))
+                             lambda m, r=runner: self._on_main_health(r, m))
+        for name in WATCHED:   # 카메라·제어는 제어 도메인에서 본다
+            bridge.control.subscribe(Health, f'/health/{name}', self._on_health)
 
     def _beat(self, runner: DomainRunner) -> None:
         msg = Health()
         msg.stamp = runner.node.get_clock().now().to_msg()
         msg.node_name = 'main_server'
         msg.instance_id = self.instance_id
-        msg.status = Health.STATUS_ERROR if self.commands_locked else Health.STATUS_OK
-        msg.mock = self.mock
-        msg.detail = self.lock_reason or f'domain={runner.domain_id}'
+        msg.status = Health.STATUS_ERROR if self.store.commands_locked else Health.STATUS_OK
+        msg.mock = self.store.mock
+        msg.detail = self.store.lock_reason or f'domain={runner.domain_id}'
         runner.publish(Health, '/health/main_server', msg)
 
-    def _on_peer_health(self, runner: DomainRunner, msg: Health) -> None:
-        if msg.instance_id == self.instance_id:
-            return
-        with self._lock:
-            if not self.commands_locked:
-                self.commands_locked = True
-                self.lock_reason = (f'다른 main_server({msg.instance_id}) 가 '
-                                    f'domain {runner.domain_id} 에서 실행 중')
-                log.error('중복 메인 서버 감지: %s -> 명령 기능 잠금', self.lock_reason)
+    def _on_main_health(self, runner: DomainRunner, msg: Health) -> None:
+        if msg.instance_id != self.instance_id:
+            if not self.store.commands_locked:
+                log.error('중복 메인 서버 감지(%s, domain %d) -> 명령 기능 잠금',
+                          msg.instance_id, runner.domain_id)
+            self.store.on_peer_main(msg.instance_id, runner.domain_id)
+
+    def _on_health(self, msg: Health) -> None:
+        self.store.on_health(msg.node_name, msg.status, msg.rate_hz, msg.latency_ms,
+                             msg.mock, msg.detail)
+
+    def publish_estop(self, value: bool) -> None:
+        for runner in (self.bridge.limo, self.bridge.control):
+            runner.publish(Bool, '/emergency_stop', Bool(data=value), ESTOP_QOS)
+        if value:   # LIMO 상태 머신의 기존 정지 훅도 함께 쓴다 (구버전 LIMO 상태 머신 대비)
+            self.limo.command('stop')
+        log.warning('비상 정지 %s 발행 (두 도메인)', '걸림' if value else '해제')
 
 
 def main() -> None:
@@ -58,17 +75,23 @@ def main() -> None:
     cfg = load_config()
     mock = is_mock(cfg)
     domains = resolve_domains(cfg, mock)
+    api_cfg = cfg['main_server']
+    store = StatusStore(
+        mock=mock, health_timeout_s=float(cfg['health']['timeout_s']),
+        domains={'limo': domains.limo, 'control': domains.control},
+        ai_server_url=cfg['network']['ai_server_url'], instance_id=uuid.uuid4().hex[:8],
+        limo_stations={n: v['action'] for n, v in cfg['limo']['stations'].items()},
+        arrival_tol_x_mm=float(cfg['limo']['arrival_tol_x_mm']),
+        arrival_tol_yaw_deg=float(cfg['limo']['arrival_tol_yaw_deg']))
     bridge = RosBridge(domains.limo, domains.control)
-    server = MainServer(bridge, mock, float(cfg['health']['rate_hz']))
+    server = MainServer(bridge, store, float(cfg['health']['rate_hz']))
+    app = create_app(store, server.publish_estop, limo_cmd=server.limo.command)
     bridge.start()
-    log.info('main_server 시작 mock=%s limo_domain=%d control_domain=%d id=%s',
-             mock, domains.limo, domains.control, server.instance_id)
-    stop = threading.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
+    log.info('main_server 시작 mock=%s limo_domain=%d control_domain=%d id=%s api=%s:%d',
+             mock, domains.limo, domains.control, store.instance_id,
+             api_cfg['host'], api_cfg['port'])
     try:
-        while not stop.is_set():
-            time.sleep(0.2)
+        uvicorn.run(app, host=api_cfg['host'], port=int(api_cfg['port']), log_level='warning')
     finally:
         bridge.shutdown()
 

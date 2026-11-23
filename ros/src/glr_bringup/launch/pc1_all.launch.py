@@ -22,12 +22,16 @@ def _setup(context, *_):
     only = LaunchConfiguration('only').perform(context)
     d = cfg['domains']
     ctrl_dom = int(os.environ.get('GLR_DOMAIN_CONTROL', d['mock_control' if mock else 'control']))
+    limo_dom = int(os.environ.get('GLR_DOMAIN_ROBOT', d['mock_limo' if mock else 'limo']))
     nodes = {
         # 메인 서버는 두 도메인을 직접 열므로 ROS_DOMAIN_ID 를 주지 않는다 (GLR_MOCK 로 mock 전달).
         'main': Node(package='glr_main_server', executable='main_server_node',
                      additional_env={'GLR_MOCK': '1' if mock else '0'}),
         'camera': Node(package='glr_camera_server', executable='camera_server_node',
                        parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+        # 가짜 LIMO 는 mock 에서만 띄운다 (실제 LIMO 는 LIMO 본체에서 실행).
+        **({'limo': Node(package='glr_main_server', executable='mock_limo_node',
+                         additional_env={'ROS_DOMAIN_ID': str(limo_dom)})} if mock else {}),
         'control': Node(package='glr_control', executable='control_node',
                         parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
     }
@@ -37,6 +41,6 @@ def _setup(context, *_):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('mock', default_value='false'),
-        DeclareLaunchArgument('only', default_value='all', description='all|main|camera|control'),
+        DeclareLaunchArgument('only', default_value='all', description='all|main|camera|control|limo(mock 전용)'),
         OpaqueFunction(function=_setup),
     ])

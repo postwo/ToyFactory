@@ -1,0 +1,104 @@
+"""메인 서버 FastAPI (3단계): /status, /ws/status, 비상 정지, /reset, mock 제어.
+
+주문·상태 머신 API 는 6단계에서 추가한다. 비상 정지는 잠금 상태에서도 항상 동작한다.
+"""
+import asyncio
+from typing import Callable
+
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+
+from glr_main_server.state import StatusStore
+
+
+def create_app(store: StatusStore, publish_estop: Callable[[bool], None],
+               push_interval_s: float = 0.5,
+               limo_cmd: Callable[[str], None] | None = None) -> FastAPI:
+    """limo_cmd(action): 'depart' | 'return' | 'stop' 을 LIMO 도메인으로 보낸다."""
+    app = FastAPI(title='glr main_server')
+
+    @app.get('/status')
+    def status() -> dict:
+        return store.snapshot()
+
+    @app.post('/emergency_stop')
+    def emergency_stop() -> dict:
+        # 어떤 상태에서도 최우선. 두 도메인에 래치 발행 → 두 로봇을 동시에 멈춘다.
+        store.set_estop(True)
+        publish_estop(True)
+        return {'estop': True}
+
+    @app.post('/reset')
+    def reset() -> dict:
+        result = store.reset()
+        publish_estop(result['estop'])
+        return result
+
+    def _require_commandable() -> None:
+        """비상 정지 중이거나 명령이 잠겨 있으면 로봇 명령을 거부한다 (비상 정지 API 는 예외)."""
+        s = store.snapshot()
+        if s['estop']:
+            raise HTTPException(423, '비상 정지 중. /reset 후 다시 시도')
+        if s['commands_locked']:
+            raise HTTPException(423, f"명령 잠금: {s['lock_reason']}")
+
+    @app.post('/limo/goto/{station}')
+    def limo_goto(station: str) -> dict:
+        _require_commandable()
+        action = store.limo_stations.get(station)
+        if action is None:
+            raise HTTPException(404, f'알 수 없는 스테이션: {station}')
+        state = store.limo_state()
+        if state is None:
+            raise HTTPException(503, 'LIMO 연결 안 됨 (/limo_state 없음)')
+        if action == 'depart':
+            # 인터록: FR5 가 작업 영역에서 빠졌다고 보고하기 전에는 LIMO 가 출발하지 않는다.
+            if not store.fr5_clear:
+                raise HTTPException(409, '인터록: FR5 가 아직 작업 영역에 있음')
+            if state != 'IDLE':
+                raise HTTPException(409, f'출발은 IDLE 에서만 가능 (현재 {state})')
+        elif state != 'DOCKED':
+            raise HTTPException(409, f'복귀는 DOCKED 에서만 가능 (현재 {state})')
+        if limo_cmd is not None:
+            limo_cmd(action)
+        return {'station': station, 'action': action, 'limo_state': state}
+
+    @app.post('/limo/stop')
+    def limo_stop() -> dict:
+        # 일반 정지. 비상 정지와 달리 LIMO 상태 머신을 IDLE 로 돌릴 뿐이다.
+        _require_commandable()
+        if limo_cmd is not None:
+            limo_cmd('stop')
+        return {'stopped': True}
+
+    @app.post('/interlock/fr5_clear')
+    def set_fr5_clear(value: bool = Body(..., embed=True)) -> dict:
+        # 6단계 상태 머신이 FR5 보고를 받아 직접 갱신하기 전까지, 수동·시험용이다.
+        _require_commandable()
+        store.set_fr5_clear(value)
+        return {'fr5_clear': value}
+
+    @app.websocket('/ws/status')
+    async def ws_status(ws: WebSocket) -> None:
+        await ws.accept()
+        try:
+            while True:
+                await ws.send_json(store.snapshot())
+                await asyncio.sleep(push_interval_s)
+        except (WebSocketDisconnect, RuntimeError):
+            return
+
+    if store.mock:
+        # 서버 다운 시뮬레이션. mock 모드에서만 존재한다.
+        @app.post('/mock/server_down/{name}')
+        def mock_down(name: str) -> dict:
+            if not store.sim_fail(name, True):
+                raise HTTPException(404, f'알 수 없는 서버: {name}')
+            return {'server': name, 'simulated_down': True}
+
+        @app.post('/mock/server_up/{name}')
+        def mock_up(name: str) -> dict:
+            if not store.sim_fail(name, False):
+                raise HTTPException(404, f'알 수 없는 서버: {name}')
+            return {'server': name, 'simulated_down': False}
+
+    return app
