@@ -1,0 +1,22 @@
+# 시스템 공통 설정. 값은 여기서만 바꾼다 (코드에 하드코딩 금지).
+# 환경변수 GLR_MOCK=1 이면 mock 으로 강제, GLR_DOMAIN_ROBOT / GLR_DOMAIN_CONTROL 로 도메인 덮어쓰기.
+domains:
+  limo: 0          # 실제 로봇 도메인 (LIMO 구간)
+  control: 1       # FR5·D435 구간
+  mock_limo: 10    # mock/개발 도메인. mock 에서는 실제 도메인에 연결하지 않는다.
+  mock_control: 11
+
+mock: false
+
+network:         # TODO: 공유기에서 고정 후 채운다
+  pc1_ip: "192.168.0.10"
+  pc2_ip: "192.168.0.20"
+  limo_ip: "192.168.0.30"
+  ai_server_url: "http://localhost:8001"   # PC2 에서 돌리면 http://<pc2_ip>:8001
+
+health:
+  rate_hz: 1.0
+  timeout_s: 3.0          # heartbeat 3회 누락이면 서버 다운으로 판단
+safety:
+  command_watchdog_s: 0.2 # 새 명령이 없으면 정지
+  perception_max_age_s: 0.3

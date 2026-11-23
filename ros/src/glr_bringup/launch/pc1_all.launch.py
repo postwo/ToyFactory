@@ -1,0 +1,42 @@
+"""PC1 전체 실행: 메인 서버(+LIMO 도메인), 카메라 서버, 제어.
+
+사용: ros2 launch glr_bringup pc1_all.launch.py mock:=true
+서버 단독 실행은 pc1_main / pc1_camera / pc1_control 을 쓴다.
+"""
+import os
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def _setup(context, *_):
+    cfg_path = os.path.join(get_package_share_directory('glr_bringup'), 'config', 'system.yaml')
+    with open(cfg_path, encoding='utf-8') as f:
+        cfg = yaml.safe_load(f)
+    mock = (LaunchConfiguration('mock').perform(context) == 'true'
+            or os.environ.get('GLR_MOCK') == '1' or bool(cfg.get('mock')))
+    only = LaunchConfiguration('only').perform(context)
+    d = cfg['domains']
+    ctrl_dom = int(os.environ.get('GLR_DOMAIN_CONTROL', d['mock_control' if mock else 'control']))
+    # 메인 서버의 두 번째 도메인(LIMO)은 2단계에서 ros_bridge 가 직접 연다.
+    nodes = {
+        'main': Node(package='glr_main_server', executable='main_server_node',
+                     parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+        'camera': Node(package='glr_camera_server', executable='camera_server_node',
+                       parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+        'control': Node(package='glr_control', executable='control_node',
+                        parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+    }
+    return [n for k, n in nodes.items() if only in ('all', k)]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('mock', default_value='false'),
+        DeclareLaunchArgument('only', default_value='all', description='all|main|camera|control'),
+        OpaqueFunction(function=_setup),
+    ])

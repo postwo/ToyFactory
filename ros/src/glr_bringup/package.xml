@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_bringup</name>
+  <version>0.1.0</version>
+  <description>PC1 launch, 설정 YAML, cyclonedds.xml</description>
+  <maintainer email="todo@todo.todo">postwo</maintainer>
+  <license>BSD</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>glr_main_server</exec_depend>
+  <exec_depend>glr_camera_server</exec_depend>
+  <exec_depend>glr_control</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>
