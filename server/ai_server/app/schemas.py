@@ -1,0 +1,76 @@
+"""요청·응답 형식.
+
+분석 결과 형식은 analysis/prompts/cause.md 가 Ollama 에 요구하던 형식과 같다.
+Ollama 와 Claude Code 가 같은 형식을 쓰므로 analysis/report.py 를 그대로 쓸 수 있다.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Source = Literal["ollama", "claude_code", "rules"]
+
+# LLM 출력 강제용 JSON 스키마. 숫자 범위는 스키마에 넣지 않고 받은 뒤 검사한다.
+RESULT_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "overall_assessment": {"type": "string"},
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "anomaly": {"type": "string"},
+                    "likely_causes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "cause_code": {"type": "string"},
+                                "explanation": {"type": "string"},
+                                "confidence": {"type": "number"},
+                            },
+                            "required": ["cause_code", "explanation", "confidence"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "evidence_sufficient": {"type": "boolean"},
+                },
+                "required": ["anomaly", "likely_causes", "evidence_sufficient"],
+                "additionalProperties": False,
+            },
+        },
+        "recommended_checks": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["overall_assessment", "findings", "recommended_checks"],
+    "additionalProperties": False,
+}
+
+
+class AnalyzeRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=200)
+    scenario: str = Field(min_length=1, max_length=100)
+    prompt: str = Field(min_length=1)   # analysis/ 가 만든 프롬프트 원문 (요약 JSON 포함)
+    summary: dict = Field(default_factory=dict)   # 규칙 기반 대체에 쓰는 요약 JSON
+    robot_busy: bool = False
+
+
+class Attempt(BaseModel):
+    stage: Literal["ollama", "claude_code"]
+    ok: bool
+    skipped: bool = False
+    error: str | None = None
+    latency_ms: int | None = None
+
+
+class AnalyzeResponse(BaseModel):
+    run_id: str
+    scenario: str
+    source: Source                 # 최종 결과를 낸 단계
+    analysis: dict                 # cause.md 형식 + status
+    top_cause: str
+    top_confidence: float | None
+    escalated: bool                # 넘김 조건에 걸렸는지
+    escalation_reasons: list[str]
+    attempts: list[Attempt]

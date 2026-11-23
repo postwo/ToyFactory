@@ -1,31 +1,46 @@
-"""전체 파이프라인: bag 읽기 -> 요약 -> 프롬프트 -> Ollama 호출 -> 검증 -> 리포트 저장.
+"""전체 파이프라인: bag 읽기 -> 요약 -> 프롬프트 -> AI 서버 분석 -> 리포트 저장.
+
+AI 서버(server/ai_server)가 Ollama 1차 분석 -> 넘김 조건이면 Claude Code 2차 분석 ->
+둘 다 안 되면 규칙 기반 대체를 맡는다. Ollama 와 Claude Code 는 같은 프롬프트를 받는다.
 
 실행(run) 폴더 구조:
-    analysis/<run_name>/
+    runs/<run_name>/            (저장소 루트, git 제외)
         bagfiles/   원본 rosbag (ros2 bag record 결과)
-        prompts/    이번 실행에서 Ollama로 보낸 프롬프트 원문
-        results/    Ollama 원본 응답 + 검증된 analysis.json/analysis.md
+        prompts/    이번 실행에서 보낸 프롬프트 원문
+        results/    AI 서버 응답 원문 + analysis.json/analysis.md
 
-사용법:
+사용법 (AI 서버를 먼저 띄운다. server/README.md 참고):
     source /opt/ros/humble/setup.bash && source ros/install/setup.bash
-    OLLAMA_HOST=http://192.168.230.24:11434 python3 -m analysis.analyze analysis/test_run_01
+    export GLR_AI_TOKEN=<토큰>              # AI 서버와 같은 값
+    python3 -m analysis.analyze runs/test_run_01 [시나리오 ID]
 """
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 
+from analysis.ai_client import AiServerError, request_analysis
 from analysis.bag_reader import read_bag
-from analysis.summarize import summarize_bag
 from analysis.prompt import build_cause_prompt
-from analysis.llm_client import call_ollama
-from analysis.validate import validate_response
 from analysis.report import write_report
+from analysis.summarize import summarize_bag
+from analysis.validate import FALLBACK
+
+SCENARIO_RE = re.compile(r"(?:^|_)(S-?\d+)(?:_|$)")
 
 
-def analyze(run_dir: str) -> None:
+def guess_scenario(run_name: str) -> str:
+    """실행 폴더 이름(예: 20261015_1432_S3_1)에서 시나리오 ID 를 찾는다. 없으면 폴더 이름."""
+    m = SCENARIO_RE.search(run_name)
+    return m.group(1) if m else run_name
+
+
+def analyze(run_dir: str, scenario: str | None = None) -> None:
     run_dir = Path(run_dir)
     run_name = run_dir.name
+    scenario = scenario or guess_scenario(run_name)
     bagfiles_dir = run_dir / "bagfiles"
     prompts_dir = run_dir / "prompts"
     results_dir = run_dir / "results"
@@ -43,22 +58,33 @@ def analyze(run_dir: str) -> None:
     prompt_path = prompts_dir / "cause_prompt.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
 
-    print("[4/5] Ollama 호출 중")
-    content, raw_response_text = call_ollama(prompt)
-    raw_path = results_dir / "ollama_raw_response.txt"
-    raw_path.write_text(raw_response_text, encoding="utf-8")
+    print(f"[4/5] AI 서버 분석 요청 중 (시나리오 {scenario})")
+    raw_path = results_dir / "ai_server_response.json"
+    try:
+        response = request_analysis(prompt, summary, run_name, scenario)
+        raw_path.write_text(json.dumps(response, ensure_ascii=False, indent=2), encoding="utf-8")
+        analysis = {
+            **response["analysis"],
+            "source": response["source"],
+            "escalated": response["escalated"],
+            "escalation_reasons": response["escalation_reasons"],
+            "attempts": response["attempts"],
+        }
+    except AiServerError as exc:
+        # 분석 실패가 시나리오 판정을 바꾸지 않게, 이유만 남기고 끝낸다
+        print(f"  AI 서버 분석 실패: {exc}")
+        analysis = {**FALLBACK, "overall_assessment": f"근거 부족: {exc}", "source": None}
 
-    print("[5/5] 검증 및 리포트 저장 중")
-    analysis = validate_response(content)
+    print("[5/5] 리포트 저장 중")
     json_path, md_path = write_report(results_dir, summary, analysis)
 
-    print(f"완료:\n  프롬프트: {prompt_path}\n  원본 응답: {raw_path}\n  리포트: {json_path}, {md_path}")
-    print(f"상태: {analysis.get('status')}")
+    print(f"완료:\n  프롬프트: {prompt_path}\n  리포트: {json_path}, {md_path}")
+    print(f"상태: {analysis.get('status')}  분석 단계: {analysis.get('source')}")
     print(analysis.get("overall_assessment", ""))
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("사용법: python3 -m analysis.analyze analysis/<run_name>")
+        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID]")
         sys.exit(1)
-    analyze(sys.argv[1])
+    analyze(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)

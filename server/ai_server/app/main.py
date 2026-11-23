@@ -1,33 +1,81 @@
-"""AI 서버 골격 (1단계): GET /health 만 제공한다. ROS 의존성 없음.
+"""AI 서버 (4단계): 실패 원인 분석. ROS 의존성 없음.
 
-4단계에서 /analyze 와 Ollama→Claude 분석 로직을 붙인다.
-실행: uvicorn app.main:app --host 0.0.0.0 --port 8001   (server/ai_server 에서)
+POST /analyze: 프롬프트(rosbag 요약 포함)를 받아 Ollama → Claude Code → 규칙 기반 순으로 분석
+GET  /health : Ollama 연결, Claude Code 사용 가능 여부, 대기열 길이
+
+실행: uvicorn app.main:app --host 127.0.0.1 --port 8001   (server/ai_server 에서)
 """
+from __future__ import annotations
+
+import hmac
+import logging
+import os
 import time
-from pathlib import Path
 
-import yaml
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "ai_server.yaml"
-_started = time.monotonic()
+from app.analyzer import Analyzer, LlmGate, QueueFull
+from app.claude_code_client import ClaudeCodeClient
+from app.config import load_config, resolve_path
+from app.escalation import ScenarioState
+from app.ollama_client import OllamaClient
+from app.schemas import AnalyzeRequest, AnalyzeResponse
 
-
-def load_config() -> dict:
-    with open(CONFIG_PATH, encoding="utf-8") as f:
-        return yaml.safe_load(f)
-
-
-app = FastAPI(title="glr ai_server")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
-@app.get("/health")
-def health() -> dict:
-    # Ollama 연결, GPU 여유 메모리, 큐 길이는 4단계에서 채운다.
-    return {
-        "status": "ok",
-        "uptime_s": round(time.monotonic() - _started, 1),
-        "ollama_connected": None,
-        "gpu_free_mb": None,
-        "queue_length": 0,
-    }
+def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
+               claude: ClaudeCodeClient | None = None, state: ScenarioState | None = None) -> FastAPI:
+    cfg = cfg or load_config()
+    ollama = ollama or OllamaClient(cfg["ollama"])
+    claude = claude or ClaudeCodeClient(cfg["claude_code"])
+    state = state or ScenarioState(resolve_path(cfg["analysis"]["state_file"]))
+    analyzer = Analyzer(cfg, ollama, claude, state)
+    gate = LlmGate(int(cfg["queue"]["max_waiting"]), float(cfg["queue"]["wait_timeout_s"]))
+    started = time.monotonic()
+    auth_cfg = cfg["auth"]
+
+    def check_auth(request: Request) -> None:
+        allowed = auth_cfg.get("allowed_ips") or []
+        client_ip = request.client.host if request.client else ""
+        if allowed and client_ip not in allowed:
+            raise HTTPException(403, f"허용되지 않은 IP: {client_ip}")
+        token = os.environ.get(auth_cfg["token_env"], "")
+        if not token:
+            raise HTTPException(503, f"{auth_cfg['token_env']} 환경변수가 설정되지 않음")
+        given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            raise HTTPException(401, "토큰이 맞지 않음")
+
+    app = FastAPI(title="glr ai_server")
+
+    @app.get("/health")
+    def health() -> dict:
+        connected, model_ready = ollama.ping()
+        return {
+            "status": "ok",
+            "uptime_s": round(time.monotonic() - started, 1),
+            "ollama_connected": connected,
+            "ollama_model": ollama.model,
+            "ollama_model_ready": model_ready,
+            "claude_code_available": bool(cfg["claude_code"].get("enabled")) and claude.available(),
+            "gpu_free_mb": None,   # Ollama 가 다른 PC 에 있어 여기서는 재지 않는다
+            "queue_length": gate.queue_length,
+        }
+
+    # 동기 함수라 FastAPI 스레드풀에서 돈다. LLM 호출 동안 다른 요청(/health 등)을 막지 않는다.
+    @app.post("/analyze", response_model=AnalyzeResponse, dependencies=[Depends(check_auth)])
+    def analyze(req: AnalyzeRequest) -> AnalyzeResponse:
+        limit = int(cfg["analysis"]["max_prompt_chars"])
+        if len(req.prompt) > limit:
+            raise HTTPException(413, f"프롬프트가 {len(req.prompt)}자로 한도 {limit}자를 넘음")
+        try:
+            with gate:
+                return analyzer.run(req)
+        except QueueFull as exc:
+            raise HTTPException(429, str(exc)) from exc
+
+    return app
+
+
+app = create_app()
