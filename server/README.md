@@ -1,7 +1,7 @@
 # 멀티 로봇 중앙 서버
 
 카드 주문 → 키팅 → 패킹 → LIMO 배달 → 꼬치 꽂기 전체 흐름을 PC 2대가 나눠 처리한다.
-**현재 진행: 1단계 (골격 + heartbeat/health + launch)**
+**현재 진행: 2단계 (메인 서버 ros_bridge: domain 두 개 동시 통신)**
 
 ## 구조
 
@@ -24,6 +24,9 @@ source install/setup.bash
 ros2 launch glr_bringup pc1_all.launch.py mock:=true
 ros2 launch glr_bringup pc1_all.launch.py mock:=true only:=camera   # 서버 단독
 ros2 launch glr_bringup pc1_all.launch.py                           # 실제 로봇 (PC1 에서 한 사람만)
+# 2단계 시험: 두 도메인 동시 통신·분리 확인 (mock 도메인 10/11)
+ros2 run glr_main_server bridge_selftest
+# 메인 서버를 두 번 띄우면 서로 감지하고 명령 기능을 잠근다
 # 확인
 ROS_DOMAIN_ID=11 ros2 topic echo --once /health/control
 ```
@@ -45,6 +48,12 @@ python -m pytest                 # ROS 환경을 source 한 셸이라면 새 셸
 - PC1: 8000/tcp (메인 서버), DDS 포트 (domain별 UDP 7400+250*domain 근처)
 - PC2: 8001/tcp (AI 서버)
 
+## 도메인 규칙
+
+- 실제: LIMO 구간 0, FR5·D435 구간 1. mock: 10, 11. 환경변수 `GLR_MOCK=1`, `GLR_DOMAIN_ROBOT`, `GLR_DOMAIN_CONTROL` 로 바꾼다.
+- mock 에서 실제 도메인(0/1)을 지정하면 시작을 거부한다.
+- 메인 서버만 두 도메인을 동시에 연다 (rclpy Context 2개, executor·스레드 각각).
+
 ## 설정
 
 모든 값은 `ros/src/glr_bringup/config/system.yaml` 과 `server/ai_server/config/ai_server.yaml` 에서 바꾼다.
@@ -53,5 +62,5 @@ python -m pytest                 # ROS 환경을 source 한 셸이라면 새 셸
 ## 단계 현황
 
 - [x] 1. 구조 + interfaces + 서버 골격 + heartbeat + launch
-- [ ] 2. 메인 서버 ros_bridge (domain 0/1 동시)
+- [x] 2. 메인 서버 ros_bridge (domain 0/1 동시, 중복 실행 감지)
 - [ ] 3~10 (FastAPI·/status·비상정지, AI 분석, PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)
