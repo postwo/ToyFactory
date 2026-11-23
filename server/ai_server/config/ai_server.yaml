@@ -1,18 +1,37 @@
-# AI 서버 설정 (PC2). API 키·토큰은 환경변수로만 읽는다:
-#   GLR_AI_TOKEN (API 토큰), ANTHROPIC_API_KEY (Claude)
+# AI 서버 설정. rosbag 이 있는 PC 에서 실행하고, Ollama 는 다른 PC 를 HTTP 로 부른다.
+# 토큰은 환경변수로만 읽는다: GLR_AI_TOKEN (이 서버의 API 토큰)
 server:
-  host: "0.0.0.0"
+  host: "127.0.0.1"        # 같은 PC 의 analysis/ 만 부른다. 다른 PC 에서 부르려면 0.0.0.0
   port: 8001
 auth:
-  token_env: GLR_AI_TOKEN
-  allowed_ips: []          # 비우면 제한 없음. 예: ["192.168.0.10"]
+  token_env: GLR_AI_TOKEN  # 비어 있으면 /analyze 는 503 으로 거부한다
+  allowed_ips: []          # 비우면 제한 없음. 예: ["127.0.0.1"]
+
+# LLM 호출은 한 번에 하나씩만 처리한다. 나머지는 줄을 선다.
+queue:
+  max_waiting: 4           # 대기 중인 요청이 이보다 많으면 429
+  wait_timeout_s: 300      # 이 시간 안에 차례가 안 오면 429
+
+analysis:
+  max_prompt_chars: 30000      # 프롬프트가 이보다 길면 413 (Ollama num_ctx 8192 기준)
+  escalate_confidence_below: 0.6
+  repeat_failures_to_escalate: 2   # 같은 시나리오가 같은 원인으로 연속 N회 실패하면 넘김
+  state_file: "../logs/ai_server_state.json"   # 시나리오별 최근 원인·Claude Code 호출 시각
+
 ollama:
-  url: "http://localhost:11434"
-  model: "TODO"            # 예: qwen2.5:7b
-  timeout_s: 30
-claude:
-  model: "TODO"            # API 모델 ID
-  limit_per_hour: 0        # TODO: 0 이면 호출 안 함
-  limit_per_day: 0
-  limit_monthly_cost_usd: 0
-skip_ollama_while_robot_busy: false   # PC1 에서 돌릴 때 true (YOLO 와 GPU 경쟁 방지)
+  url: "http://127.0.0.1:11434"   # 환경변수 OLLAMA_HOST 가 있으면 그 값을 쓴다 (Ollama PC 주소)
+  model: "qwen3.5:9b"
+  timeout_s: 60
+  retries: 2               # 연결 실패·시간 초과·형식 오류 시 재시도 횟수
+  num_ctx: 8192
+
+# 2차 분석: Ollama 에 보낸 프롬프트를 그대로 claude -p 에 넘긴다.
+# 도구 없음, 파일 접근 없음. ANTHROPIC_API_KEY 를 지우고 실행해 구독으로만 쓴다.
+claude_code:
+  enabled: true
+  command: "claude"
+  model: ""                # 비우면 Claude Code 기본 모델
+  timeout_s: 300
+  scenario_cooldown_s: 1800    # 같은 시나리오는 30분에 한 번만 넘긴다
+
+skip_ollama_while_robot_busy: false   # 로봇 동작 중 GPU 경쟁을 피하려면 true

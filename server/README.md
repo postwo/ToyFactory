@@ -1,7 +1,7 @@
 # 멀티 로봇 중앙 서버
 
 카드 주문 → 키팅 → 패킹 → LIMO 배달 → 꼬치 꽂기 전체 흐름을 PC 2대가 나눠 처리한다.
-**현재 진행: 3단계 + 7단계 일부 (LIMO ↔ 메인 서버 연동)**
+**현재 진행: 3단계 + 4단계 (AI 서버) + 7단계 일부 (LIMO ↔ 메인 서버 연동)**
 
 ## 구조
 
@@ -12,7 +12,7 @@
 | `ros/src/glr_camera_server` | S2 카메라 서버 | PC1 | Python. 영상 처리는 여기서만 |
 | `ros/src/glr_control` | 제어 | PC1 | **C++** (로봇 통신은 C++ 규칙). `/emergency_stop` 직접 구독 |
 | `ros/src/glr_bringup` | launch·설정 | PC1 | `config/system.yaml`, `config/cyclonedds.xml` |
-| `server/ai_server` | S3 AI 서버 | PC2 | 순수 Python, ROS 없음 |
+| `server/ai_server` | S3 AI 서버 | rosbag 이 있는 PC | 순수 Python, ROS 없음. Ollama 는 다른 PC 를 HTTP 로 부른다 |
 | `server/logs` | 실험·분석 로그 | PC1 | JSON Lines |
 
 ## PC1 (ROS2 Humble)
@@ -37,22 +37,54 @@ ros2 run glr_main_server bridge_selftest
 ROS_DOMAIN_ID=11 ros2 topic echo --once /health/control
 ```
 
-## PC2 (AI 서버)
+## AI 서버 (4단계, :8001)
+
+시험이 불합격하면 `analysis/` 가 rosbag 요약으로 프롬프트를 만들어 AI 서버에 보낸다.
+AI 서버는 rosbag 이 있는 PC 에서 돌고, Ollama 는 다른 PC 를 HTTP 로 부른다.
+
+```
+analysis/ (rosbag → 요약 → 프롬프트) ──POST /analyze──▶ AI 서버
+   1) Ollama(qwen3.5:9b) 1차 분석. JSON 스키마로 형식 강제, 실패하면 2번 재시도
+   2) 넘김 조건이면 같은 프롬프트를 claude -p 로 2차 분석
+   3) 둘 다 못 쓰면 규칙 기반 대체 (요약의 anomalies·원인 코드, 없으면 UNKNOWN)
+```
+
+- **넘김 조건**: Ollama 실패(연결·시간 초과·형식)나 건너뜀, 1순위 원인 UNKNOWN, 근거 부족, 확신도 0.6 미만, 같은 시나리오가 같은 원인으로 2회 연속 실패.
+- **Claude Code**: 프롬프트만 표준 입력으로 받는다. 도구·MCP·설정 파일 없이 빈 임시 폴더에서 돌아 파일을 읽지 않는다. `ANTHROPIC_API_KEY` 를 지우고 실행해 구독으로만 쓴다.
+- **호출 한도**: 같은 시나리오는 30분에 한 번만 넘긴다. 실패한 호출도 한 번으로 센다. 기록은 `server/logs/ai_server_state.json` 에 남아 재시작해도 지킨다 (git 제외).
+- 분석이 어떻게 실패해도 결과를 돌려주며 시나리오 판정은 바꾸지 않는다. 응답의 `source`(`ollama`·`claude_code`·`rules`), `escalation_reasons`, `attempts` 로 어느 단계가 왜 답했는지 본다.
+- LLM 호출은 한 번에 하나씩 처리한다. 대기가 `queue.max_waiting` 을 넘으면 429.
+
+처음 한 번: 이 PC 에 Claude Code 를 설치하고 `claude` 로 구독 계정에 로그인해 둔다.
 
 ```bash
 cd server/ai_server
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export GLR_AI_TOKEN=<토큰>       # API 키·토큰은 환경변수로만
-uvicorn app.main:app --host 0.0.0.0 --port 8001
-curl http://localhost:8001/health
-python -m pytest                 # ROS 환경을 source 한 셸이라면 새 셸에서 실행
+export GLR_AI_TOKEN=<토큰>              # 토큰은 환경변수로만. 없으면 /analyze 는 503
+export OLLAMA_HOST=<ollama_pc_ip>:11434  # Ollama PC 주소
+uvicorn app.main:app --host 127.0.0.1 --port 8001
+curl localhost:8001/health              # ollama_connected, ollama_model_ready, claude_code_available, queue_length
+# 시험 (Ollama·Claude Code 는 가짜로 바꿔 끼운다). ROS 를 source 한 셸이라면 새 셸에서 실행
+python -m pytest
 ```
+
+분석 실행 (다른 셸, ROS source 필요):
+
+```bash
+export GLR_AI_TOKEN=<같은 토큰>          # GLR_AI_URL 기본값 http://127.0.0.1:8001
+python3 -m analysis.analyze runs/<실행 폴더> [시나리오 ID]   # 시나리오 ID 를 빼면 폴더 이름의 S3·S-08 등을 쓴다
+```
+
+| 경로 | 설명 |
+|---|---|
+| `POST /analyze` | `{"run_id", "scenario", "prompt", "summary"}`. `Authorization: Bearer <GLR_AI_TOKEN>` 필요. 프롬프트 한도 초과 413, 대기 초과 429 |
+| `GET /health` | 인증 없음 |
 
 ## 포트 (방화벽, 상세는 이후 단계에서 보강)
 
 - PC1: 8000/tcp (메인 서버), DDS 포트 (domain별 UDP 7400+250*domain 근처)
-- PC2: 8001/tcp (AI 서버)
+- AI 서버: 8001/tcp. 기본은 `127.0.0.1` 에만 열어 같은 PC 의 `analysis/` 만 부른다
 
 ## 메인 서버 API (:8000, 3단계)
 
@@ -106,5 +138,6 @@ AI 서버 항목은 `/status` 에 자리만 있고 5단계에서 채운다. 주�
 - [x] 1. 구조 + interfaces + 서버 골격 + heartbeat + launch
 - [x] 2. 메인 서버 ros_bridge (domain 0/1 동시, 중복 실행 감지)
 - [x] 3. FastAPI 골격, /status, 비상 정지, mock 모드
+- [x] 4. AI 서버 (Ollama → Claude Code 넘김 조건, 규칙 기반 대체, 같은 시나리오 30분 1회 한도)
 - [x] 7(일부). LIMO 상태 수신·출발/복귀 명령·도착 오차·끊김 감지 (mock 으로 확인, 실제 LIMO 는 미확인)
-- [ ] 4~10 (AI 분석, PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)
+- [ ] 5~10 (PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)

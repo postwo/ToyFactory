@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+SOURCE_NAMES = {"ollama": "Ollama", "claude_code": "Claude Code", "rules": "규칙 기반 대체", None: "없음 (AI 서버 실패)"}
+
 
 def write_report(out_dir: str | Path, summary: dict, analysis: dict) -> tuple[Path, Path]:
     out_dir = Path(out_dir)
@@ -27,6 +29,17 @@ def _to_markdown(summary: dict, analysis: dict) -> str:
         "",
         f"- 녹화 길이: {summary.get('duration_s')}초",
         f"- 상태: {analysis.get('status', '?')}",
+    ]
+    if "source" in analysis:
+        source_name = SOURCE_NAMES.get(analysis["source"], str(analysis["source"]))
+        lines.append(f"- 분석 단계: {source_name}")
+    if analysis.get("escalated"):
+        lines.append(f"- Claude Code 넘김 사유: {', '.join(analysis.get('escalation_reasons', []))}")
+    for attempt in analysis.get("attempts", []):
+        if attempt.get("error"):
+            lines.append(f"- {attempt.get('stage')} {'건너뜀' if attempt.get('skipped') else '실패'}: "
+                         f"{attempt['error']}")
+    lines += [
         "",
         "## 종합 평가",
         analysis.get("overall_assessment", "(없음)"),
