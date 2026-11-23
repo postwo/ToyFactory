@@ -13,5 +13,8 @@ namespace ToyFactory.Robot
 
         /// <summary>LIMO 카메라 프레임 이름 (URDF 의 camera_link)</summary>
         public const string LimoCameraFrame = "camera_link";
+
+        /// <summary>FR5 실물 관절값(rad, j1~j6). fr5_joint_bridge.py(PC 2) → Unity, 20 Hz</summary>
+        public const string Fr5JointStates = "/fr5/joint_states";
     }
 }
