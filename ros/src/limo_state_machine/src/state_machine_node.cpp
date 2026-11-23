@@ -37,7 +37,9 @@ public:
     declare_parameter("input_watchdog_sec", 1.0);
     declare_parameter("docking_distance_m", 0.08);
     declare_parameter("docking_marker_size_ratio", 0.4);
-    declare_parameter("docking_approach_size_ratio", 0.25);
+    // 실주행(2026-11-23): 테이프가 마커 앞에서 끝나 size_ratio 0.22 지점에서 라인을 잃고
+    // 정지했다 — 라인이 아직 보일 때 접근 모드로 넘어가도록 0.25 → 0.18로 낮춘다.
+    declare_parameter("docking_approach_size_ratio", 0.18);
     declare_parameter("docking_approach_linear_speed", 0.08);
     // 마커 기준 x(좌우 오프셋, m)/yaw(회전, rad)로 마커 중심에 정렬하며 접근한다.
     // station_node.cpp에 명시돼 있듯 이 축의 부호는 실측 검증된 적이 없다 — 실주행 중
@@ -47,6 +49,9 @@ public:
     declare_parameter("docking_steering_gain_yaw", 0.6);
     declare_parameter("docking_steering_sign_yaw", 1.0);
     declare_parameter("docking_max_angular_speed", 0.3);
+    // station_node가 주는 yaw는 마커를 정면으로 볼 때 0이 아니라 ±π 근처다(실측 -3.13~-3.14).
+    // 조향에는 (yaw - docking_yaw_offset_rad)를 -π~π로 감은 값을 쓴다 — 정면 정렬 시 0.
+    declare_parameter("docking_yaw_offset_rad", M_PI);
     // 도킹 정지 후 전진한 만큼 그대로 후진해서 복귀한다. 오도메트리를 쓰지 않고
     // 이 노드가 직접 발행한 cmd.linear.x를 매 control_loop(50ms)마다 적분해 이동 거리를
     // 추정한다(바퀴 슬립 등으로 실제 거리와는 오차가 있을 수 있음 — 추후 /odom 연결 시 교체).
@@ -68,6 +73,7 @@ public:
     docking_steering_gain_yaw_ = get_parameter("docking_steering_gain_yaw").as_double();
     docking_steering_sign_yaw_ = get_parameter("docking_steering_sign_yaw").as_double();
     docking_max_angular_speed_ = get_parameter("docking_max_angular_speed").as_double();
+    docking_yaw_offset_rad_ = get_parameter("docking_yaw_offset_rad").as_double();
     reverse_linear_speed_ = get_parameter("reverse_linear_speed").as_double();
 
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
@@ -151,6 +157,30 @@ private:
     }
   }
 
+  // 목표 마커가 지금 보이는지(크기 조건 없이).
+  bool target_marker_visible() const
+  {
+    return have_station_ && last_station_.found &&
+           last_station_.marker_id == target_marker_id_ &&
+           !std::isnan(last_station_.x) && !std::isnan(last_station_.yaw);
+  }
+
+  // ArUco로 마커 중심에 정렬하며 저속 접근(비주얼 서보잉). x(좌우 오프셋)와
+  // yaw 오차(정면 기준으로 감은 값)를 0으로 줄이는 방향으로 조향한다.
+  geometry_msgs::msg::Twist marker_servo_cmd() const
+  {
+    const double yaw_raw = last_station_.yaw - docking_yaw_offset_rad_;
+    const double yaw_error = std::atan2(std::sin(yaw_raw), std::cos(yaw_raw));
+    double angular =
+      docking_steering_sign_x_ * docking_steering_gain_x_ * last_station_.x +
+      docking_steering_sign_yaw_ * docking_steering_gain_yaw_ * yaw_error;
+    angular = std::clamp(angular, -docking_max_angular_speed_, docking_max_angular_speed_);
+    geometry_msgs::msg::Twist cmd;
+    cmd.linear.x = docking_approach_linear_speed_;
+    cmd.angular.z = angular;
+    return cmd;
+  }
+
   void control_loop()
   {
     // timer가 50ms 주기로 돌므로, 이동 거리 적분에도 같은 값을 쓴다.
@@ -184,8 +214,7 @@ private:
       // 사고가 실제로 관측됐다(마커 근접 시에만 반복되는 우회전). 이 구간에서는 조향을
       // 끄고 저속 직진만 하다가, 기존 도착 판정(아래)이 정지시킨다.
       const bool approaching_marker =
-        have_station_ && last_station_.found &&
-        last_station_.marker_id == target_marker_id_ &&
+        target_marker_visible() &&
         !std::isnan(last_station_.size_ratio) &&
         last_station_.size_ratio >= docking_approach_size_ratio_;
 
@@ -195,15 +224,8 @@ private:
           "line_error 입력 끊김 — 정지");
         state_ = State::IDLE;
       } else if (approaching_marker) {
-        // ArUco로 직접 마커 중심에 정렬하며 접근(비주얼 서보잉) — line_error는 이 구간에서
-        // 쓰지 않는다. x(마커 기준 좌우 오프셋)와 yaw(마커 기준 회전)를 0으로 줄이는
-        // 방향으로 조향한다.
-        double angular =
-          docking_steering_sign_x_ * docking_steering_gain_x_ * last_station_.x +
-          docking_steering_sign_yaw_ * docking_steering_gain_yaw_ * last_station_.yaw;
-        angular = std::clamp(angular, -docking_max_angular_speed_, docking_max_angular_speed_);
-        cmd.linear.x = docking_approach_linear_speed_;
-        cmd.angular.z = angular;
+        // 마커 근접 구간: line_error는 쓰지 않고 마커 정렬 접근만 한다.
+        cmd = marker_servo_cmd();
         line_lost_since_.reset();
       } else if (last_line_error_.found) {
         const double error = last_line_error_.error;
@@ -211,6 +233,11 @@ private:
         angular = std::clamp(angular, -max_angular_speed_, max_angular_speed_);
         cmd.linear.x = base_linear_speed_;
         cmd.angular.z = angular;
+      } else if (target_marker_visible()) {
+        // 라인은 놓쳤지만 목표 마커가 보이면(테이프가 마커 앞에서 끊긴 경우 등) 정지하지 않고
+        // 마커 정렬 접근을 이어간다 — 도착 판정(아래)이 정지시킨다.
+        cmd = marker_servo_cmd();
+        line_lost_since_.reset();
       } else {
         // 라인을 잠깐 놓쳤을 때: 직전 방향으로 저속 직진. 오래 놓치면(fail_ratio 반영은
         // 추후 단계) line_lost_timeout_sec_만큼 지나면 정지한다. 지금은 found=false가
@@ -256,7 +283,7 @@ private:
         RCLCPP_INFO(
           get_logger(),
           "도착 마커(id=%d, 거리=%.3fm, size_ratio=%.2f) 인식 — 정지, "
-          "후진은 /start_drive 신호 대기(%.3fm)",
+          "후진은 /suction_status(DONE) 대기(%.3fm)",
           target_marker_id_, last_station_.y, last_station_.size_ratio, traveled_distance_m_);
         state_ = State::DOCKED;
         cmd = geometry_msgs::msg::Twist();
@@ -287,6 +314,7 @@ private:
   double docking_steering_gain_yaw_;
   double docking_steering_sign_yaw_;
   double docking_max_angular_speed_;
+  double docking_yaw_offset_rad_;
   double reverse_linear_speed_;
 
   enum class State { IDLE, DRIVING, DOCKED, REVERSING };
