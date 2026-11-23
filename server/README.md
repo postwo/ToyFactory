@@ -1,7 +1,7 @@
 # 멀티 로봇 중앙 서버
 
 카드 주문 → 키팅 → 패킹 → LIMO 배달 → 꼬치 꽂기 전체 흐름을 PC 2대가 나눠 처리한다.
-**현재 진행: 2단계 (메인 서버 ros_bridge: domain 두 개 동시 통신)**
+**현재 진행: 3단계 + 7단계 일부 (LIMO ↔ 메인 서버 연동)**
 
 ## 구조
 
@@ -16,6 +16,12 @@
 | `server/logs` | 실험·분석 로그 | PC1 | JSON Lines |
 
 ## PC1 (ROS2 Humble)
+
+메인 서버는 FastAPI 가 필요하다. 처음 한 번 설치한다 (ROS 를 source 한 셸에서).
+
+```bash
+pip install -r ros/src/glr_main_server/requirements.txt
+```
 
 ```bash
 cd <ws> && colcon build --packages-up-to glr_bringup
@@ -48,6 +54,42 @@ python -m pytest                 # ROS 환경을 source 한 셸이라면 새 셸
 - PC1: 8000/tcp (메인 서버), DDS 포트 (domain별 UDP 7400+250*domain 근처)
 - PC2: 8001/tcp (AI 서버)
 
+## 메인 서버 API (:8000, 3단계)
+
+| 경로 | 설명 |
+|---|---|
+| `GET /status` | 서버별 online·주기·지연, 비상 정지, 명령 잠금, degraded 서버 목록 |
+| `WS /ws/status` | `/status` 를 0.5초마다 푸시 |
+| `POST /emergency_stop` | 두 도메인에 `/emergency_stop`(래치) 발행. 잠금 상태에서도 항상 동작 |
+| `POST /reset` | 비상 정지 해제. 중복 메인 서버 잠금은 상대 heartbeat 가 사라졌을 때만 해제 |
+| `POST /mock/server_down/{name}`, `/mock/server_up/{name}` | **mock 모드에서만.** camera_server·control 이 죽은 것처럼 시뮬레이션 |
+
+```bash
+GLR_MOCK=1 ros2 run glr_main_server main_server_node      # mock (도메인 10/11)
+curl localhost:8000/status
+curl -XPOST localhost:8000/emergency_stop
+# API 단위 시험 (ROS 플러그인 충돌을 피하려고 자동 로드를 끈다)
+cd ros/src/glr_main_server && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=. python -m pytest test
+```
+
+AI 서버 항목은 `/status` 에 자리만 있고 5단계에서 채운다. 주문·상태 머신 API 는 6단계.
+
+### LIMO 연동 (LIMO 도메인 0, mock 10)
+
+| 경로 | 설명 |
+|---|---|
+| `POST /limo/goto/{station}` | `system.yaml` 의 `limo.stations` 로 동작 결정. `skewer`=출발, `kitting`·`wait`=복귀 |
+| `POST /limo/stop` | LIMO 를 IDLE 로 정지 (일반 정지) |
+| `POST /interlock/fr5_clear` `{"value": true}` | FR5 가 작업 영역에서 빠졌다고 보고. 6단계 상태 머신이 대체하기 전까지 수동·시험용 |
+
+- 출발은 인터록(`fr5_clear`)이 true 이고 LIMO 가 `IDLE` 일 때만, 복귀는 `DOCKED` 일 때만 허용한다. 위반하면 409, 비상 정지·잠금 중이면 423, LIMO 연결이 없으면 503.
+- `/status` 의 `servers.limo` 에 `state`, 배터리, 오류 코드, 도착 정지 오차(`arrival`: 마커 기준 좌우 mm, yaw°, 허용 범위 여부)가 나온다.
+- LIMO 가 0.5초마다 내는 `/limo_state` 가 heartbeat 를 겸한다. `health.timeout_s` 동안 없으면 offline(degraded)이며 출발·복귀 명령을 거부한다. LIMO 자체는 라인 입력이 끊기면 스스로 정지한다.
+- 기존 `limo_state_machine` 의 입력 토픽을 그대로 쓴다: 출발 `/handover_event`(HANDED_OVER), 복귀 `/suction_status`(DONE), 정지 `/start_drive`(false).
+- mock: `ros2 launch glr_bringup pc1_all.launch.py mock:=true` 가 가짜 LIMO(`mock_limo_node`, 도메인 10)를 함께 띄운다.
+
+주의: 기존 `limo_state_machine` 은 수정하지 않았다. 이 코드는 `/limo_state` 를 발행하지 않으므로, 실제 LIMO 는 메인 서버에서 계속 offline 으로 보이고 명령도 503 으로 거부된다. 실제 LIMO 연동에는 LIMO 쪽 `/limo_state` 발행(상태·heartbeat)이 필요하다. 그때까지는 mock LIMO 로만 시험한다.
+
 ## 도메인 규칙
 
 - 실제: LIMO 구간 0, FR5·D435 구간 1. mock: 10, 11. 환경변수 `GLR_MOCK=1`, `GLR_DOMAIN_ROBOT`, `GLR_DOMAIN_CONTROL` 로 바꾼다.
@@ -63,4 +105,6 @@ python -m pytest                 # ROS 환경을 source 한 셸이라면 새 셸
 
 - [x] 1. 구조 + interfaces + 서버 골격 + heartbeat + launch
 - [x] 2. 메인 서버 ros_bridge (domain 0/1 동시, 중복 실행 감지)
-- [ ] 3~10 (FastAPI·/status·비상정지, AI 분석, PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)
+- [x] 3. FastAPI 골격, /status, 비상 정지, mock 모드
+- [x] 7(일부). LIMO 상태 수신·출발/복귀 명령·도착 오차·끊김 감지 (mock 으로 확인, 실제 LIMO 는 미확인)
+- [ ] 4~10 (AI 분석, PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)

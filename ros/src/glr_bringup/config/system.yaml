@@ -20,3 +20,17 @@ health:
 safety:
   command_watchdog_s: 0.2 # 새 명령이 없으면 정지
   perception_max_age_s: 0.3
+
+main_server:
+  host: "0.0.0.0"
+  port: 8000
+
+limo:
+  # 스테이션 → 동작. depart: 출발(라인 주행), return: 도킹 지점에서 출발선으로 후진 복귀.
+  # 현재 LIMO 는 출발선 ↔ 마커 한 구간만 다닌다 (limo_state_machine target_marker_id).
+  stations:
+    skewer: { action: depart }
+    kitting: { action: return }
+    wait: { action: return }
+  arrival_tol_x_mm: 20.0      # TODO: 실측 후 조정. 도착 시 마커 기준 좌우 오차 허용
+  arrival_tol_yaw_deg: 5.0    # TODO: 실측 후 조정
