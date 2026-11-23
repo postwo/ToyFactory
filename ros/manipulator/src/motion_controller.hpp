@@ -7,7 +7,15 @@ namespace fr5 {
 
 class MotionController {
  public:
-  explicit MotionController(FRRobot& robot) : robot_(robot) {}
+  // 저장된 자세와 도구의 TCP 좌표는 공구 좌표계 번호 하나를 기준으로 찍혀 있다 (이 장비는 2번, 그리퍼 끝).
+  // 컨트롤러에 다른 번호가 적용돼 있으면 같은 좌표라도 실제 손가락 끝이 다른 곳이라 바닥·틀에 부딪힐 수 있다.
+  // 기대하는 번호는 환경 변수 FR5_TOOL 로 바꿀 수 있다 (기본 2).
+  explicit MotionController(FRRobot& robot);
+
+  // 컨트롤러에 적용된 공구 좌표계가 기대하는 번호와 같은지 본다. 다르면 이유를 알리고 false.
+  // 이동·역운동학 확인·자세 저장은 이 검사를 먼저 하고, 통과하지 못하면 아무것도 하지 않는다.
+  bool RequireExpectedTool();
+  int expected_tool() const { return expected_tool_; }
 
   // 지금 관절 각도와 TCP 위치·자세를 읽는다 (이름은 비워 둔다).
   bool ReadCurrent(TaughtPose& out);
@@ -35,6 +43,7 @@ class MotionController {
 
  private:
   FRRobot& robot_;
+  int expected_tool_ = 2;
 };
 
 }  // namespace fr5
