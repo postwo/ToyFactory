@@ -31,6 +31,7 @@ namespace ToyFactory.Robot
 
         ROSConnection m_Ros;
         Camera m_Camera;
+        RenderTexture m_PreviousCameraTarget;
         RenderTexture m_Target;
         Texture2D m_Readback;
         float m_NextPublishTime;
@@ -44,6 +45,7 @@ namespace ToyFactory.Robot
             m_Target = new RenderTexture(m_Width, m_Height, 24, RenderTextureFormat.ARGB32);
             m_Target.name = "LimoCameraTarget";
             m_Readback = new Texture2D(m_Width, m_Height, TextureFormat.RGB24, false);
+            m_PreviousCameraTarget = m_Camera.targetTexture;
             m_Camera.targetTexture = m_Target;
 
             m_Ros = ROSConnection.GetOrCreateInstance();
@@ -52,9 +54,9 @@ namespace ToyFactory.Robot
 
         void OnDestroy()
         {
-            if (m_Camera != null)
+            if (m_Camera != null && m_Target != null && m_Camera.targetTexture == m_Target)
             {
-                m_Camera.targetTexture = null;
+                m_Camera.targetTexture = m_PreviousCameraTarget;
             }
             if (m_Target != null)
             {
@@ -76,13 +78,19 @@ namespace ToyFactory.Robot
 
         void PublishFrame()
         {
-            if (m_Ros == null || m_Target == null || m_Readback == null) return;
+            if (m_Ros == null || m_Target == null || !m_Target.IsCreated() || m_Readback == null) return;
 
             RenderTexture previous = RenderTexture.active;
-            RenderTexture.active = m_Target;
-            m_Readback.ReadPixels(new Rect(0f, 0f, m_Width, m_Height), 0, 0);
-            m_Readback.Apply(false);
-            RenderTexture.active = previous;
+            try
+            {
+                RenderTexture.active = m_Target;
+                m_Readback.ReadPixels(new Rect(0f, 0f, m_Width, m_Height), 0, 0);
+                m_Readback.Apply(false);
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+            }
 
             var msg = new CompressedImageMsg();
             StampNow(msg.header);
