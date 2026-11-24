@@ -23,6 +23,20 @@ struct AlignmentDecision {
   std::optional<Offset> correction{};
 };
 
+struct TcpPose {
+  double x_mm, y_mm, z_mm;
+  double rx_deg, ry_deg, rz_deg;
+};
+
+struct PlacementDecision {
+  const char* state;
+  std::optional<TcpPose> target{};
+};
+
+// Pass the actual hover pose and a fresh alignment decision after each correction.
+PlacementDecision plan_placement(const TcpPose& hover, const AlignmentDecision& alignment,
+                                 std::optional<double> seat_z_mm);
+
 class AlignmentGate {
  public:
   explicit AlignmentGate(std::optional<Calibration> calibration = std::nullopt);

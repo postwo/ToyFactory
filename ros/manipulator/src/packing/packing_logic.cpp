@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string_view>
 
 namespace packing {
 namespace {
@@ -56,6 +57,33 @@ AlignmentDecision AlignmentGate::observe(std::optional<Offset> error) {
   }
   if (distance <= c.tolerance_mm && turn <= c.tolerance_deg) return {"ALIGNED"};
   return {"CORRECTION_AVAILABLE", correction};
+}
+
+PlacementDecision plan_placement(const TcpPose& hover, const AlignmentDecision& alignment,
+                                 std::optional<double> seat_z_mm) {
+  const std::array pose{hover.x_mm, hover.y_mm, hover.z_mm,
+                        hover.rx_deg, hover.ry_deg, hover.rz_deg};
+  if (!std::all_of(pose.begin(), pose.end(), [](double v) { return std::isfinite(v); })) {
+    return {"HOLD_INVALID_HOVER"};
+  }
+  const std::string_view state(alignment.state);
+  if (state == "CORRECTION_AVAILABLE" && alignment.correction) {
+    const auto [x, y, yaw] = *alignment.correction;
+    TcpPose corrected = hover;
+    corrected.x_mm += x;
+    corrected.y_mm += y;
+    corrected.rz_deg = std::remainder(corrected.rz_deg + yaw, 360);
+    if (!std::isfinite(corrected.x_mm) || !std::isfinite(corrected.y_mm)
+        || !std::isfinite(corrected.rz_deg)) return {"HOLD_INVALID_CORRECTION"};
+    return {"CORRECT_AT_HOVER", corrected};
+  }
+  if (state != "ALIGNED") return {"HOLD_ALIGNMENT"};
+  if (!seat_z_mm || !std::isfinite(*seat_z_mm) || *seat_z_mm >= hover.z_mm) {
+    return {"HOLD_SEAT_HEIGHT"};
+  }
+  TcpPose descent = hover;
+  descent.z_mm = *seat_z_mm;
+  return {"DESCENT_TARGET", descent};
 }
 
 const char* assess_closure(std::optional<double> gap_mm, std::optional<double> tilt_deg,
