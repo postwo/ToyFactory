@@ -12,6 +12,26 @@
 
 `plan_placement`는 박스 위의 현재 TCP 자세(첫 기준은 `box_approach`)와 최신 정렬 판단을 입력받는다. 보정이 필요하면 높이를 유지한 XY·yaw 목표를 반환한다. 보정 후 새 영상에서 정렬이 확인되면, 보정된 실제 TCP 자세와 티칭한 `lid_seat`의 Z로 수직 하강 목표를 계산한다. 검출이 불안정하거나 안착 Z가 없으면 하강 목표를 반환하지 않는다. 이 함수는 목표 계산용이다.
 
+## 박스 위에서 10 mm 하강 시험
+
+Ubuntu의 `ros/manipulator`에서 기존 Fairino SDK 빌드 설정으로 `cmake --build build --target nudge_tool`을 실행한다. 뚜껑을 든 상태에서 `box_approach`에 정지한 뒤, 작업 좌표계 0에서 현장 확인한 하강 하한을 `--box-min-z`에 넣는다. 공구 2번과 작업 0번이 적용돼 있어야 한다.
+
+```sh
+read -r -p '확인한 하강 하한 Z (mm): ' box_min_z
+./build/nudge_tool box-step-down --box-min-z="$box_min_z" --vel=5
+```
+
+예상 현재 Z와 다음 목표 Z를 확인한다. 이동할 때만 같은 명령 끝에 `--confirm-motion`을 붙인다. 실행 한 번에 현재 자세의 XY와 회전을 유지하며 Z를 10 mm 내린다. 각 단계에서 정지하므로 다음 실행 전에 뚜껑과 박스 사이의 간격을 확인한다. 이 시험은 저장된 `box_approach`의 수직 경로를 대상으로 한다.
+
+하강 중 위치가 어긋나면 `./build/nudge_tool box-step-up --vel=5 --confirm-motion`으로 한 번에 최대 10 mm씩 접근 높이까지 돌아온다. 그 높이에서 아래처럼 XY 목표를 출력한다. 이동하려면 같은 명령에 `--confirm-motion`을 붙인다.
+
+```sh
+./build/nudge_tool box-step-xy --dx=1 --dy=0 --vel=5
+./build/nudge_tool box-step-xy --dx=0 --dy=-1 --vel=5
+```
+
+XY 보정의 합성 이동량과 기준점에서의 누적 편차는 각각 10 mm 이내다. 보정 뒤 하강을 재개하면 수정된 XY를 유지한다.
+
 `packing_logic`는 스티커의 상대 위치 오차를 FR5의 XY·yaw 보정량으로 변환하고, 닫힘 검사 결과를 판정한다. `packing_alignment_preview`는 OpenCV로 컬러 영상을 받아 네 스티커를 추적한다. 실물 이동과 깊이 측정, ROS 발행은 별도 연결이 필요하다.
 
 ## Ubuntu에서 미리보기 빌드
