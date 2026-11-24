@@ -34,3 +34,28 @@ limo:
     wait: { action: return }
   arrival_tol_x_mm: 20.0      # TODO: 실측 후 조정. 도착 시 마커 기준 좌우 오차 허용
   arrival_tol_yaw_deg: 5.0    # TODO: 실측 후 조정
+
+workflow:
+  fruits: [strawberry, watermelon, blueberry, dragonfruit, lemon, grape, orange, pineapple, kiwi, starfruit]   # 카드에 나올 수 있는 과일 (YOLO 10종의 영어 ID)
+  close_lid: false                           # 꼬치를 다 꽂은 뒤 뚜껑을 닫을지 (새 계획에서 선택 사항)
+  log_dir: server/logs/orders                # 주문마다 <주문ID>.jsonl 로 단계 결과를 남긴다 (실행 위치 기준)
+  # 단계(스킬)별 정책. timeout_s: 제한 시간, retries: 자동 재시도 횟수, on_fail: pause(사람 호출) | abort(중단)
+  # 값은 임시다 (TODO: 실제 소요 시간을 재 보고 조정)
+  card_order_max_age_s: 30                   # 카드 인식 결과로 주문을 만들 때 허용하는 나이 (제어용 0.3초와 다름)
+  perception_wait_s: 2.0                     # 인식 결과가 오래됐을 때 새 결과를 기다리는 시간. 지나면 그 단계 실패
+  # 스킬 → 그 스킬이 쓰는 인식. 오래된 인식(safety.perception_max_age_s 초과)이면 스킬을 시작하지 않는다
+  needs_perception: { detect_box: box_pose, scan: detections, pick: detections, reinspect: detections, insert_skewer: detections }
+  steps:
+    default:       { timeout_s: 30, retries: 1, on_fail: pause }
+    wait_arrival:  { timeout_s: 120, retries: 0, on_fail: pause }
+    detect_box:    { timeout_s: 15, retries: 2, on_fail: pause }
+    open_lid:      { timeout_s: 40, retries: 1, on_fail: pause }
+    scan:          { timeout_s: 20, retries: 2, on_fail: pause }
+    pick:          { timeout_s: 40, retries: 2, on_fail: pause }
+    reinspect:     { timeout_s: 15, retries: 1, on_fail: pause }
+    insert_skewer: { timeout_s: 40, retries: 1, on_fail: pause }
+    close_lid:     { timeout_s: 40, retries: 1, on_fail: pause }
+    release:       { timeout_s: 90, retries: 0, on_fail: pause }
+  mock:
+    skill_duration_s: 0.5                    # 가짜 스킬 하나가 걸리는 시간
+    error_mm: { pick: 2.5, insert_skewer: 1.2 }   # 가짜 결과 오차

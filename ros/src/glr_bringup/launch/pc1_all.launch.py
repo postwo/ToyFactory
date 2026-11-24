@@ -27,8 +27,9 @@ def _setup(context, *_):
         # 메인 서버는 두 도메인을 직접 열므로 ROS_DOMAIN_ID 를 주지 않는다 (GLR_MOCK 로 mock 전달).
         'main': Node(package='glr_main_server', executable='main_server_node',
                      additional_env={'GLR_MOCK': '1' if mock else '0'}),
+        # 손-눈 보정 파일: 환경 변수 GLR_HANDEYE (없으면 카메라 서버가 소스 트리의 ros/vision/handeye.json 을 찾는다)
         'camera': Node(package='glr_camera_server', executable='camera_server_node',
-                       parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
+                       parameters=[{'mock': mock, 'handeye_json': os.environ.get('GLR_HANDEYE', '')}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
         # 가짜 LIMO 는 mock 에서만 띄운다 (실제 LIMO 는 LIMO 본체에서 실행).
         **({'limo': Node(package='glr_main_server', executable='mock_limo_node',
                          additional_env={'ROS_DOMAIN_ID': str(limo_dom)})} if mock else {}),
