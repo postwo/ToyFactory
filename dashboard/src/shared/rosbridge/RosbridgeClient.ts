@@ -1,0 +1,103 @@
+import { Store } from '../lib/Store';
+import type { ChannelFactory, MessageChannel } from './MessageChannel';
+import { browserTimers, type Timers } from './Timers';
+
+export type ConnectionState = 'idle' | 'connecting' | 'open' | 'closed';
+
+export interface TopicSubscription {
+  readonly topic: string;
+  readonly type: string;
+  /** 같은 토픽을 이 간격(ms)보다 자주 보내지 않도록 서버에 요청합니다. 0 이면 제한 없음. */
+  readonly throttleMs: number;
+}
+
+export type TopicHandler = (message: unknown) => void;
+
+interface Subscriber {
+  readonly subscription: TopicSubscription;
+  readonly handler: TopicHandler;
+}
+
+/**
+ * rosbridge v2 프로토콜(JSON)의 구독 부분만 구현한 클라이언트.
+ * 끊기면 일정 간격으로 다시 붙고, 다시 붙으면 구독을 자동으로 복원합니다.
+ */
+export class RosbridgeClient {
+  readonly state = new Store<ConnectionState>('idle');
+
+  private readonly subscribers = new Set<Subscriber>();
+  private channel: MessageChannel | null = null;
+  private cancelRetry: (() => void) | null = null;
+  private running = false;
+
+  constructor(
+    private readonly createChannel: ChannelFactory,
+    private readonly reconnectMs: number,
+    private readonly timers: Timers = browserTimers,
+  ) {}
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.connect();
+  }
+
+  stop(): void {
+    this.running = false;
+    this.cancelRetry?.();
+    this.cancelRetry = null;
+    this.channel?.close();
+    this.channel = null;
+    this.state.set('idle');
+  }
+
+  subscribe(subscription: TopicSubscription, handler: TopicHandler): () => void {
+    const subscriber: Subscriber = { subscription, handler };
+    this.subscribers.add(subscriber);
+    if (this.state.getSnapshot() === 'open') this.sendSubscribe(subscription);
+    return () => {
+      this.subscribers.delete(subscriber);
+      if (this.state.getSnapshot() === 'open') this.channel?.send(JSON.stringify({ op: 'unsubscribe', topic: subscription.topic }));
+    };
+  }
+
+  private connect(): void {
+    this.state.set('connecting');
+    const channel = this.createChannel();
+    this.channel = channel;
+    channel.open({
+      onOpen: () => {
+        this.state.set('open');
+        this.subscribers.forEach((subscriber) => this.sendSubscribe(subscriber.subscription));
+      },
+      onMessage: (text) => this.dispatch(text),
+      onClose: () => this.handleClose(channel),
+    });
+  }
+
+  private handleClose(closed: MessageChannel): void {
+    if (this.channel !== closed) return;
+    this.channel = null;
+    this.state.set('closed');
+    if (this.running) this.cancelRetry = this.timers.after(this.reconnectMs, () => this.connect());
+  }
+
+  private sendSubscribe(subscription: TopicSubscription): void {
+    const request: Record<string, unknown> = { op: 'subscribe', topic: subscription.topic, type: subscription.type };
+    if (subscription.throttleMs > 0) request.throttle_rate = subscription.throttleMs;
+    this.channel?.send(JSON.stringify(request));
+  }
+
+  private dispatch(text: string): void {
+    let packet: { op?: unknown; topic?: unknown; msg?: unknown };
+    try {
+      packet = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (packet.op !== 'publish' || typeof packet.topic !== 'string') return;
+    this.subscribers.forEach((subscriber) => {
+      if (subscriber.subscription.topic === packet.topic) subscriber.handler(packet.msg);
+    });
+  }
+}

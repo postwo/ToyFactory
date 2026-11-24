@@ -1,5 +1,6 @@
 import { CanvasView } from '../../../shared/canvas/CanvasView';
 import { Sheet } from '../../../shared/ui';
+import { LinkBadge } from './LinkBadge';
 import { PlanRenderer } from '../rendering/PlanRenderer';
 import { useEngine, useRenderer } from './EngineContext';
 
@@ -15,7 +16,7 @@ export function PlanSheet({ position }: { readonly position: string }) {
   const engine = useEngine();
   const renderer = useRenderer(PlanRenderer);
   return (
-    <Sheet title="평면도" meta="/sim/ground_truth · 격자 0.5 m" aside={<span className="k">{position}</span>}>
+    <Sheet title="평면도" meta="/sim/ground_truth · 격자 0.5 m" aside={<><LinkBadge /><span className="k">{position}</span></>}>
       <CanvasView renderer={renderer} scene={engine.planScene} subscribe={engine.onFrame} label="작업장 평면도: 1번 창고, 2번 하역 장소, LIMO 위치" />
       <div className="legend">
         {LEGEND.map((item) => (
