@@ -2,6 +2,7 @@
 
 - 두 도메인에 /health/main_server 1Hz 발행, 같은 도메인의 다른 main_server 감지 시 명령 잠금
 - LIMO 도메인의 /limo_state(heartbeat 겸용), /station, /limo_status 를 구독 (limo_link.py)
+- 제어 도메인의 /perception/* (perception_link.py) 를 캐시에 넣는다
 - 제어 도메인의 /health/camera_server, /health/control 을 구독해 /status 에 반영
 - 비상 정지: 두 도메인에 /emergency_stop(래치) 발행. 제어도 직접 구독한다.
 메인 서버는 mock 이면 실제 도메인(0/1)에 연결하지 않는다.
@@ -17,6 +18,10 @@ from std_msgs.msg import Bool
 
 from glr_main_server.api import create_app
 from glr_main_server.limo_link import LimoLink
+from glr_main_server.order_log import OrderLog
+from glr_main_server.perception_link import PerceptionLink
+from glr_main_server.skills import MockSkillRunner, UnavailableSkillRunner
+from glr_main_server.state_machine import OrderManager, StepPolicy
 from glr_main_server.config import is_mock, load_config, resolve_domains
 from glr_main_server.ros_bridge import DomainRunner, RosBridge
 from glr_main_server.state import WATCHED, StatusStore
@@ -34,6 +39,7 @@ class MainServer:
         self.store = store
         self.instance_id = store.instance_id
         self.limo = LimoLink(bridge.limo, store)
+        self.perception = PerceptionLink(bridge.control, store)   # 인식 토픽은 제어 도메인(카메라 서버)
         for runner in (bridge.limo, bridge.control):
             runner.create_timer(1.0 / health_rate_hz, lambda r=runner: self._beat(r))
             runner.subscribe(Health, '/health/main_server',
@@ -83,9 +89,20 @@ def main() -> None:
         limo_stations={n: v['action'] for n, v in cfg['limo']['stations'].items()},
         arrival_tol_x_mm=float(cfg['limo']['arrival_tol_x_mm']),
         arrival_tol_yaw_deg=float(cfg['limo']['arrival_tol_yaw_deg']))
+    store.perception.max_age_s = float(cfg['safety']['perception_max_age_s'])
+    store.perception.limits['card_order'] = float(cfg['workflow']['card_order_max_age_s'])
     bridge = RosBridge(domains.limo, domains.control)
     server = MainServer(bridge, store, float(cfg['health']['rate_hz']))
-    app = create_app(store, server.publish_estop, limo_cmd=server.limo.command)
+    wf = cfg['workflow']
+    policies = {name: StepPolicy(**p) for name, p in wf['steps'].items()}
+    runner = (MockSkillRunner(float(wf['mock']['skill_duration_s']), wf['mock'].get('error_mm'))
+              if mock else UnavailableSkillRunner())
+    orders = OrderManager(store, runner, server.limo.command, OrderLog(wf['log_dir']), policies,
+                          list(wf['fruits']), close_lid=bool(wf['close_lid']),
+                          needs_perception=wf.get('needs_perception'),
+                          perception_wait_s=float(wf['perception_wait_s']))
+    app = create_app(store, server.publish_estop, limo_cmd=server.limo.command, orders=orders,
+                     mock_runner=runner if mock else None)
     bridge.start()
     log.info('main_server 시작 mock=%s limo_domain=%d control_domain=%d id=%s api=%s:%d',
              mock, domains.limo, domains.control, store.instance_id,
@@ -93,6 +110,7 @@ def main() -> None:
     try:
         uvicorn.run(app, host=api_cfg['host'], port=int(api_cfg['port']), log_level='warning')
     finally:
+        orders.shutdown()
         bridge.shutdown()
 
 

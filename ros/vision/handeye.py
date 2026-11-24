@@ -51,6 +51,14 @@ class HandEye:
             out["intrinsics_by_width"] = old["intrinsics_by_width"]
         path.write_text(json.dumps(out, indent=1))
 
+    @staticmethod
+    def record_intrinsics(path: Path, width: int, k: dict) -> None:
+        """다른 해상도의 내부값(fx, fy, cx, cy)을 intrinsics_by_width 에 추가한다. R_tc, t_c 는 해상도와 무관해 건드리지 않는다."""
+        path = Path(path)
+        d = json.loads(path.read_text())
+        d.setdefault("intrinsics_by_width", {})[str(width)] = k
+        path.write_text(json.dumps(d, indent=1))
+
     def camera_point(self, u: float, v: float, depth_mm: float) -> np.ndarray:
         return depth_mm * np.array([(u - self.k["cx"]) / self.k["fx"], (v - self.k["cy"]) / self.k["fy"], 1.0])
 

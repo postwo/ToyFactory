@@ -1,7 +1,7 @@
 # 멀티 로봇 중앙 서버
 
 카드 주문 → 키팅 → 패킹 → LIMO 배달 → 꼬치 꽂기 전체 흐름을 PC 2대가 나눠 처리한다.
-**현재 진행: 3단계 + 4단계 (AI 서버) + 7단계 일부 (LIMO ↔ 메인 서버 연동)**
+**현재 진행: 3단계 + 4단계(AI 서버) + 6단계(상태 머신, mock) + 9단계 일부(카메라 서버: 색 검출) + 7단계 일부(LIMO ↔ 메인 서버 연동)**
 
 ## 구조
 
@@ -104,7 +104,70 @@ curl -XPOST localhost:8000/emergency_stop
 cd ros/src/glr_main_server && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH=. python -m pytest test
 ```
 
-AI 서버 항목은 `/status` 에 자리만 있고 5단계에서 채운다. 주문·상태 머신 API 는 6단계.
+AI 서버 항목은 `/status` 에 자리만 있고 5단계에서 채운다. 
+
+### 카메라 서버 (9단계 일부: 색 검출 + 깊이, 실제 D435 로 확인)
+
+PC1 에서 영상을 처리하고 **결과만** 발행한다(원본 영상은 밖으로 나가지 않는다). 로봇(FR5·LIMO) 쪽에서는 영상 연산을 하지 않는다.
+
+```
+realsense2_camera ──(제어 도메인)──▶ camera_server ──/perception/*──▶ control, main_server
+   컬러 1920x1080 + 정렬 깊이 848x480        최신 프레임만 처리: 색 검출 → 깊이 → 'TCP 기준 상대 위치'
+```
+
+- **D435 노드는 제어 도메인에서 실행해야 한다**(실제 1, mock 11). 다른 도메인이면 카메라 서버가 `/health` 에 "카메라 프레임이 안 들어옴"(DEGRADED)을 낸다.
+  `ROS_DOMAIN_ID=11 ros2 launch realsense2_camera rs_launch.py rgb_camera.color_profile:=1920,1080,30 depth_module.depth_profile:=848,480,30 align_depth.enable:=true`
+  카메라를 켠 뒤 같은 도메인에서 `ROS_DOMAIN_ID=11 ros/vision/camera_exposure.sh fix` 로 노출을 고정한다(자동이면 색이 변해 검출이 흔들린다).
+- 실행: `ROS_DOMAIN_ID=11 ros2 run glr_camera_server camera_server_node` (보정 파일은 환경 변수 `GLR_HANDEYE` 또는 `-p handeye_json:=<경로>`, 없으면 소스 트리의 `ros/vision/handeye.json`).
+- 발행: `/perception/detections` — 과일마다 클래스, 신뢰도, **'물체 − TCP' 상대 위치 [m](카메라 축)**, 구멍이 위를 향하는지(`hole_visible`)와 구멍 중심 위치(`hole_position`, 구멍 둘레 깊이로 윗면 높이를 잡음). 보정 파일이 없으면 카메라 원점 기준(`tcp_relative=false`).
+- 구조: 수신 콜백은 최신 프레임만 저장하고, 별도 스레드가 처리하고 발행한다(오래된 프레임은 버림, 처리 최대 `max_hz` 10). 영상은 `process_width`(848)로 줄여 처리한다(색 범위가 폭 848 기준).
+- 지표: Health 의 `rate_hz`=인식 FPS, `latency_ms`=프레임 수신 → 발행 지연. 실제 D435 에서 FPS 약 6.5~9.5, 지연 약 50~57 ms. GPU 지표는 YOLO 를 붙일 때(GPU 를 쓰지 않는 색 검출에는 의미가 없다).
+- 디버그 영상: `ros2 param set /camera_server debug_image true` → `/perception/debug_image/compressed`(약 5 Hz, jpeg 한 장 약 10 KB). 끄면 멈춘다.
+- 코드: `color_detector.py`(색 검출·구멍 판별, `ros/vision` 도구와 **같은 구현 한 벌**), `geometry.py`(픽셀+깊이→3D, TCP 상대), `frames.py`(cv_bridge 없는 영상 변환, 최신 프레임), `pipeline.py`. 시험: `test/test_camera_server.py`(9개, 합성 영상).
+- **YOLO + 색 검증(10종, 카메라 서버에 연결됨):** 가중치를 찾으면(`yolo_model` 파라미터 → 환경 변수 `GLR_YOLO_MODEL` → `ros/vision/runs/fruit10_v2/weights/best.pt`) YOLO 로 종류를 판별하고 박스 안 색(Lab)으로 확인한다. 못 찾거나 못 켜면 예전 색 검출로 계속 돈다(`/health` detail 에 `yolo + color check` 또는 `color detector`). 과일 이름은 **영어 ID 10종**(`strawberry, watermelon, blueberry, dragonfruit, lemon, grape, orange, pineapple, kiwi, starfruit`)이고 `system.yaml` 의 `workflow.fruits`, 주문 API, `Detection.class_name` 이 모두 이걸 쓴다(변환표 `color_detector.FRUIT_ID`).
+  - 실행: ultralytics·CUDA torch 가 `~/venvs/yolo` 에만 있으니 그 파이썬으로 실행한다: `source /opt/ros/humble/setup.bash && ROS_DOMAIN_ID=11 ~/venvs/yolo/bin/python -m glr_camera_server.camera_server_node`. (`ros2 run` 은 시스템 파이썬이라 YOLO 를 못 켜고 색 검출로 돈다.) 이 방식은 이 PC 에서 확인했고, `ros2 launch` 에서 쓰려면 launch 파일 수정이 필요하다(아직 안 함).
+  - 최종 종류는 `Detection.class_name`. `yolo_class`(YOLO 가 말한 종류), `color_class`(색으로 본 종류), `color_status` 도 같이 나온다: `ok`(일치) | `warn`(YOLO 신뢰도 0.8 이상인데 색이 다름, YOLO 유지) | `corrected`(YOLO 신뢰도 낮고 색이 뚜렷해 색 종류로 바꿈) | `uncertain`(둘이 갈리고 색도 모호, **제어는 이 과일을 쓰지 않는다**). 색 검출 경로·mock 에서는 빈 문자열이다. `/perception/latest` 의 각 검출에도 들어간다.
+  - 구멍 위치와 3D 위치는 박스 가운데 깊이와 박스 안 어두운 곳으로 구한다. 처리 시간은 워밍업 뒤 프레임당 약 17 ms, 노드 전체로는 약 7 Hz, 지연 약 58 ms(실제 D435, 과일 5개).
+  - 한계: ① 기준 색은 11-24 사진(클래스당 4~5개)에서 잰 것이다. 모습이 둘로 갈리는 과일(블루베리 꼭지/하늘색, 분홍딸기 꼭지/몸통, 수박)은 기준 색을 2개 둔다(`fit_prototypes`). 그 덕에 하늘색 블루베리의 `warn`(색은 포도)이 사라졌다(실제 카메라에서 확인). 다만 leave-one-out 으로는 효과를 못 보인다(하늘색 표본이 2장뿐), 분홍딸기는 표본이 4장이라 기준이 불안하다. ② `Detection.msg` 에 필드가 늘었으니 `glr_interfaces` 를 다시 빌드하고 받는 쪽도 같은 버전이어야 한다. ③ 색 기준 재측정: `ros/vision/measure_fruit_colors.py`.
+- **아직 없는 것:** ① YOLO(종류 판별) — 학습 데이터·가중치가 없다. 지금은 색만으로 과일을 구분한다. ② `box_pose`, `lid_state`, `card_order` — 방식이 정해지지 않았다(계획 1-7, 1-8, 1-15). 그래서 실제 모드에서는 이 셋이 발행되지 않고, 상태 머신의 `detect_box` 는 stale 로 실패한다. ③ 구멍 축(`has_hole_axis`) — TCP 자세가 필요해 제어 쪽에서 구한다. ④ 색 범위는 갈색 골판지 바닥에서 맞춘 값이다. 흰 바닥·흰 박스 안에서는 다시 맞춰야 한다(1-12). 특히 하양은 갈색 바닥의 볼록 껍질을 기준으로 찾아서 골판지가 없으면 오검출할 수 있다.
+
+### 카메라 인식 연동 (중앙 서버 쪽, mock 으로 확인)
+
+영상 처리는 카메라 서버(PC1)에서만 한다. 중앙 서버는 **결과만** 받아 캐시에 두고, 오래된 결과는 쓰지 않는다.
+
+- 구독(제어 도메인): `/perception/detections`(과일 목록: 클래스, 신뢰도, **카메라 기준 상대 위치 [m]**, 구멍 축), `/perception/box_pose`, `/perception/lid_state`, `/perception/card_order`.
+- 오래됨 판정은 메시지 stamp 가 아니라 **받은 시각**으로 한다(PC 간 시계가 어긋나도 안전). 기준은 `safety.perception_max_age_s`(0.3 s). 카드 순서만 `workflow.card_order_max_age_s`(30 s).
+- `GET /perception/latest`: 스트림별 최신 값, 나이(`age_s`), `stale` 여부, 추론 FPS. `/status` 의 `perception` 에는 요약이 나온다.
+- 상태 머신은 `workflow.needs_perception` 에 적은 스킬(detect_box, scan, pick, reinspect, insert_skewer)을 시작하기 전에 그 인식이 신선한지 보고, 아니면 `perception_wait_s`(2 s) 동안 새 결과를 기다린 뒤 `perception_stale` 로 실패시킨다(재시도·일시정지 정책을 따른다). 단계 로그의 `camera_fps` 는 실제 수신 FPS 다.
+- `POST /orders` 에 `{"source": "card"}` 만 주면 최신 카드 인식 결과로 주문을 만든다(없거나 오래되면 409, 알 수 없는 과일이면 422). 카드 신뢰도는 주문 로그에 남는다.
+- 인식만 끊기고 heartbeat 는 살아 있는 경우는 서버 다운(degraded)이 아니라 **인식 stale** 로만 나타난다.
+- mock 카메라 서버(`--ros-args -p mock:=true`)가 가짜 인식을 낸다(검출 10 Hz, 실제 카메라는 쓰지 않는다). `ros2 param set /camera_server mock_publish false` 로 인식만 멈추고, `mock_lid`(OPEN/CLOSED), `mock_card_order` 로 값을 바꾼다.
+- **아직 없는 것:** 카메라 기준 상대 위치를 로봇 좌표로 바꾸는 일(그 시점의 TCP 자세 필요)은 이 서버가 하지 않는다. 스킬을 실행하는 제어(8단계)와 카메라 서버(9단계)의 몫이다. 디버그 영상 토픽 켜고 끄기, GPU 지표는 9단계.
+
+### 주문 상태 머신 (6단계, mock 으로 확인)
+
+하나의 주문 = 하나의 작업. 새 계획(M1)에 맞춰 **LIMO 도착부터** 시작한다. 키팅(카드 인식, 과일 담기, 뚜껑 닫기) 단계는 나중에 앞에 붙인다.
+
+```
+wait_arrival → detect_box → open_lid → [과일마다 scan → pick → reinspect → insert_skewer] → (close_lid) → release
+```
+
+- `release`: FR5 가 `start` 로 빠짐 → 인터록(`fr5_clear`) 해제 → LIMO 복귀 → 출발선 도착까지 대기 → 완료.
+- 인터록: LIMO 가 정지 완료(`DOCKED`)를 보고하기 전에는 FR5 가 박스에 접근하지 않고, FR5 가 빠졌다고 보고(`fr5_clear`)하기 전에는 LIMO 가 출발하지 않는다. 작업 중에는 `fr5_clear` 가 false 다.
+- 단계마다 `system.yaml` 의 `workflow.steps` 로 타임아웃·재시도·실패 정책(`pause` 사람 호출 / `abort` 중단)을 둔다. 값은 임시(`TODO`).
+- 일시정지(`POST /orders/{id}/pause`)는 단계 경계에서 멈춘다. **비상 정지·카메라/제어 서버 끊김·LIMO 끊김(도착·복귀 단계)은 실행 중인 스킬을 즉시 취소**하고 일시정지하며, 재개하면 **같은 단계부터** 다시 한다. 서버가 돌아오기 전·비상 정지 중에는 재개를 거부한다(409/423).
+- 스킬 실행은 `skills.SkillRunner`(입력: 스킬 이름·대상, 출력: 성공/실패·오차)로 분리했다. 지금은 mock 만 있고, 실제 제어(8단계)나 RL 정책으로 같은 인터페이스에 끼운다. 실제 모드에서는 주문 시작이 501 이다.
+- 단계 결과는 주문마다 `server/logs/orders/<주문ID>.jsonl` 에 남는다(성공/실패, 오차 mm, 재시도, 소요 시간, 카메라 FPS, 사유, 실패 영상 경로(아직 null)). 이벤트: `order_created/started/paused/resumed/order_finished`.
+
+| 경로 | 설명 |
+|---|---|
+| `POST /orders` `{"fruits": ["orange","blue"], "source": "card"}` | 주문 생성 (카드 인식 결과 또는 수동). 과일 이름은 `workflow.fruits` 안에서 |
+| `GET /orders`, `GET /orders/{id}`, `GET /orders/{id}/log` | 목록, 상태, 단계 로그 |
+| `POST /orders/{id}/start` · `/resume` | 시작·재개 (비상 정지·잠금 중에는 423, 서버 끊김이면 409) |
+| `POST /orders/{id}/pause` · `/abort` | 일시정지·중단 (잠금 중에도 허용). 중단하면 `fr5_clear` 는 그대로(FR5 위치를 모르므로 LIMO 를 보내지 않는다) |
+| `POST /mock/fail_next/{skill}?count=1&reason=..` | **mock 에서만.** 그 스킬이 앞으로 count 번 실패하게 한다 |
+
+mock 으로 한 바퀴: 주문을 만들고 시작한 뒤, `/interlock/fr5_clear` 를 true 로 하고 `/limo/goto/skewer` 로 LIMO 를 보내면(가짜 LIMO 가 약 2초 뒤 도착) 주문이 이어서 진행해 LIMO 복귀까지 끝난다. 시험: `test/test_state_machine.py`(16개).
 
 ### LIMO 연동 (LIMO 도메인 0, mock 10)
 
@@ -140,4 +203,6 @@ AI 서버 항목은 `/status` 에 자리만 있고 5단계에서 채운다. 주�
 - [x] 3. FastAPI 골격, /status, 비상 정지, mock 모드
 - [x] 4. AI 서버 (Ollama → Claude Code 넘김 조건, 규칙 기반 대체, 같은 시나리오 30분 1회 한도)
 - [x] 7(일부). LIMO 상태 수신·출발/복귀 명령·도착 오차·끊김 감지 (mock 으로 확인, 실제 LIMO 는 미확인)
-- [ ] 5~10 (PC1↔PC2, 상태 머신, LIMO, FR5, 카메라, 통합)
+- [x] 6. 주문 상태 머신, 인터록, 단계 정책, 일시정지·재개, 서버 끊김 자동 일시정지, 단계 로그 (mock 으로 확인, 실제 스킬은 8단계)
+- [~] 9. 카메라 서버: 색 검출·깊이·TCP 상대 위치·구멍·FPS/지연·디버그 영상 완료(실제 D435 확인). YOLO, 박스·뚜껑·카드 인식은 아직
+- [ ] 5, 7(나머지), 8, 9(나머지), 10 (PC1↔PC2, LIMO, FR5, 카메라, 통합)

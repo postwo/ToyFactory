@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from glr_main_server.perception_cache import PerceptionCache
+
 WATCHED = ('camera_server', 'control')   # heartbeat 로 감시하는 서버
 
 
@@ -46,6 +48,8 @@ class StatusStore:
     arrival_tol_yaw_deg: float = 5.0
     fr5_clear: bool = False              # FR5 가 작업 영역에서 빠졌는가 (인터록)
     limo: LimoInfo = field(default_factory=LimoInfo)
+    perception: PerceptionCache = field(default_factory=PerceptionCache)   # 카메라 서버의 최신 인식 결과
+    order_view: dict[str, Any] | None = None   # 진행 중(또는 마지막) 주문 요약, OrderManager 가 갱신
     sim_down: set[str] = field(default_factory=set)   # mock: 죽은 척하는 서버
     servers: dict[str, ServerInfo] = field(
         default_factory=lambda: {n: ServerInfo() for n in WATCHED})
@@ -102,6 +106,10 @@ class StatusStore:
     def limo_state(self) -> str | None:
         with self._lock:
             return self.limo.state if self._limo_online(time.monotonic()) else None
+
+    def set_order_view(self, view: dict[str, Any] | None) -> None:
+        with self._lock:
+            self.order_view = view
 
     def set_fr5_clear(self, value: bool) -> None:
         with self._lock:
@@ -175,7 +183,8 @@ class StatusStore:
                 'lock_reason': self.lock_reason,
                 'degraded_servers': required_down,
                 'servers': servers,
-                'order': None,          # 6단계 상태 머신
+                'perception': self.perception.summary(),
+                'order': self.order_view,
                 'interlock': {'fr5_clear': self.fr5_clear,
                               'limo_state': servers['limo']['state']},
             }

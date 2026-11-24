@@ -48,3 +48,17 @@ server/logs/ai_server_state.json
 # 개인 환경 설정
 .vscode/
 .idea/
+
+# 서버 주문 로그 (실행 결과, 커밋하지 않음)
+server/logs/*
+!server/logs/.gitkeep
+
+# 환경 변수 파일 (실제 값, 커밋하지 않는다)
+.env
+.env.*
+!.env.example
+
+# YOLO 학습 사진·합성 세트 (용량이 커서 제외. 라벨(.txt)과 classes.txt 만 커밋한다)
+ros/vision/yolo_dataset/images/
+ros/vision/yolo_dataset/train_set/
+ros/vision/yolo_dataset/old_1280/
