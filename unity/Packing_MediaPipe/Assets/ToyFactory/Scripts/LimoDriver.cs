@@ -12,6 +12,7 @@
 // 좌표 변환: ROS 는 x 앞 · y 왼쪽 · z 위(오른손), Unity 는 z 앞 · x 오른쪽 · y 위(왼손).
 // 선속도는 linear.x 를 Unity 의 forward 로, 각속도는 angular.z 를 부호를 뒤집어 쓴다.
 using RosMessageTypes.Geometry;
+using RosMessageTypes.Nav;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
@@ -21,6 +22,10 @@ namespace ToyFactory.Robot
     public class LimoDriver : MonoBehaviour
     {
         [Header("ROS")]
+        [Tooltip("실물 LIMO가 발행한 오도메트리로 씬의 위치와 방향을 갱신한다.")]
+        [SerializeField] bool m_FollowOdometry;
+        [SerializeField] string m_OdometryTopic = "/odom";
+
         [Tooltip("구독할 속도 명령 토픽. 계획안 부록 A 의 /cmd_vel")]
         [SerializeField] string m_CmdVelTopic = RosTopics.CmdVel;
 
@@ -67,7 +72,12 @@ namespace ToyFactory.Robot
         Rigidbody m_Chassis;
         WheelCollider[] m_PhysicsWheels;
         Quaternion[] m_MeshRotations;
-        bool m_Subscribed;
+        string m_SubscribedTopic;
+        Pose m_SceneOrigin;
+        Vector2 m_OdometryOrigin;
+        float m_OdometryOriginYaw;
+        bool m_HasOdometryOrigin;
+        float m_OdometryAngularRadps;
         float m_TargetLinear;
         float m_TargetAngular;
         float m_SteerDeg;
@@ -84,6 +94,7 @@ namespace ToyFactory.Robot
         {
             get
             {
+                if (m_FollowOdometry) return InputIsStale ? 0f : m_OdometryAngularRadps;
                 if (m_Chassis != null)
                     return -Vector3.Dot(m_Chassis.angularVelocity, transform.up);
                 if (m_WheelBaseM <= 0f) return 0f;
@@ -101,7 +112,7 @@ namespace ToyFactory.Robot
             }
         }
 
-        /// <summary>마지막 /cmd_vel 을 받은 뒤 지난 시간(초). 한 번도 못 받았으면 -1</summary>
+        /// <summary>마지막 주행 메시지를 받은 뒤 지난 시간(초). 한 번도 못 받았으면 -1</summary>
         public float MessageAgeSec
         {
             get { return m_LastMessageTime < 0.0 ? -1f : (float)(Time.timeAsDouble - m_LastMessageTime); }
@@ -110,29 +121,39 @@ namespace ToyFactory.Robot
         void Start()
         {
             m_Body = GetComponent<ArticulationBody>();
-            if (m_PhysicsDrive && !InitializePhysics())
+            if (!m_FollowOdometry && m_PhysicsDrive && !InitializePhysics())
             {
                 enabled = false;
                 return;
             }
             m_Ros = ROSConnection.GetOrCreateInstance();
-            m_Ros.Subscribe<TwistMsg>(m_CmdVelTopic, OnCmdVel);
-            m_Subscribed = true;
+            if (m_FollowOdometry)
+            {
+                m_SceneOrigin = new Pose(transform.position, transform.rotation);
+                m_SubscribedTopic = m_OdometryTopic;
+                m_Ros.Subscribe<OdometryMsg>(m_SubscribedTopic, OnOdometry);
+                Debug.Log($"[ToyFactory] LIMO odometry: waiting for {m_SubscribedTopic} via "
+                    + $"{m_Ros.RosIPAddress}:{m_Ros.RosPort}.", this);
+            }
+            else
+            {
+                m_SubscribedTopic = m_CmdVelTopic;
+                m_Ros.Subscribe<TwistMsg>(m_SubscribedTopic, OnCmdVel);
+            }
         }
 
         void OnDestroy()
         {
             // ROSConnection 은 UnityEngine.Object 라 == 가 오버로드되어 있다. ?. 를 쓰지 않는다.
-            if (m_Subscribed && m_Ros != null)
+            if (m_SubscribedTopic != null && m_Ros != null)
             {
-                m_Ros.Unsubscribe(m_CmdVelTopic);
-                m_Subscribed = false;
+                m_Ros.Unsubscribe(m_SubscribedTopic);
             }
         }
 
         void OnDisable()
         {
-            if (m_PhysicsWheels == null) return;
+            if (!HasPhysicsChassis) return;
             foreach (WheelCollider wheel in m_PhysicsWheels)
             {
                 if (wheel == null) continue;
@@ -153,8 +174,67 @@ namespace ToyFactory.Robot
         bool InputIsStale => m_LastMessageTime < 0.0
             || Time.timeAsDouble - m_LastMessageTime > m_InputTimeoutSec;
 
+        void OnOdometry(OdometryMsg msg)
+        {
+            if (!isActiveAndEnabled) return;
+
+            var pose = msg.pose.pose;
+            var position = new Vector2((float)pose.position.x, (float)pose.position.y);
+            var q = pose.orientation;
+            double norm = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+            if (!float.IsFinite(position.x) || !float.IsFinite(position.y)
+                || !double.IsFinite(norm) || norm < 1e-12) return;
+
+            float yaw = (float)System.Math.Atan2(2 * (q.w * q.z + q.x * q.y),
+                norm - 2 * (q.y * q.y + q.z * q.z)) * Mathf.Rad2Deg;
+            if (!m_HasOdometryOrigin)
+            {
+                m_OdometryOrigin = position;
+                m_OdometryOriginYaw = yaw;
+                m_HasOdometryOrigin = true;
+                Debug.Log($"[ToyFactory] LIMO odometry: first pose received on {m_SubscribedTopic}.", this);
+            }
+
+            Vector2 delta = position - m_OdometryOrigin;
+            Quaternion originToHeading = Quaternion.Euler(0f, m_OdometryOriginYaw, 0f);
+            Vector3 offset = originToHeading * new Vector3(-delta.y, 0f, delta.x);
+            Vector3 nextPosition = m_SceneOrigin.position + m_SceneOrigin.rotation * offset;
+            Quaternion nextRotation = m_SceneOrigin.rotation
+                * Quaternion.Euler(0f, m_OdometryOriginYaw - yaw, 0f);
+            SetChassisPose(nextPosition, nextRotation);
+
+            float speed = (float)msg.twist.twist.linear.x;
+            float yawRate = (float)msg.twist.twist.angular.z;
+            LinearMps = float.IsFinite(speed) ? speed : 0f;
+            m_OdometryAngularRadps = float.IsFinite(yawRate) ? yawRate : 0f;
+            m_LastMessageTime = Time.timeAsDouble;
+        }
+
+        [ContextMenu("Log Odometry Alignment")]
+        void LogOdometryAlignment()
+        {
+            if (!m_HasOdometryOrigin || InputIsStale)
+            {
+                Debug.LogWarning("[ToyFactory] LIMO odometry: no recent pose to compare.", this);
+                return;
+            }
+
+            Vector3 displacement = Quaternion.Inverse(m_SceneOrigin.rotation)
+                * (transform.position - m_SceneOrigin.position);
+            float heading = Vector3.SignedAngle(m_SceneOrigin.rotation * Vector3.forward,
+                transform.forward, Vector3.up);
+            Debug.Log($"[ToyFactory] LIMO odometry from start: forward {displacement.z:F3} m, "
+                + $"right {displacement.x:F3} m, heading right {heading:F1} deg.", this);
+        }
+
         void Update()
         {
+            if (m_FollowOdometry)
+            {
+                if (InputIsStale) LinearMps = 0f;
+                SpinWheels(-LinearMps, Time.deltaTime);
+                return;
+            }
             if (m_PhysicsDrive) return;
             bool stale = InputIsStale;
 
@@ -165,7 +245,7 @@ namespace ToyFactory.Robot
 
             SteerToward(stale ? 0f : DesiredSteerDeg(LinearMps), dt);
             Move(dt);
-            SpinWheels(dt);
+            SpinWheels(LinearMps, dt);
         }
 
         /// <summary>받은 각속도를 내려면 얼마나 꺾어야 하는지.</summary>
@@ -194,7 +274,11 @@ namespace ToyFactory.Robot
             float yawDeg = -AngularRadps * Mathf.Rad2Deg * dt;
             Quaternion nextRotation = transform.rotation * Quaternion.Euler(0f, yawDeg, 0f);
             Vector3 nextPosition = transform.position + nextRotation * Vector3.forward * (LinearMps * dt);
+            SetChassisPose(nextPosition, nextRotation);
+        }
 
+        void SetChassisPose(Vector3 nextPosition, Quaternion nextRotation)
+        {
             // URDF 로 불러온 로봇은 뿌리에 ArticulationBody 가 있어 Transform 을 직접 옮기면
             // 물리와 싸운다. 그럴 때는 TeleportRoot 로 옮긴다.
             if (m_Body != null && m_Body.isRoot)
@@ -272,9 +356,12 @@ namespace ToyFactory.Robot
             return true;
         }
 
+        bool HasPhysicsChassis => !m_FollowOdometry && m_PhysicsDrive
+            && m_Chassis != null && m_PhysicsWheels != null && m_PhysicsWheels.Length > 0;
+
         void FixedUpdate()
         {
-            if (m_PhysicsWheels == null) return;
+            if (!HasPhysicsChassis) return;
 
             float target = InputIsStale ? 0f : m_TargetLinear;
             LinearMps = Vector3.Dot(m_Chassis.linearVelocity, transform.forward);
@@ -307,7 +394,7 @@ namespace ToyFactory.Robot
 
         void LateUpdate()
         {
-            if (m_PhysicsWheels == null) return;
+            if (!HasPhysicsChassis) return;
             for (int i = 0; i < m_PhysicsWheels.Length; i++)
             {
                 m_PhysicsWheels[i].GetWorldPose(out Vector3 position, out Quaternion rotation);
@@ -327,11 +414,11 @@ namespace ToyFactory.Robot
             hinge.localRotation = Quaternion.Euler(0f, -degrees, 0f);
         }
 
-        void SpinWheels(float dt)
+        void SpinWheels(float speedMps, float dt)
         {
-            if (m_WheelRadiusM <= 0f || LinearMps == 0f) return;
+            if (m_WheelRadiusM <= 0f || speedMps == 0f) return;
 
-            float spinDeg = LinearMps / m_WheelRadiusM * Mathf.Rad2Deg * dt;
+            float spinDeg = speedMps / m_WheelRadiusM * Mathf.Rad2Deg * dt;
             for (int i = 0; i < m_WheelVisuals.Length; i++)
             {
                 Transform wheel = m_WheelVisuals[i];
