@@ -1,6 +1,6 @@
 """실물 과일 크기표 사진(과일 10개 + 크기 라벨)에서 과일을 하나씩 오려 fruit_cutouts/ 에 저장한다.
 
-사용법: python3 extract_cutouts.py [크기표 사진.png]   (기본: ~/Pictures/Screenshots 의 2026-11-11 18-45-42 파일)
+사용법: python3 extract_cutouts.py [크기표 사진.png]   (인자가 없으면 환경 변수 FR5_SIZE_CHART. 예전 기본: ~/Pictures/Screenshots 의 2026-11-11 18-45-42 파일)
   -> fruit_cutouts/<이름>.png (투명 배경 RGBA). 이어서 python3 make_pieces.py 로 메쉬를 다시 만든다.
 회색 배경과 다른 덩어리 중 가장 큰 10개가 과일이고, 위치(3열 x 4행)로 이름을 붙인다. 주황 크기 라벨은 작아서 걸러진다.
 """
@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT = os.path.expanduser("~/Pictures/Screenshots/Screenshot from 2026-11-11 18-45-42.png")
+DEFAULT = os.environ.get("FR5_SIZE_CHART", "")   # 크기표 사진 경로 (인자로도 줄 수 있다)
 # 사진 속 배치 (위→아래, 왼→오른)
 ORDER = ["pink_strawberry", "strawberry", "blueberry", "cracker", "lemon", "grape",
          "orange", "pineapple", "kiwi", "starfruit"]
@@ -19,6 +19,8 @@ ORDER = ["pink_strawberry", "strawberry", "blueberry", "cracker", "lemon", "grap
 
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
+    if not src:
+        sys.exit("크기표 사진 경로가 없다: 인자로 주거나 환경 변수 FR5_SIZE_CHART 를 설정한다")
     img = cv2.imread(src)
     if img is None:
         sys.exit(f"사진을 읽을 수 없음: {src}")
