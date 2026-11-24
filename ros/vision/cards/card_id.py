@@ -14,6 +14,8 @@
   python3 card_id.py 사진.jpg [사진2.jpg ...]   # 사진마다 인식 결과 출력
   python3 card_id.py 사진.jpg --show            # 찾은 카드 테두리를 그려 화면에 띄움
   python3 card_id.py --selftest                 # 기준 그림을 돌리고·줄이고·기울이고·흐리게 한 가짜 영상으로 인식률 점검
+  python3 card_id.py --camera 4 --save d435_test/run1   # D435 컬러(/dev/video4)에서 바로 인식 (3프레임 일치하면 확정)
+  python3 card_id.py --camera 4 --live          # 화면에 인식 결과를 실시간으로 겹쳐 봄 (q 종료, s 프레임 저장)
 
 다른 코드에서 쓸 때
   from card_id import CardIdentifier
@@ -176,6 +178,118 @@ def selftest(ident: CardIdentifier, trials: int, seed: int, verbose: bool = Fals
     return 0 if wrong == 0 else 1
 
 
+def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int, save_dir: Path | None,
+                     warmup: int = 90) -> CardResult | None:
+    """V4L2 카메라(D435 컬러 = /dev/video<device>)에서 프레임을 받아 인식한다.
+
+    같은 카드가 need 번 확정되면 그 결과를 돌려준다. frames 장 안에 못 정하면 None.
+    처음 warmup 장은 버린다 (D435 는 켠 직후 화이트밸런스가 맞지 않아 초록빛이다, 약 3초).
+    save_dir 을 주면 인식에 쓴 프레임을 저장한다 (나중에 다시 돌려 보기용).
+    """
+    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    if not cap.isOpened():
+        print(f"카메라 /dev/video{device} 를 열 수 없음")
+        return None
+    try:
+        for _ in range(warmup):
+            cap.read()
+        votes: dict[str, int] = {}
+        for i in range(frames):
+            for _ in range(5):  # 쌓인 프레임을 버리고 최신 프레임을 쓴다 (인식이 0.5초 걸려서)
+                cap.grab()
+            ok, frame = cap.read()
+            if not ok:
+                print("프레임 읽기 실패")
+                return None
+            r = ident.identify(frame)
+            print(f"  [{i + 1}/{frames}] {r.card if r.confident else '모름'} "
+                  f"(inlier {r.inliers}, 2등 {r.runner_up_inliers}){'' if r.confident else ' — ' + r.reason}")
+            if save_dir is not None:
+                save_dir.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(save_dir / f"cam_{len(list(save_dir.glob('cam_*.jpg'))):03d}.jpg"), frame)
+            if r.confident:
+                votes[r.card] = votes.get(r.card, 0) + 1
+                if votes[r.card] >= need:
+                    if len(votes) > 1:
+                        print(f"  주의: 다른 카드로도 인식된 프레임이 있었음 {votes}")
+                    return r
+        return None
+    finally:
+        cap.release()
+
+
+def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
+    """카메라 화면을 띄우고 인식 결과(카드 테두리, 카드 이름, 사이클 1 순서)를 실시간으로 겹쳐 보여 준다.
+
+    인식은 한 번에 약 0.5초 걸려서 화면이 끊기지 않도록 별도 스레드에서 가장 최근 프레임만 인식한다.
+    키: q 종료, s 지금 프레임을 save_dir 에 저장 (나중에 사진 인식으로 다시 돌려 보기용).
+    """
+    import threading
+    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    if not cap.isOpened():
+        print(f"카메라 /dev/video{device} 를 열 수 없음")
+        return 1
+    lock = threading.Lock()
+    state = {"frame": None, "result": None, "stop": False}
+
+    def worker():
+        while not state["stop"]:
+            with lock:
+                frame = None if state["frame"] is None else state["frame"].copy()
+            if frame is None:
+                threading.Event().wait(0.05)
+                continue
+            r = ident.identify(frame)
+            with lock:
+                state["result"] = r
+
+    th = threading.Thread(target=worker, daemon=True)
+    th.start()
+    win = "card_id live (q: quit, s: save)"
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                print("프레임 읽기 실패")
+                return 1
+            with lock:
+                state["frame"] = frame
+                r = state["result"]
+            view = frame.copy()
+            if r is not None and r.confident and r.corners is not None:
+                cv2.polylines(view, [r.corners.astype(np.int32)], True, (0, 0, 255), 5)
+                cv2.circle(view, tuple(r.corners[2].astype(int)), 18, (0, 255, 0), -1)  # 번호 쪽 꼭짓점
+                lines = [f"{r.card}  inlier {r.inliers} / 2nd {r.runner_up_inliers}",
+                         "1: " + " > ".join(r.first), "2: " + " > ".join(r.second)]
+                color = (0, 160, 0)
+            elif r is not None:
+                lines = [f"unknown: inlier {r.inliers} / 2nd {r.runner_up_inliers}"]
+                color = (0, 0, 220)
+            else:
+                lines, color = ["..."], (128, 128, 128)
+            for i, t in enumerate(lines):
+                y = 60 + 55 * i
+                cv2.putText(view, t, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 8)
+                cv2.putText(view, t, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 1.4, color, 3)
+            cv2.imshow(win, cv2.resize(view, (960, 540)))
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
+                return 0
+            if key == ord("s"):
+                save_dir.mkdir(parents=True, exist_ok=True)
+                path = save_dir / f"live_{len(list(save_dir.glob('live_*.jpg'))):03d}.jpg"
+                cv2.imwrite(str(path), frame)
+                print(f"저장: {path}" + (f"  ({r.card if r.confident else '모름'})" if r is not None else ""))
+    finally:
+        state["stop"] = True
+        cap.release()
+        cv2.destroyAllWindows()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("images", nargs="*")
@@ -184,12 +298,26 @@ def main() -> int:
     ap.add_argument("--trials", type=int, default=3, help="selftest: 카드 면마다 만들 가짜 영상 수")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verbose", action="store_true", help="selftest: 모름으로 거절한 경우의 이유도 출력")
+    ap.add_argument("--camera", type=int, help="V4L2 카메라 번호에서 직접 인식 (D435 컬러는 보통 4 → /dev/video4)")
+    ap.add_argument("--frames", type=int, default=10, help="camera: 최대 프레임 수")
+    ap.add_argument("--need", type=int, default=3, help="camera: 같은 카드가 이만큼 확정되면 결과로 씀")
+    ap.add_argument("--save", type=Path, help="camera: 인식에 쓴 프레임을 저장할 폴더 (live: s 키로 저장하는 폴더)")
+    ap.add_argument("--live", action="store_true", help="camera: 화면을 띄우고 인식 결과를 실시간으로 겹쳐 보여 줌")
     args = ap.parse_args()
     ident = CardIdentifier()
     if args.selftest:
         return selftest(ident, args.trials, args.seed, args.verbose)
+    if args.camera is not None and args.live:
+        return live_view(ident, args.camera, args.save or HERE / "d435_test" / "live")
+    if args.camera is not None:
+        r = read_from_camera(ident, args.camera, args.frames, args.need, args.save)
+        if r is None:
+            print("카드를 확정하지 못함")
+            return 1
+        print(r.summary())
+        return 0
     if not args.images:
-        ap.error("사진을 주거나 --selftest 를 쓸 것")
+        ap.error("사진을 주거나 --selftest 또는 --camera 를 쓸 것")
     code = 0
     for path in args.images:
         img = cv2.imread(path)
