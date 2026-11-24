@@ -1,0 +1,12 @@
+{
+  "schema": "fr5_log/1",
+  "run_id": "fr5_sample_02",
+  "task": "kitting",
+  "scenario": "S2",
+  "host": "fake",
+  "git_commit": "fake",
+  "started_at": "2026-11-24T15:10:00+09:00",
+  "box": "box1",
+  "tool": "kitting (fake)",
+  "planned_items": 10
+}

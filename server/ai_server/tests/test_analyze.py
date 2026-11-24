@@ -262,3 +262,15 @@ def test_state_survives_restart(tmp_path):
     s2 = ScenarioState(tmp_path / "state.json", clock=clock)
     assert s2.previous_causes("S3") == ["LINE_LOST"]
     assert s2.claude_wait_s("S3", 1800) == 1800
+
+
+def test_rules_map_fr5_metrics():
+    """Ollama·Claude Code 를 못 쓸 때 FR5 요약의 예비 플래그가 원인 코드로 바뀐다."""
+    from app.rules import analyze_by_rules
+    summary = {"robot": "fr5",
+               "failures": [{"step": "carry", "cause_code": "DROP_IN_CARRY"}],
+               "anomalies": [{"metric": "fr5.gripper.holding_lost", "value": 1},
+                             {"metric": "fr5.grip.shallow", "value": ["pineapple"]},
+                             {"metric": "fr5.carry.fast", "value": ["pineapple"]}]}
+    codes = [c["cause_code"] for f in analyze_by_rules(summary, "test")["findings"] for c in f["likely_causes"]]
+    assert codes == ["DROP_IN_CARRY", "DROP_IN_CARRY", "GRIP_TOO_SHALLOW", "CARRY_SPEED_HIGH"]

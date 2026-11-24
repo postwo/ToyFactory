@@ -1,0 +1,31 @@
+{
+  "fr5_sample_01": {
+    "status": "정상",
+    "cause_codes": [],
+    "note": "이상 없음. 10칸 모두 성공."
+  },
+  "fr5_sample_02": {
+    "status": "재시도 후 완료",
+    "cause_codes": [
+      "VISION_POSE_ERROR",
+      "VISION_LOW_CONFIDENCE"
+    ],
+    "note": "오렌지 트레이 인식 신뢰도 0.41, 다시 인식했더니 위치가 약 7 mm 달라짐 → 첫 인식 위치 오차로 빈손 잡기."
+  },
+  "fr5_sample_03": {
+    "status": "중단",
+    "cause_codes": [
+      "CAMERA_TOO_FAR",
+      "CARD_TOO_SMALL"
+    ],
+    "note": "카메라 높이 600 mm, 카드 180 px (최소 약 300 px 필요) → 특징점 부족으로 카드 모름."
+  },
+  "fr5_sample_04": {
+    "status": "중단",
+    "cause_codes": [
+      "GRIP_TOO_SHALLOW",
+      "CARRY_SPEED_HIGH"
+    ],
+    "note": "파인애플(높이 25 mm)을 5 mm 깊이로 얕게 잡고 운반 속도 60 % 로 옮기다 떨어뜨림 (다른 과일은 깊이 12 mm, 속도 30 %)."
+  }
+}

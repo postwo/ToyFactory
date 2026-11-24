@@ -1,11 +1,16 @@
-"""전체 파이프라인: bag 읽기 -> 요약 -> 프롬프트 -> AI 서버 분석 -> 리포트 저장.
+"""전체 파이프라인: 로그 읽기 -> 요약 -> 프롬프트 -> AI 서버 분석 -> 리포트 저장.
+
+로그 종류는 실행 폴더를 보고 정한다:
+    fr5_log/ 가 있으면  FR5 팔 로그 (fr5_reader, summarize_fr5, prompts/fr5_cause.md). ROS 가 필요 없다.
+    아니면              LIMO rosbag (bagfiles/, bag_reader, summarize, prompts/cause.md). ROS 가 필요하다.
 
 AI 서버(server/ai_server)가 Ollama 1차 분석 -> 넘김 조건이면 Claude Code 2차 분석 ->
 둘 다 안 되면 규칙 기반 대체를 맡는다. Ollama 와 Claude Code 는 같은 프롬프트를 받는다.
 
 실행(run) 폴더 구조:
     runs/<run_name>/            (저장소 루트, git 제외)
-        bagfiles/   원본 rosbag (ros2 bag record 결과)
+        bagfiles/   원본 rosbag (ros2 bag record 결과)  — LIMO
+        fr5_log/    FR5 실행 로그 (형식: analysis/fake_fr5_log.py)  — FR5
         prompts/    이번 실행에서 보낸 프롬프트 원문
         results/    AI 서버 응답 원문 + analysis.json/analysis.md
 
@@ -22,10 +27,10 @@ import sys
 from pathlib import Path
 
 from analysis.ai_client import AiServerError, request_analysis
-from analysis.bag_reader import read_bag
-from analysis.prompt import build_cause_prompt
+from analysis.fr5_reader import has_fr5_log, read_fr5_log
+from analysis.prompt import build_cause_prompt, build_fr5_prompt
 from analysis.report import write_report
-from analysis.summarize import summarize_bag
+from analysis.summarize_fr5 import summarize_fr5
 from analysis.validate import FALLBACK
 
 SCENARIO_RE = re.compile(r"(?:^|_)(S-?\d+)(?:_|$)")
@@ -40,21 +45,33 @@ def guess_scenario(run_name: str) -> str:
 def analyze(run_dir: str, scenario: str | None = None) -> None:
     run_dir = Path(run_dir)
     run_name = run_dir.name
-    scenario = scenario or guess_scenario(run_name)
-    bagfiles_dir = run_dir / "bagfiles"
     prompts_dir = run_dir / "prompts"
     results_dir = run_dir / "results"
     prompts_dir.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"[1/5] bag 읽는 중: {bagfiles_dir}")
-    bag = read_bag(bagfiles_dir)
+    if has_fr5_log(run_dir):
+        print(f"[1/5] FR5 로그 읽는 중: {run_dir / 'fr5_log'}")
+        log = read_fr5_log(run_dir)
+        # 넘김 기록(최근 원인, 30분 한도)이 LIMO 와 섞이지 않게 시나리오에 로봇 이름을 붙인다
+        scenario = scenario or f"{log.meta.get('scenario') or guess_scenario(run_name)}/fr5"
+        print("[2/5] 요약 생성 중")
+        summary = summarize_fr5(log, run_name)
+        print("[3/5] 프롬프트 생성 중")
+        prompt = build_fr5_prompt(summary)
+    else:
+        # rosbag 읽기는 ROS(rosbag2_py)가 있어야 해서 LIMO 로그일 때만 불러온다
+        from analysis.bag_reader import read_bag
+        from analysis.summarize import summarize_bag
 
-    print("[2/5] 요약 생성 중")
-    summary = summarize_bag(bag, run_name)
-
-    print("[3/5] 프롬프트 생성 중")
-    prompt = build_cause_prompt(summary)
+        bagfiles_dir = run_dir / "bagfiles"
+        scenario = scenario or guess_scenario(run_name)
+        print(f"[1/5] bag 읽는 중: {bagfiles_dir}")
+        bag = read_bag(bagfiles_dir)
+        print("[2/5] 요약 생성 중")
+        summary = summarize_bag(bag, run_name)
+        print("[3/5] 프롬프트 생성 중")
+        prompt = build_cause_prompt(summary)
     prompt_path = prompts_dir / "cause_prompt.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
 

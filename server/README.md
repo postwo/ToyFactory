@@ -39,11 +39,12 @@ ROS_DOMAIN_ID=11 ros2 topic echo --once /health/control
 
 ## AI 서버 (4단계, :8001)
 
-시험이 불합격하면 `analysis/` 가 rosbag 요약으로 프롬프트를 만들어 AI 서버에 보낸다.
-AI 서버는 rosbag 이 있는 PC 에서 돌고, Ollama 는 다른 PC 를 HTTP 로 부른다.
+시험이 불합격하면 `analysis/` 가 로그 요약으로 프롬프트를 만들어 AI 서버에 보낸다.
+로그는 두 종류다: LIMO rosbag(`runs/<실행>/bagfiles/`)과 FR5 실행 로그(`runs/<실행>/fr5_log/`, 지금은 키팅만).
+AI 서버는 로그가 있는 PC 에서 돌고, Ollama 는 다른 PC 를 HTTP 로 부른다.
 
 ```
-analysis/ (rosbag → 요약 → 프롬프트) ──POST /analyze──▶ AI 서버
+analysis/ (로그 → 요약 → 프롬프트) ──POST /analyze──▶ AI 서버
    1) Ollama(qwen3.5:9b) 1차 분석. JSON 스키마로 형식 강제, 실패하면 2번 재시도
    2) 넘김 조건이면 같은 프롬프트를 claude -p 로 2차 분석
    3) 둘 다 못 쓰면 규칙 기반 대체 (요약의 anomalies·원인 코드, 없으면 UNKNOWN)
@@ -69,12 +70,18 @@ curl localhost:8001/health              # ollama_connected, ollama_model_ready, 
 python -m pytest
 ```
 
-분석 실행 (다른 셸, ROS source 필요):
+분석 실행 (다른 셸. LIMO rosbag 은 ROS source 필요, FR5 로그는 필요 없음):
 
 ```bash
 export GLR_AI_TOKEN=<같은 토큰>          # GLR_AI_URL 기본값 http://127.0.0.1:8001
 python3 -m analysis.analyze runs/<실행 폴더> [시나리오 ID]   # 시나리오 ID 를 빼면 폴더 이름의 S3·S-08 등을 쓴다
 ```
+
+- 실행 폴더에 `fr5_log/` 가 있으면 FR5 로그로 보고 `prompts/fr5_cause.md` 를 쓴다. 시나리오는 `meta.json` 의 값에
+  `/fr5` 를 붙인다(예: `S2/fr5`). LIMO 와 넘김 기록(최근 원인, 30분 한도)이 섞이지 않게 하려는 것이다.
+- FR5 로그 형식과 가짜 로그: `analysis/fake_fr5_log.py`. 가짜 실행으로 흐름을 시험하려면
+  `python3 -m analysis.fake_fr5_log runs` 후 `python3 -m analysis.analyze runs/fr5_sample_02`.
+- `analysis/` 시험: `env -u PYTHONPATH -u AMENT_PREFIX_PATH server/ai_server/.venv/bin/python -m pytest analysis/tests`
 
 | 경로 | 설명 |
 |---|---|
