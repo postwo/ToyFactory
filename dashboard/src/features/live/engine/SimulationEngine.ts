@@ -4,6 +4,7 @@ import { RobotArm } from '../domain/RobotArm';
 import { AutoPresenter } from '../presentation/AutoPresenter';
 import { InstrumentPanel } from '../presentation/Instrument';
 import { AUTO_INSTRUMENTS, MANUAL_INSTRUMENTS } from '../presentation/instrumentSpecs';
+import { applyPlacement, NO_POSE_SOURCE, type RobotPoseSource } from '../link';
 import type { LivePresenter } from '../presentation/LivePresenter';
 import { ManualPresenter } from '../presentation/ManualPresenter';
 import { TopicMonitor } from '../presentation/TopicMonitor';
@@ -38,7 +39,8 @@ export class SimulationEngine {
   private lastTime = 0;
   private sincePublish = 0;
 
-  constructor() {
+  /** poseSource 에 값이 있으면 LIMO 는 그 위치로 그리고, 없으면 시뮬레이션 값을 씁니다. */
+  constructor(private readonly poseSource: RobotPoseSource = NO_POSE_SOURCE) {
     const arm = new RobotArm();
     const histories = new HistoryStore(SimulationEngine.HISTORY_LENGTH);
     const topics = new TopicMonitor();
@@ -89,7 +91,7 @@ export class SimulationEngine {
     };
   };
 
-  readonly planScene = (): PlanScene => this.presenter.planScene();
+  readonly planScene = (): PlanScene => applyPlacement(this.presenter.planScene(), this.poseSource.current(performance.now()));
   readonly armScene = (): ArmScene => this.autoPresenter.armScene();
   readonly dialScene = (): DialScene => this.manualPresenter.dialScene();
 
