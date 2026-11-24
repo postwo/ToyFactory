@@ -19,12 +19,20 @@ constexpr const char* kLabels[] = {"BOX LEFT", "BOX RIGHT", "LID LEFT", "LID RIG
 struct Marker {
   cv::Point2d center;
   cv::Vec3b color;
+  int area = 0;
+};
+
+struct Candidate {
+  cv::Point2d center;
+  int area;
 };
 
 struct Preview {
   cv::Mat hsv;
   std::vector<Marker> markers;
   std::optional<packing::Offset> reference;
+  std::array<double, 2> reference_spans{};
+  std::string search_status;
 };
 
 void sample_sticker(int event, int x, int y, int, void* userdata) {
@@ -35,55 +43,148 @@ void sample_sticker(int event, int x, int y, int, void* userdata) {
   if (color[1] >= 22 && color[2] >= 30) preview.markers.push_back({cv::Point2d(x, y), color});
 }
 
-std::optional<cv::Point2d> track(const cv::Mat& hsv, const Marker& marker, int min_area) {
+int hue_distance(int a, int b) {
+  const int distance = std::abs(a - b);
+  return std::min(distance, 180 - distance);
+}
+
+using OpposingHues = std::array<int, 2>;
+
+std::vector<Candidate> candidates(const cv::Mat& hsv, const cv::Vec3b& color, int min_area,
+                                  const OpposingHues& opposing, bool clean_mask = true) {
+  cv::Mat mask(hsv.size(), CV_8UC1);
+  for (int y = 0; y < hsv.rows; ++y) {
+    const auto* pixels = hsv.ptr<cv::Vec3b>(y);
+    auto* selected = mask.ptr<unsigned char>(y);
+    for (int x = 0; x < hsv.cols; ++x) {
+      const int hue = pixels[x][0];
+      const int hue_delta = hue_distance(hue, color[0]);
+      selected[x] = hue_delta <= 10
+          && (opposing[0] < 0 || hue_delta + 2 < hue_distance(hue, opposing[0]))
+          && (opposing[1] < 0 || hue_delta + 2 < hue_distance(hue, opposing[1]))
+          && pixels[x][1] >= std::max(22, color[1] / 2)
+          && pixels[x][2] >= std::max(30, color[2] / 2) ? 255 : 0;
+    }
+  }
+  if (clean_mask) cv::morphologyEx(mask, mask, cv::MORPH_OPEN, cv::Mat::ones(3, 3, CV_8U));
+  cv::Mat labels, stats, centroids;
+  const int count = cv::connectedComponentsWithStats(mask, labels, stats, centroids);
+  std::vector<Candidate> points;
+  for (int i = 1; i < count; ++i) {
+    const int area = stats.at<int>(i, cv::CC_STAT_AREA);
+    if (area < min_area) continue;
+    points.push_back({{centroids.at<double>(i, 0), centroids.at<double>(i, 1)}, area});
+  }
+  return points;
+}
+
+std::optional<Candidate> track(const cv::Mat& hsv, const Marker& marker, int min_area,
+                               const OpposingHues& opposing) {
   const cv::Point center(cvRound(marker.center.x), cvRound(marker.center.y));
   const cv::Rect roi = cv::Rect(center.x - 45, center.y - 45, 91, 91)
       & cv::Rect(0, 0, hsv.cols, hsv.rows);
-  cv::Mat mask(roi.size(), CV_8UC1);
-  for (int y = 0; y < roi.height; ++y) {
-    const auto* pixels = hsv.ptr<cv::Vec3b>(roi.y + y) + roi.x;
-    auto* selected = mask.ptr<unsigned char>(y);
-    for (int x = 0; x < roi.width; ++x) {
-      const int hue_delta = std::abs(pixels[x][0] - marker.color[0]);
-      selected[x] = std::min(hue_delta, 180 - hue_delta) <= 10
-          && pixels[x][1] >= std::max(22, marker.color[1] / 2)
-          && pixels[x][2] >= std::max(30, marker.color[2] / 2) ? 255 : 0;
-    }
-  }
-  cv::morphologyEx(mask, mask, cv::MORPH_OPEN, cv::Mat::ones(3, 3, CV_8U));
-  cv::Mat labels, stats, centroids;
-  const int count = cv::connectedComponentsWithStats(mask, labels, stats, centroids);
-  std::optional<cv::Point2d> closest;
+  if (roi.empty()) return std::nullopt;
+  std::optional<Candidate> closest;
   double limit = 35.0;
-  for (int i = 1; i < count; ++i) {
-    if (stats.at<int>(i, cv::CC_STAT_AREA) < min_area) continue;
-    const cv::Point2d point(centroids.at<double>(i, 0) + roi.x,
-                           centroids.at<double>(i, 1) + roi.y);
+  for (const auto& local : candidates(hsv(roi), marker.color, min_area, opposing)) {
+    const auto point = local.center + cv::Point2d(roi.tl());
     const double distance = cv::norm(point - marker.center);
     if (distance > limit) continue;
-    closest = point;
+    closest = Candidate{point, local.area};
     limit = distance;
   }
   return closest;
 }
 
+std::optional<Candidate> reacquire(const cv::Mat& hsv, const cv::Mat& reduced,
+                                   const Marker& marker, int min_area, int& matches,
+                                   const std::array<std::optional<Candidate>, 4>& assigned,
+                                   std::size_t index, double span, const OpposingHues& opposing) {
+  const auto points = candidates(reduced, marker.color, std::max(1, min_area / 4), opposing, false);
+  const double scale_x = static_cast<double>(hsv.cols) / reduced.cols;
+  const double scale_y = static_cast<double>(hsv.rows) / reduced.rows;
+  std::optional<Candidate> result;
+  for (const auto& point : points) {
+    const double area = point.area * scale_x * scale_y;
+    if (marker.area && (area < marker.area * 0.5 || area > marker.area * 2.0)) continue;
+    const Marker estimate{{(point.center.x + 0.5) * scale_x - 0.5,
+                           (point.center.y + 0.5) * scale_y - 0.5}, marker.color};
+    const auto verified = track(hsv, estimate, min_area, opposing);
+    if (!verified) continue;
+    const bool occupied = std::any_of(assigned.begin(), assigned.end(), [&](const auto& match) {
+      return match && cv::norm(verified->center - match->center) < 8;
+    });
+    if (occupied) continue;
+    const auto& partner = assigned[index ^ 1];
+    if (partner && span > 0) {
+      const double distance = cv::norm(verified->center - partner->center);
+      if (std::abs(distance - span) > std::max(8.0, span * 0.25)) continue;
+    }
+    if (result && cv::norm(result->center - verified->center) < 4) continue;
+    if (++matches > 1) return std::nullopt;
+    result = verified;
+  }
+  return result;
+}
+
 std::optional<packing::Offset> track_pose(Preview& preview, cv::Mat& frame, int min_area) {
   std::array<std::optional<cv::Point2d>, 4> points;
+  std::array<int, 4> areas{};
+  std::array<std::optional<Candidate>, 4> local;
+  std::array<OpposingHues, 4> opposing;
+  cv::Mat reduced;
+  preview.search_status.clear();
   for (std::size_t i = 0; i < preview.markers.size(); ++i) {
-    points[i] = track(preview.hsv, preview.markers[i], min_area);
+    const std::size_t other = i < 2 ? 2 : 0;
+    opposing[i] = {-1, -1};
+    for (std::size_t j = 0; j < opposing[i].size() && other + j < preview.markers.size(); ++j) {
+      opposing[i][j] = preview.markers[other + j].color[0];
+    }
+    local[i] = track(preview.hsv, preview.markers[i], min_area, opposing[i]);
+  }
+  for (std::size_t i = 0; i < preview.markers.size(); ++i) {
+    auto candidate = local[i];
+    if (!candidate && preview.markers.size() == points.size()) {
+      if (reduced.empty()) {
+        // Nearest-neighbor sampling preserves hue across the HSV wraparound.
+        cv::resize(preview.hsv, reduced, {}, 0.5, 0.5, cv::INTER_NEAREST);
+      }
+      int matches = 0;
+      candidate = reacquire(preview.hsv, reduced, preview.markers[i], min_area, matches,
+                            local, i, preview.reference_spans[i / 2], opposing[i]);
+      local[i] = candidate;
+      if (!candidate && preview.search_status.empty()) {
+        const int hue = preview.markers[i].color[0];
+        const bool colors_overlap = std::any_of(opposing[i].begin(), opposing[i].end(),
+            [hue](int other_hue) { return other_hue >= 0 && hue_distance(hue, other_hue) <= 2; });
+        preview.search_status = std::string(kLabels[i])
+            + (colors_overlap ? ": box/lid colors too similar"
+                              : matches > 1 ? ": multiple candidates" : ": no matching sticker");
+      }
+    }
+    if (candidate) {
+      points[i] = candidate->center;
+      areas[i] = candidate->area;
+    }
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
     if (!points[i]) continue;
     const auto duplicates = std::count_if(points.begin(), points.end(), [&](const auto& other) {
       return other && cv::norm(*points[i] - *other) < 8;
     });
-    if (duplicates == 1) preview.markers[i].center = *points[i];
+    if (duplicates == 1) {
+      preview.markers[i].center = *points[i];
+      if (!preview.markers[i].area) preview.markers[i].area = areas[i];
+    }
     cv::circle(frame, *points[i], 7, i < 2 ? cv::Scalar(255, 220, 0) : cv::Scalar(255, 0, 220), 2);
   }
   for (std::size_t i = 0; i < points.size(); ++i) {
     if (!points[i]) return std::nullopt;
     for (std::size_t j = 0; j < i; ++j) {
-      if (cv::norm(*points[i] - *points[j]) < 8) return std::nullopt;
+      if (cv::norm(*points[i] - *points[j]) < 8) {
+        preview.search_status = "Sticker candidates overlap";
+        return std::nullopt;
+      }
     }
   }
   const cv::Point2d box_axis = *points[1] - *points[0];
@@ -91,8 +192,12 @@ std::optional<packing::Offset> track_pose(Preview& preview, cv::Mat& frame, int 
   const cv::Point2d down(-right.y, right.x);
   const cv::Point2d lid_axis = *points[3] - *points[2];
   const cv::Point2d delta = (*points[2] + *points[3] - *points[0] - *points[1]) * 0.5;
-  return packing::Offset{right.dot(delta), down.dot(delta),
-                         std::atan2(down.dot(lid_axis), right.dot(lid_axis)) * 180 / CV_PI};
+  const double angle = std::atan2(down.dot(lid_axis), right.dot(lid_axis)) * 180 / CV_PI;
+  if (preview.reference && std::abs(std::remainder(angle - (*preview.reference)[2], 360)) >= 90) {
+    preview.search_status = "Box and lid sticker order does not match reference";
+    return std::nullopt;
+  }
+  return packing::Offset{right.dot(delta), down.dot(delta), angle};
 }
 
 void draw(cv::Mat& frame, const std::string& text, int y) {
@@ -117,7 +222,7 @@ void run(int camera, int min_area, packing::AlignmentGate& gate) {
     if (preview.markers.size() < 4) {
       line << "Click " << kLabels[preview.markers.size()] << " sticker";
     } else if (!pose) {
-      line << "Sticker lost or overlapping. Move it back or press C.";
+      line << (preview.search_status.empty() ? "Searching for stickers" : preview.search_status);
     } else if (!preview.reference) {
       line << "Align the lid correctly, then press R";
     } else {
@@ -143,10 +248,15 @@ void run(int camera, int min_area, packing::AlignmentGate& gate) {
     if (key == 'q' || key == 'Q' || key == 27 || cv::getWindowProperty(kWindow, cv::WND_PROP_VISIBLE) < 1) return;
     if ((key == 'r' || key == 'R') && pose) {
       preview.reference = pose;
+      for (std::size_t pair = 0; pair < preview.reference_spans.size(); ++pair) {
+        preview.reference_spans[pair] =
+            cv::norm(preview.markers[pair * 2].center - preview.markers[pair * 2 + 1].center);
+      }
       gate.observe(std::nullopt);
     } else if (key == 'c' || key == 'C') {
       preview.markers.clear();
       preview.reference.reset();
+      preview.reference_spans = {};
       gate.observe(std::nullopt);
     }
   }

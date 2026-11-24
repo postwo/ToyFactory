@@ -14,7 +14,8 @@
 //
 // 안전 장치:
 //   - 한 번에 --max-step mm, --max-rot deg 이하만 움직인다.
-//   - 기준 자세(--anchor, 기본 scan_bottom)의 TCP 위치에서 x/y/z 가 --box-x/-y/-z 안일 때만 움직인다.
+//   - 기본은 기준 자세(--anchor, 기본 scan_bottom)의 --box-x/-y/-z 범위로 제한한다.
+//     수동 보정에 --no-anchor-limit을 지정하면 이 범위 검사만 생략한다.
 //   - 속도는 --vel (기본 10%), --vel-max 이하만 허용한다.
 //   - --confirm-motion 이 없으면 계획만 출력하고 움직이지 않는다.
 //
@@ -269,12 +270,15 @@ class NudgeTool {
               << " z " << now.tcp.tran.z << "\n목표 TCP: x " << target.tran.x << " y " << target.tran.y << " z "
               << target.tran.z << "  (기준 " << anchor.name << " 에서 " << off[0] << ", " << off[1] << ", " << off[2]
               << " mm)\n";
-    for (int i = 0; i < 3; ++i)
-      if (std::fabs(off[i]) > box[i]) {
-        std::cerr << "[오류] 허용 범위를 벗어납니다 (기준 자세에서 축 " << "xyz"[i] << " 방향 ±" << box[i]
-                  << " mm). 움직이지 않았습니다.\n";
-        return 1;
+    if (!cli_.Flag("no-anchor-limit")) {
+      for (int i = 0; i < 3; ++i) {
+        if (std::fabs(off[i]) > box[i]) {
+          std::cerr << "[오류] 허용 범위를 벗어납니다 (기준 자세에서 축 " << "xyz"[i] << " 방향 ±" << box[i]
+                    << " mm). 움직이지 않았습니다.\n";
+          return 1;
+        }
       }
+    }
     if (!cli_.Flag("confirm-motion")) {
       std::cerr << "[안내] 계획만 출력했습니다. 움직이려면 --confirm-motion 을 붙이세요.\n";
       return 2;
@@ -334,6 +338,7 @@ int main(int argc, char** argv) {
       .AddValue("box-x", "기준 자세에서 x 허용 범위 ± [mm]", "", "60")
       .AddValue("box-y", "기준 자세에서 y 허용 범위 ± [mm]", "", "100")
       .AddValue("box-z", "기준 자세에서 z 허용 범위 ± [mm]", "", "40")
+      .AddFlag("no-anchor-limit", "move: 기준 자세의 XYZ 허용 범위 검사를 생략한다")
       .AddFlag("confirm-motion", "이동을 실제로 실행한다")
       .AddFlag("auto-mode", "이동 전에 오류를 지우고 자동 모드로 바꾼다")
       .AddFlag("help", "도움말");
