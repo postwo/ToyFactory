@@ -24,7 +24,7 @@ tools/                    얇은 실행 파일 (명령 해석만 한다)
 
 ## 빌드
 
-SDK(`libfairino`: `include/`와 `lib/`가 든 폴더)는 저장소에 넣지 않는다.
+SDK(`libfairino`: `include/`와 `lib/`가 든 폴더)는 저장소에 넣지 않는다. PC마다 아래 순서로 따로 설치한다.
 
 ```bash
 sudo apt install libboost-program-options-dev libopencv-dev
@@ -33,6 +33,65 @@ cmake --build build
 ```
 
 OpenCV 가 없는 PC 에서는 `-DBUILD_PACKING_PREVIEW=OFF` 를 더한다. 카메라가 필요한 `packing_tool` 과 `packing_alignment_preview` 가 빠지고 나머지는 그대로 빌드된다.
+
+### SDK 설치 (PC마다 한 번)
+
+SDK를 저장소에 넣지 않는 이유: 컨트롤러 버전에 맞는 SDK를 써야 하고, Python SDK는 그 PC의 Python 버전에 맞춰 빌드한 `.so` 라서 다른 PC에서 쓸 수 없다.
+
+**1. 컨트롤러 버전을 먼저 확인한다.** SDK는 컨트롤러 버전과 같은 번호의 것을 받는다. 2026-11-25 기준 이 셀의 FR5 컨트롤러는 **V3.9.7** 이다 (아래 2의 Python 확인 명령이 `Robot:V3.9.7` 로 출력한다). 컨트롤러를 업데이트하면 SDK도 다시 고른다.
+
+| 컨트롤러 | C++ SDK (`ros/manipulator` 도구) | Python SDK (`ros/fr5_bridge` 등) |
+|---|---|---|
+| V3.9.7 | [fairino-cpp-sdk `v2.3.7-3.9.7`](https://github.com/FAIR-INNOVATION/fairino-cpp-sdk/releases) | [fairino-python-sdk `v2.2.8_robot_v3.9.8`](https://github.com/FAIR-INNOVATION/fairino-python-sdk/releases) (V3.9.7 컨트롤러에서 동작 확인) |
+
+**2. Python SDK** (venv 안에서 Cython 으로 빌드한다)
+
+```bash
+mkdir -p ~/fairino_course/fairino_sdk && cd ~/fairino_course/fairino_sdk
+curl -L -o py.zip https://github.com/FAIR-INNOVATION/fairino-python-sdk/archive/refs/tags/v2.2.8_robot_v3.9.8.zip
+unzip py.zip && rm py.zip
+
+cd ~/fairino_course
+python3 -m venv venv && source venv/bin/activate
+python -m pip install --upgrade pip Cython setuptools
+cd fairino_sdk/fairino-python-sdk-2.2.8_robot_v3.9.8/linux/fairino
+python setup.py build_ext --inplace          # Robot.cpython-310-x86_64-linux-gnu.so 가 생긴다
+
+cd ~/fairino_course
+ln -s fairino_sdk/fairino-python-sdk-2.2.8_robot_v3.9.8/linux/fairino fairino
+python -c "from fairino import Robot; r = Robot.RPC('192.168.57.2'); print(r.GetSDKVersion()); r.CloseRPC()"
+# (0, ['SDK:V2.2.7', 'Robot:V3.9.7'])  ← v2.2.8 태그의 SDK 는 자기 버전을 V2.2.7 로 출력한다
+```
+
+- 다른 폴더의 스크립트에서 쓰려면 `fairino` 의 상위 폴더를 `PYTHONPATH` 에 넣는다 (`fr5_joint_bridge.py` 는 `FR5_SDK_DIR` 로 받는다).
+- 빌드에 gcc 와 Python 헤더가 필요하다: `sudo apt install build-essential python3-dev`
+
+**3. C++ SDK** (`libfairino`: 압축을 풀고 `include/`, `lib/` 폴더를 만든다)
+
+```bash
+cd ~/fairino_course/fairino_sdk
+curl -L -o cpp.zip https://github.com/FAIR-INNOVATION/fairino-cpp-sdk/archive/refs/tags/v2.3.7-3.9.7.zip
+unzip cpp.zip && rm cpp.zip
+S=~/fairino_course/fairino_sdk/fairino-cpp-sdk-2.3.7-3.9.7/linux/libfairino
+unzip $S/lib/x86.zip -d $S/lib/x86                 # x86 PC 용. ARM 보드는 arm3399/3568/3588.zip
+
+mkdir -p ~/fairino_course/libfairino && cd ~/fairino_course/libfairino
+ln -sfn $S/include include
+ln -sfn $S/lib/x86/lib lib                          # libfairino.so.2.3.7 이 들어 있다
+```
+
+**4. 도구 빌드와 접속 확인** (로봇은 움직이지 않는다)
+
+```bash
+cd <저장소>/ros/manipulator
+cmake -S . -B build -DFAIRINO_SDK_DIR=$HOME/fairino_course/libfairino
+cmake --build build
+cp .env.example .env && sed -i 's/^FR5_IP=$/FR5_IP=192.168.57.2/' .env
+set -a; source .env; set +a
+./build/pose_tool show       # 관절·TCP·모드·공구 좌표계(2 여야 한다)가 나오면 끝
+```
+
+- PC 유선 랜은 로봇과 같은 대역의 고정 IP(예: `192.168.57.11/24`, 게이트웨이 비움)로 둔다. `ip route get 192.168.57.2` 가 그 랜카드로 나와야 한다.
 
 ## 설정 (환경 변수 또는 옵션)
 
