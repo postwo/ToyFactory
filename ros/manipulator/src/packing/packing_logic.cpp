@@ -11,6 +11,9 @@ namespace {
 constexpr std::size_t kSampleCount = 5;
 // Below this the next step would be shorter than the controller's own repeatability.
 constexpr double kSeatReachedMm = 0.5;
+// A descent shorter than this is too small to judge how the lid followed it.
+constexpr double kMinJudgedDescentMm = 0.5;
+constexpr double kDegPerRad = 57.29577951308232;
 
 bool finite(std::initializer_list<double> values) {
   return std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); });
@@ -25,6 +28,27 @@ bool valid(const Calibration& c) {
       && std::isfinite(c.max_deg) && 0 < c.tolerance_deg && c.tolerance_deg < c.max_deg;
 }
 }  // namespace
+
+std::optional<CorrectionTerms> correction_from_sensitivity(const Sensitivity& s,
+                                                           double min_px_per_mm,
+                                                           double min_deg_per_deg) {
+  // Image response to XY: columns are the X and Y moves.
+  const double ax = s.per_x_mm[0], bx = s.per_y_mm[0];
+  const double ay = s.per_x_mm[1], by = s.per_y_mm[1];
+  const double turn = s.per_rz_deg[2];
+  if (!finite({ax, bx, ay, by, turn, min_px_per_mm, min_deg_per_deg})) return std::nullopt;
+
+  const double determinant = ax * by - bx * ay;
+  // Singular values of the 2x2 response; the smaller one is the weakest direction.
+  const double squares = ax * ax + bx * bx + ay * ay + by * by;
+  const double root = std::sqrt(std::max(0.0, squares * squares - 4 * determinant * determinant));
+  const double weakest = std::sqrt(std::max(0.0, (squares - root) / 2));
+  if (!(weakest >= min_px_per_mm) || std::abs(turn) < min_deg_per_deg) return std::nullopt;
+
+  // The move d that cancels an error e solves e + J d = 0, so d = -J^-1 e.
+  const double k = -1.0 / determinant;
+  return CorrectionTerms{{k * by, -k * bx, -k * ay, k * ax}, -1.0 / turn, weakest};
+}
 
 AlignmentGate::AlignmentGate(std::optional<Calibration> calibration) : calibration_(calibration) {
   if (calibration_ && !valid(*calibration_)) {
@@ -157,6 +181,118 @@ void SlipMonitor::reset() {
   worst_px_ = 0;
   stopped_ = false;
   state_ = "LID_HELD";
+}
+
+FollowMonitor::FollowMonitor(const FollowLimits& limits) : limits_(limits) {
+  if (!finite({limits.skew_px, limits.min_ratio, limits.max_ratio, limits.tilt_deg,
+               limits.tilt_total_deg, limits.min_px_per_mm})
+      || limits.skew_px <= 0 || limits.min_ratio <= 0 || limits.max_ratio <= limits.min_ratio
+      || limits.tilt_deg <= 0 || limits.tilt_total_deg < limits.tilt_deg
+      || limits.min_px_per_mm <= 0) {
+    throw std::invalid_argument("Provide positive follow limits with min_ratio < max_ratio.");
+  }
+}
+
+const char* FollowMonitor::stop(const char* state) {
+  stopped_ = true;
+  return state_ = state;
+}
+
+const char* FollowMonitor::observe(std::optional<LidPixels> lid, double descended_mm) {
+  if (stopped_) return state_;
+  if (!lid || !finite({lid->left.x, lid->left.y, lid->right.x, lid->right.y})
+      || !std::isfinite(descended_mm)) {
+    return stop("STOP_LID_LOST");
+  }
+
+  const auto line_angle = [](const LidPixels& p) {
+    return std::atan2(p.right.y - p.left.y, p.right.x - p.left.x) * kDegPerRad;
+  };
+  if (!first_) first_ = lid;
+  if (descended_mm > 0) descended_total_mm_ += descended_mm;
+
+  const auto previous = previous_;
+  previous_ = lid;
+  if (!previous) return state_ = "LID_HELD";
+
+  const Pixel left{lid->left.x - previous->left.x, lid->left.y - previous->left.y};
+  const Pixel right{lid->right.x - previous->right.x, lid->right.y - previous->right.y};
+
+  // The robot did not go down (e.g. a re-read at the same height): only the stickers'
+  // agreement can be judged.
+  if (descended_mm < kMinJudgedDescentMm) {
+    skew_px_ = std::hypot(left.x - right.x, left.y - right.y);
+    worst_skew_px_ = std::max(worst_skew_px_, skew_px_);
+    return skew_px_ > limits_.skew_px ? stop("STOP_LID_SKEW") : (state_ = "LID_HELD");
+  }
+
+  if (!expected_left_) {
+    // First move, high above the box: learn how each sticker moves when the lid follows.
+    // Through a fixed camera the two ends move a little differently (perspective), so
+    // each side keeps its own expected motion. Only a gross mismatch stops here.
+    const double length_left = std::hypot(left.x, left.y);
+    const double length_right = std::hypot(right.x, right.y);
+    skew_px_ = std::hypot(left.x - right.x, left.y - right.y);
+    worst_skew_px_ = std::max(worst_skew_px_, skew_px_);
+    if (std::min(length_left, length_right) / descended_mm < limits_.min_px_per_mm) {
+      return stop("STOP_LID_STALLED");
+    }
+    if (skew_px_ > std::max(limits_.skew_px, 0.5 * std::max(length_left, length_right))) {
+      return stop("STOP_LID_SKEW");
+    }
+    tilt_deg_ = std::remainder(line_angle(*lid) - line_angle(*first_), 360.0);
+    total_tilt_deg_ = tilt_deg_;
+    if (std::abs(tilt_deg_) > limits_.tilt_deg) return stop("STOP_LID_TILT");
+    expected_left_ = Pixel{left.x / descended_mm, left.y / descended_mm};
+    expected_right_ = Pixel{right.x / descended_mm, right.y / descended_mm};
+    px_per_mm_ = (length_left + length_right) / 2 / descended_mm;
+    ratio_ = 1.0;
+    return state_ = "LID_HELD";
+  }
+
+  // Expected motion per millimeter from everything seen so far (first frame to the
+  // previous one). It follows the slow perspective change as the lid nears the box, and
+  // averages out the pixel noise of any single step.
+  const double before_mm = descended_total_mm_ - descended_mm;
+  expected_left_ = Pixel{(previous->left.x - first_->left.x) / before_mm,
+                         (previous->left.y - first_->left.y) / before_mm};
+  expected_right_ = Pixel{(previous->right.x - first_->right.x) / before_mm,
+                          (previous->right.y - first_->right.y) / before_mm};
+
+  // Tilt in this step: the sticker line against where the expected motion would put it.
+  // A lid that catches turns suddenly; the total from the first frame has a wider limit
+  // for slow turns.
+  const LidPixels predicted{
+      {previous->left.x + expected_left_->x * descended_mm,
+       previous->left.y + expected_left_->y * descended_mm},
+      {previous->right.x + expected_right_->x * descended_mm,
+       previous->right.y + expected_right_->y * descended_mm}};
+  tilt_deg_ = std::remainder(line_angle(*lid) - line_angle(predicted), 360.0);
+  total_tilt_deg_ = std::remainder(line_angle(*lid) - line_angle(*first_), 360.0);
+  if (std::abs(tilt_deg_) > limits_.tilt_deg) return stop("STOP_LID_TILT");
+  if (std::abs(total_tilt_deg_) > limits_.tilt_total_deg) return stop("STOP_LID_TILT");
+
+  // Deviation of each sticker from its own expected motion. A side caught on a wall
+  // lags its expectation while the other keeps up.
+  const Pixel off_left{left.x - expected_left_->x * descended_mm,
+                       left.y - expected_left_->y * descended_mm};
+  const Pixel off_right{right.x - expected_right_->x * descended_mm,
+                        right.y - expected_right_->y * descended_mm};
+  skew_px_ = std::hypot(off_left.x - off_right.x, off_left.y - off_right.y);
+  worst_skew_px_ = std::max(worst_skew_px_, skew_px_);
+  if (skew_px_ > limits_.skew_px) return stop("STOP_LID_SKEW");
+
+  // How much of the expected motion each side made, along its expected direction.
+  const auto follow = [descended_mm](const Pixel& moved, const Pixel& expected) {
+    const double expected_sq = expected.x * expected.x + expected.y * expected.y;
+    return (moved.x * expected.x + moved.y * expected.y) / (expected_sq * descended_mm);
+  };
+  const double ratio_left = follow(left, *expected_left_);
+  const double ratio_right = follow(right, *expected_right_);
+  ratio_ = std::min(ratio_left, ratio_right);
+  if (*ratio_ < limits_.min_ratio) return stop("STOP_LID_STALLED");
+  if (std::max(ratio_left, ratio_right) > limits_.max_ratio) return stop("STOP_LID_SLIP");
+  return state_ = "LID_HELD";
 }
 
 const char* assess_closure(std::optional<double> gap_mm, std::optional<double> tilt_deg,

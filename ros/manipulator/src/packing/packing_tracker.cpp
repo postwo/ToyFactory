@@ -72,15 +72,15 @@ std::optional<Candidate> track_near(const cv::Mat& hsv, const cv::Point2d& cente
 }
 
 std::optional<Candidate> reacquire(const cv::Mat& hsv, const cv::Mat& reduced,
-                                   const cv::Vec3b& color, int marker_area, int min_area,
-                                   int& matches,
+                                   const cv::Vec3b& color, const cv::Point2d& last,
+                                   int marker_area, int min_area, int& matches,
                                    const std::array<std::optional<Candidate>, kStickerCount>& assigned,
                                    std::size_t index, double span,
                                    const OpposingHues& opposing) {
   const auto points = candidates(reduced, color, std::max(1, min_area / 4), opposing, false);
   const double scale_x = static_cast<double>(hsv.cols) / reduced.cols;
   const double scale_y = static_cast<double>(hsv.rows) / reduced.rows;
-  std::optional<Candidate> result;
+  std::vector<Candidate> found;
   for (const auto& point : points) {
     const double area = point.area * scale_x * scale_y;
     if (marker_area && (area < marker_area * 0.5 || area > marker_area * 2.0)) continue;
@@ -97,11 +97,28 @@ std::optional<Candidate> reacquire(const cv::Mat& hsv, const cv::Mat& reduced,
       const double distance = cv::norm(verified->center - partner->center);
       if (std::abs(distance - span) > std::max(8.0, span * 0.25)) continue;
     }
-    if (result && cv::norm(result->center - verified->center) < 4) continue;
-    if (++matches > 1) return std::nullopt;
-    result = verified;
+    if (std::any_of(found.begin(), found.end(), [&](const Candidate& seen) {
+          return cv::norm(seen.center - verified->center) < 4;
+        })) {
+      continue;
+    }
+    found.push_back(*verified);
   }
-  return result;
+  matches = static_cast<int>(found.size());
+  if (found.size() == 1) return found.front();
+  if (found.size() < 2) return std::nullopt;
+  // Several stickers of this color (the lid's left and right share one). Without the
+  // partner to check the spacing, take the one clearly nearest to where this sticker was:
+  // the lid moves a few tens of pixels between grasps, the two lid stickers sit ~300 px
+  // apart.
+  std::sort(found.begin(), found.end(), [&](const Candidate& a, const Candidate& b) {
+    return cv::norm(a.center - last) < cv::norm(b.center - last);
+  });
+  if (cv::norm(found[0].center - last) * 2 < cv::norm(found[1].center - last)) {
+    matches = 1;
+    return found.front();
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -139,7 +156,10 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
     for (std::size_t j = 0; j < opposing[i].size() && other + j < markers_.size(); ++j) {
       opposing[i][j] = markers_[other + j].color[0];
     }
-    local[i] = track_near(hsv, markers_[i].center, markers_[i].color, min_area_, opposing[i]);
+    // Once the sticker's size is known, smaller blobs of the same color (thin tape, edges)
+    // are not candidates: following the nearest one would hop onto them.
+    const int min_area = std::max(min_area_, markers_[i].area / 2);
+    local[i] = track_near(hsv, markers_[i].center, markers_[i].color, min_area, opposing[i]);
   }
   for (std::size_t i = 0; i < markers_.size(); ++i) {
     auto candidate = local[i];
@@ -150,7 +170,8 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
       }
       int matches = 0;
       const double span = reference_ ? reference_->spans[i / 2] : 0;
-      candidate = reacquire(hsv, reduced, markers_[i].color, markers_[i].area, min_area_,
+      candidate = reacquire(hsv, reduced, markers_[i].color, markers_[i].center, markers_[i].area,
+                            std::max(min_area_, markers_[i].area / 2),
                             matches, local, i, span, opposing[i]);
       local[i] = candidate;
       if (!candidate && result.status.empty()) {

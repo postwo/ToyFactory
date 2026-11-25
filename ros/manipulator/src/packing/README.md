@@ -74,7 +74,57 @@
 
 `box_approach` 의 수직 하강 경로 판단(기준 자세에서 XY 10 mm, 높이 2 mm, 각도 2° 안)은 `check_on_approach_path` 한 곳에 있고, 손으로 내리는 `nudge_tool box-step-*` 과 이 하강이 같은 범위를 쓴다.
 
-**아직 하지 않은 것**: XY 자동 보정. `AlignmentGate` 는 px 오차를 mm 보정량으로 바꾸지만, 그 변환 행렬(`--calibration`)을 최종 카메라 위치에서 실측하지 않았다. 그래서 지금 XY 정렬은 미리보기를 보며 `nudge_tool box-step-xy` 로 사람이 맞춘다. `box_approach` 자코비안 실측은 XY 자동 보정을 할 때 꺼낸다.
+## 고정 카메라로 집기부터 안착까지 (현재 방식)
+
+손목에서는 뚜껑과 박스가 안 보여서, 리모 앞의 고정 웹캠(ABKO APC930, `.env` 의 `FR5_PACKING_CAMERA`)으로 본다. `.env` 에 `FR5_PACKING_CAMERA_MOUNT=fixed` 를 둔다. 카메라는 V4L2 640×480(`--width`·`--height`)으로 연다. 기본 백엔드는 2592×1944 로 열려 2.5 fps 까지 떨어진다.
+
+```sh
+./build/pose_tool goto lid_approach --confirm-motion            # lid_grasp 바로 위 200 mm
+./build/gripper_tool move 100 --vel=50 --force=30 --confirm-motion
+./build/pose_tool goto lid_grasp --vel=5 --confirm-motion
+./build/gripper_tool move 5 --vel=50 --force=30 --confirm-motion   # "물체 잡음" 확인
+./build/nudge_tool to --az=160 --vel=5 --confirm-motion            # lid_approach 높이로 수직 상승
+./build/pose_tool goto box_approach --confirm-motion
+./build/packing_tool align --vel=5 --show --confirm-motion         # XY 보정
+./build/packing_tool descend --vel=5 --step=5 --show --confirm-motion
+./build/gripper_tool move 100 --vel=50 --force=30 --confirm-motion
+./build/nudge_tool to --az=264.3 --vel=5 --confirm-motion
+```
+
+### 기준(reference)은 실제로 끼운 자리에서 잡는다
+
+기준은 "이게 맞는 자리"라는 정답이다. 눈대중으로 맞춘 기준은 수 mm·2° 쯤 틀려 그대로 하강 오차가 된다. 뚜껑을 박스에 실제로 끼운 뒤 그리퍼를 닫은 채 `box_approach` 높이로 **수직으로만** 올려 `reference` 의 `R` 을 누른다. `R` 은 15장(`--measure-frames`)의 중앙값을 저장한다. 한 장의 각도는 ±0.3° 흔들린다. 고정 카메라에서는 높이마다 뚜껑과 박스의 화면 관계가 달라지므로 기준·`align` 은 항상 `box_approach` 높이에서 한다.
+
+### XY 보정 (`calibrate`, `align`)
+
+그리퍼는 뚜껑의 긴 방향 위치를 잡아 주지 않아서, 놓인 자리에 따라 박스에 맞는 로봇 위치가 수십 mm 달라진다(실측 22~26 mm). `align` 이 뚜껑·박스 스티커의 상대 위치로 이것을 맞춘다.
+
+- `calibrate`: `box_approach` 에서 X·Y ±8 mm, rz ±1.5° 를 차례로 움직여 정렬 오차(px)의 변화를 재고, px→mm 보정 행렬을 `packing_calibration.txt` 에 저장한다. 카메라를 옮기면 다시 잰다. 실측 감도는 Y 1.49 px/mm(화면 좌우), X 0.61 px/mm(카메라 앞뒤), rz 0.41°/° 다.
+- `align`: 오차를 재서 보정량만큼 옮기고 다시 잰다. 0.5 mm(`--align-tol-mm`) 안에 들 때까지 최대 5회 반복한다. 범위는 `box_approach` 에서 XY 30 mm, 8°(`--align-max-mm`·`--align-max-deg`)이고, 넘으면 움직이지 않는다.
+- **회전은 기본으로 보정하지 않는다.** 고정 카메라는 회전을 0.4배로만 보여서 측정 오차가 보정에서 2.5배가 된다. 회전은 `box_approach` 의 rz 를 쓰고, 카메라로도 보정하려면 `--align-rz` 를 붙인다.
+
+### 고정 카메라 하강 판정
+
+카메라가 고정이라 뚜껑은 화면에서 내려가는 것이 정상이다. 그래서 "뚜껑 양쪽 스티커가 로봇을 따라 예상만큼, 같은 모양으로 내려오는가"를 본다(`FollowMonitor`). 예상 이동은 지금까지의 전체 이동으로 매 단계 다시 구하므로 원근 때문에 비율이 천천히 줄어드는 것을 따라간다.
+
+| 판정 | 뜻 | 한도 |
+|---|---|---|
+| `STOP_LID_SKEW` | 좌우 스티커가 예상에서 서로 다르게 벗어남 (한쪽이 걸림) | `--skew-px` 4 |
+| `STOP_LID_TILT` | 한 단계에 뚜껑 선이 돎 / 처음부터 누적으로 돎 | `--tilt-deg` 1, `--tilt-total-deg` 5 |
+| `STOP_LID_STALLED` | 로봇만큼 안 내려옴 또는 들림 | `--min-follow` 0.5 |
+| `STOP_LID_SLIP` | 로봇보다 훨씬 많이 내려옴 (빠짐) | `--max-follow` 1.8 |
+
+시작할 때는 보정 파일이 있으면 박스와 정렬됐는지(0.5 mm) 보고, 하강 중에는 시작 자세의 XY 2 mm·0.5° 안에서 수직으로만 내려간다. 한 단계는 5 mm 를 권한다. 판정은 단계 사이에만 한다.
+
+### 스티커
+
+- 뚜껑·박스 각각 좌우 끝에 1~2 cm 의 진한 단색 스티커를 붙인다. 가는 테이프 선은 프레임마다 끊겨 위치가 7 px 씩 튄다.
+- 같은 색의 작은 덩어리(스티커 면적의 절반 미만)는 후보에서 뺀다. 뚜껑 좌우는 같은 색이라, 다시 찾을 때는 원래 자리에 확실히 가까운 쪽을 고른다.
+- 박스 스티커가 하강 끝(뚜껑이 박스에 들어갈 때)에 가려져도 하강 판정은 뚜껑 스티커만 쓴다.
+
+### 박스가 여러 개일 때
+
+기준·접근 자세·안착 자세는 박스마다 따로 둔다: `--reference-file`, `--approach-pose`, `--seat-pose`, 필요하면 `--calibration-file`.
 
 ## 박스 위에서 10 mm 하강 시험 (손으로 한 단계씩)
 
@@ -100,10 +150,10 @@ XY 보정의 합성 이동량과 기준점에서의 누적 편차는 각각 10 m
 
 | 파일 | 역할 | 필요한 것 |
 |---|---|---|
-| `packing_logic` | 정렬 판단(`AlignmentGate`), 하강 단계 계산(`plan_descent_step`), 경로 확인(`check_on_approach_path`), 밀림 감시(`SlipMonitor`), 닫힘 판정(`assess_closure`), 기준 파일 읽고 쓰기 | 없음 |
+| `packing_logic` | 정렬 판단(`AlignmentGate`), 보정 행렬 계산(`correction_from_sensitivity`), 하강 단계 계산(`plan_descent_step`), 경로 확인(`check_on_approach_path`), 밀림 감시(`SlipMonitor` 손목, `FollowMonitor` 고정), 닫힘 판정(`assess_closure`), 기준 파일 읽고 쓰기 | 없음 |
 | `packing_tracker` | 스티커 4개 추적. 미리보기와 `packing_tool` 이 같이 쓴다 | OpenCV |
 | `packing_alignment_preview` | 기준 확인, 정렬 오차·보정량·뚜껑 이동 px 표시 | OpenCV |
-| `packing_tool` | 기준 저장(`reference`), 하강·촬영·판정(`descend`) | OpenCV + Fairino SDK |
+| `packing_tool` | 기준 저장(`reference`), 보정 측정(`calibrate`), XY 보정(`align`), 하강·촬영·판정(`descend`) | OpenCV + Fairino SDK |
 
 깊이 측정과 ROS 발행은 별도 연결이 필요하다.
 

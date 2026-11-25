@@ -104,7 +104,7 @@ void run(int camera, int min_area, const std::string& reference_path,
     cv::imshow(kWindow, frame);
     const int key = cv::waitKey(1) & 0xff;
     if (key == 'q' || key == 'Q' || key == 27
-        || cv::getWindowProperty(kWindow, cv::WND_PROP_VISIBLE) < 1) {
+        || cv::getWindowProperty(kWindow, cv::WND_PROP_VISIBLE) == 0) {
       return;
     }
     if ((key == 'r' || key == 'R') && result.pose) {
