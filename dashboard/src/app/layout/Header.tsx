@@ -30,7 +30,7 @@ function PauseButton({ paused, onToggle }: { readonly paused: boolean; readonly 
           ? <path d="M2 1l7 4-7 4z" fill="currentColor" />
           : <path d="M2 1v8M8 1v8" stroke="currentColor" strokeWidth="2" fill="none" />}
       </svg>
-      <span>{paused ? '재생' : '일시정지'}</span>
+      <span>{paused ? '시작' : '비상 정지'}</span>
     </button>
   );
 }
