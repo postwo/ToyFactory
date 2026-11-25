@@ -7,6 +7,11 @@
   하지만 과일 10개의 배치 전체가 한 호모그래피로 맞는 카드는 하나뿐이라 inlier 수로 가려진다.
   크기·회전(거꾸로 놓인 카드 포함)·기울기·밝기 변화에는 강하고, 기준 그림에 없는 카드는 "모름"으로 거절한다.
 
+  2단계 (색 대조): 비스듬한 D435 영상에서는 SIFT inlier 가 15~25 로 확정 기준에 모자랄 때가 많다.
+  그래도 inlier 가 몇 개만 있으면 카드 위치(호모그래피)는 거의 맞는다. 그래서 SIFT 상위 후보들의 위치로
+  영상을 정면 카드로 펴고, 40면 기준 그림과 칸별 색(Lab)을 비교해 색 배치(= 과일 순서)가 가장 비슷한 면을 고른다.
+  1등 색 거리가 COLOR_MAX_DIST 이하이고 2등보다 COLOR_MIN_RATIO 배 이상 가까울 때만 확정한다.
+
   결과의 first = 카드 오른쪽 아래 번호 옆 꼬치 (사이클 1), second = 다른 꼬치 (사이클 2).
   각 줄은 꼬치 끝 → 막대기 순서이고, 키트박스 초록 끝 칸부터 넣는 순서와 같다 (card_orders.json).
 
@@ -28,6 +33,9 @@
   - 영상 속 카드 세로가 MIN_CARD_PX(300px) 보다 작으면 "모름"이 많아진다 (틀리게 답하지는 않음).
   - 영상에 카드가 한 장만 있다고 가정한다.
   - 한 장 인식에 약 0.5초 걸린다 (40면과 모두 맞춰 봄).
+  - D435 컬러의 기본 설정(선명도 50, 대비 50, 감마 300)은 영상이 뿌옇다. 카메라 모드에서는 CAMERA_SETTINGS 로
+    바꿔 쓰고 끝나면 원래 값으로 되돌린다 (2026-11-25 card_20_b 시험: 기본값 inlier 0 → 설정 후 20~25).
+  - 색 대조 기준값(COLOR_*)은 card_20_b 한 장의 D435 영상으로만 정했다. 다른 카드로 더 시험할 것.
 """
 import argparse
 import json
@@ -52,6 +60,19 @@ MIN_MARGIN = 1.5     # 1등 inlier 가 2등의 이 배수 이상이어야 확정
 # D435 컬러 1920x1080 에서 카드(세로 약 9cm)가 이만큼 찍히려면 카메라와 카드 거리가 약 40cm 이하여야 한다.
 MIN_CARD_PX = 300
 
+# 2단계 색 대조
+COLOR_CANDIDATES = 6     # SIFT inlier 상위 몇 개 후보의 위치로 카드를 펴 볼지
+COLOR_MIN_GEOM = 8       # 위치를 믿으려면 후보의 inlier 가 이 이상이어야 한다
+COLOR_GRID = (21, 40)    # 편 카드(420x800)를 이 칸 수(가로, 세로)로 줄여 칸별 색을 비교한다
+COLOR_CHROMA = 12        # Lab 채도가 이보다 크면 그림(과일) 칸으로 본다. 흰 바탕 칸은 비교에서 뺀다
+COLOR_L_WEIGHT = 0.3     # 밝기(L) 차이는 조명 영향이 커서 색(a, b) 차이보다 덜 친다
+# card_20_b D435 영상(2026-11-25): 정답 거리 15~19, 2등과 비율 1.4~1.7. 흐린 영상은 비율 1.1~1.26 → 거절.
+COLOR_MAX_DIST = 25.0
+COLOR_MIN_RATIO = 1.3
+
+# D435 컬러(UVC) 설정. 기본값은 영상이 뿌옇다 (선명도 지표 8 → 이 설정에서 126).
+CAMERA_SETTINGS = {"SHARPNESS": 100, "CONTRAST": 80, "GAMMA": 200}
+
 
 @dataclass
 class CardResult:
@@ -64,12 +85,18 @@ class CardResult:
     second: list[str] = field(default_factory=list)   # 다른 꼬치 (사이클 2)
     corners: np.ndarray | None = None  # 영상 속 카드 네 꼭짓점 (왼쪽 위부터 시계 방향, 카드를 바로 세운 기준) [px]
     reason: str = ""
+    method: str = ""                   # 확정한 방법: "sift" 또는 "color"
+    color_dist: float = 0.0            # color: 1등 색 거리
+    color_ratio: float = 0.0           # color: 2등 색 거리 / 1등 색 거리
 
     def summary(self) -> str:
         if not self.confident:
             return (f"모름 ({self.reason}) — 1등 {self.runner_up if self.card is None else self.card} "
-                    f"inlier {self.inliers}, 2등 inlier {self.runner_up_inliers}")
-        return (f"{self.card} (inlier {self.inliers}, 2등 {self.runner_up} {self.runner_up_inliers})\n"
+                    f"inlier {self.inliers}, 2등 inlier {self.runner_up_inliers}"
+                    + (f", 색 거리 {self.color_dist:.1f} 비율 {self.color_ratio:.2f}" if self.color_dist else ""))
+        how = (f"색 대조, 거리 {self.color_dist:.1f}, 2등 {self.runner_up} 와 비율 {self.color_ratio:.2f}"
+               if self.method == "color" else f"inlier {self.inliers}, 2등 {self.runner_up} {self.runner_up_inliers}")
+        return (f"{self.card} ({how})\n"
                 f"  사이클 1 (번호 옆): {' → '.join(self.first)}\n"
                 f"  사이클 2 (다른 줄): {' → '.join(self.second)}")
 
@@ -85,6 +112,8 @@ class CardIdentifier:
             kps, desc = self.sift.detectAndCompute(gray, None)
             pts = np.float32([k.pt for k in kps])
             self.refs[p.stem] = (pts, desc, (gray.shape[1], gray.shape[0]))
+        self.ref_colors = {p.stem: color_grid(cv2.imread(str(p))) for p in sorted(ref_dir.glob("card_*.jpg"))}
+        self.ref_size = next(iter(self.refs.values()))[2]
         missing = set(self.orders) - set(self.refs)
         if missing:
             raise FileNotFoundError(f"기준 그림이 없는 카드: {sorted(missing)} (make_refs.py 를 먼저 돌릴 것)")
@@ -125,15 +154,104 @@ class CardIdentifier:
         res = CardResult(best, False, best_n, second, second_n)
         if best_n < MIN_INLIERS:
             res.card, res.runner_up, res.reason = None, best, f"inlier {best_n} < {MIN_INLIERS}"
-            return res
+            return self._identify_by_color(bgr, scores, scale, res)
         if best_n < MIN_MARGIN * max(second_n, 1):
             res.card, res.runner_up, res.reason = None, best, f"2등과 차이가 작음 (×{best_n / max(second_n, 1):.2f})"
-            return res
+            return self._identify_by_color(bgr, scores, scale, res)
         res.confident = True
+        res.method = "sift"
         res.first = list(self.orders[best]["first"])
         res.second = list(self.orders[best]["second"])
         res.corners = quad / scale
         return res
+
+    def _identify_by_color(self, bgr, scores, scale, res: CardResult) -> CardResult:
+        """SIFT 로 확정 못 했을 때: 상위 후보들의 위치로 카드를 펴고 40면과 칸별 색을 비교한다.
+
+        res 는 SIFT 단계의 "모름" 결과. 색으로도 못 정하면 이유를 덧붙여 그대로 돌려준다.
+        """
+        if bgr.ndim != 3:
+            return res
+        w, h = self.ref_size
+        ref_quad = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+        best: dict[str, tuple[float, np.ndarray]] = {}  # 기준 면 → (가장 작은 색 거리, 그때 카드 꼭짓점)
+        for n, _, quad in scores[:COLOR_CANDIDATES]:
+            if quad is None or n < COLOR_MIN_GEOM:
+                continue
+            corners = (quad / scale).astype(np.float32)
+            rect = cv2.warpPerspective(bgr, cv2.getPerspectiveTransform(corners, ref_quad), (w, h))
+            grid = color_grid(rect)
+            for name, ref_grid in self.ref_colors.items():
+                d = color_distance(grid, ref_grid)
+                if d < best.get(name, (np.inf,))[0]:
+                    best[name] = (d, corners)
+        if len(best) < 2:
+            res.reason += f", 색 대조할 카드 위치 없음 (inlier {COLOR_MIN_GEOM} 이상 후보 없음)"
+            return res
+        (c1, (d1, corners)), (c2, (d2, _)) = sorted(best.items(), key=lambda kv: kv[1][0])[:2]
+        res.color_dist, res.color_ratio = d1, d2 / max(d1, 1e-6)
+        if d1 > COLOR_MAX_DIST:
+            res.reason += f", 색 거리 {d1:.1f} > {COLOR_MAX_DIST}"
+            return res
+        if res.color_ratio < COLOR_MIN_RATIO:
+            res.reason += f", 색 2등({c2})과 차이가 작음 (×{res.color_ratio:.2f})"
+            return res
+        res.card, res.runner_up, res.confident, res.method, res.reason = c1, c2, True, "color", ""
+        res.first = list(self.orders[c1]["first"])
+        res.second = list(self.orders[c1]["second"])
+        res.corners = corners
+        return res
+
+
+def color_grid(card_bgr: np.ndarray) -> np.ndarray:
+    """정면으로 편 카드 그림을 COLOR_GRID 칸으로 줄인 Lab 색 (float32, 세로 x 가로 x 3).
+
+    카드 흰 바탕(밝고 채도 낮은 곳)이 회색 220 이 되도록 색을 맞춘다 (핸드폰 사진과 D435 의 색감 차이 보정).
+    """
+    img = cv2.GaussianBlur(card_bgr, (0, 0), 3).astype(np.float32)
+    hsv = cv2.cvtColor(card_bgr, cv2.COLOR_BGR2HSV)
+    bg = (hsv[..., 1] < 40) & (hsv[..., 2] > np.percentile(hsv[..., 2], 50))
+    if bg.sum() > 100:
+        img = img / np.maximum(np.median(img[bg], axis=0), 1) * 220
+    small = cv2.resize(np.clip(img, 0, 255).astype(np.uint8), COLOR_GRID, interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+
+def color_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """두 color_grid 의 그림 칸(어느 한쪽이라도 채도가 있는 칸) 평균 색 거리. 흰 바탕 칸은 뺀다."""
+    chroma = lambda g: np.hypot(g[..., 1] - 128, g[..., 2] - 128) > COLOR_CHROMA
+    mask = chroma(a) | chroma(b)
+    if not mask.any():
+        return float("inf")
+    d = np.sqrt(((a[..., 1:] - b[..., 1:]) ** 2).sum(-1) + COLOR_L_WEIGHT * (a[..., 0] - b[..., 0]) ** 2)
+    return float(d[mask].mean())
+
+
+def open_camera(device: int):
+    """D435 컬러(/dev/video<device>)를 1920x1080 으로 열고 CAMERA_SETTINGS 를 적용한다.
+
+    (cap, 원래 설정) 을 돌려준다. 끝나면 close_camera 로 원래 설정을 되돌릴 것
+    (UVC 설정은 카메라에 남아서 팀의 다른 카메라 코드에 영향을 줄 수 있다). 못 열면 (None, {}).
+    """
+    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
+    if not cap.isOpened():
+        print(f"카메라 /dev/video{device} 를 열 수 없음")
+        return None, {}
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    original = {}
+    for key, value in CAMERA_SETTINGS.items():
+        prop = getattr(cv2, f"CAP_PROP_{key}")
+        original[key] = cap.get(prop)
+        if not cap.set(prop, value):
+            print(f"  주의: 카메라 설정 {key}={value} 실패")
+    return cap, original
+
+
+def close_camera(cap, original: dict) -> None:
+    for key, value in original.items():
+        cap.set(getattr(cv2, f"CAP_PROP_{key}"), value)
+    cap.release()
 
 
 def selftest(ident: CardIdentifier, trials: int, seed: int, verbose: bool = False) -> int:
@@ -186,11 +304,8 @@ def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int,
     처음 warmup 장은 버린다 (D435 는 켠 직후 화이트밸런스가 맞지 않아 초록빛이다, 약 3초).
     save_dir 을 주면 인식에 쓴 프레임을 저장한다 (나중에 다시 돌려 보기용).
     """
-    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-    if not cap.isOpened():
-        print(f"카메라 /dev/video{device} 를 열 수 없음")
+    cap, original = open_camera(device)
+    if cap is None:
         return None
     try:
         for _ in range(warmup):
@@ -205,7 +320,9 @@ def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int,
                 return None
             r = ident.identify(frame)
             print(f"  [{i + 1}/{frames}] {r.card if r.confident else '모름'} "
-                  f"(inlier {r.inliers}, 2등 {r.runner_up_inliers}){'' if r.confident else ' — ' + r.reason}")
+                  f"({r.method or '-'}, inlier {r.inliers}, 2등 {r.runner_up_inliers}"
+                  f"{f', 색 거리 {r.color_dist:.1f} 비율 {r.color_ratio:.2f}' if r.color_dist else ''})"
+                  f"{'' if r.confident else ' — ' + r.reason}")
             if save_dir is not None:
                 save_dir.mkdir(parents=True, exist_ok=True)
                 cv2.imwrite(str(save_dir / f"cam_{len(list(save_dir.glob('cam_*.jpg'))):03d}.jpg"), frame)
@@ -217,21 +334,18 @@ def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int,
                     return r
         return None
     finally:
-        cap.release()
+        close_camera(cap, original)
 
 
 def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
     """카메라 화면을 띄우고 인식 결과(카드 테두리, 카드 이름, 사이클 1 순서)를 실시간으로 겹쳐 보여 준다.
 
     인식은 한 번에 약 0.5초 걸려서 화면이 끊기지 않도록 별도 스레드에서 가장 최근 프레임만 인식한다.
-    키: q 종료, s 지금 프레임을 save_dir 에 저장 (나중에 사진 인식으로 다시 돌려 보기용).
+    키: q 종료, s 지금 프레임을 save_dir 에 저장 (live_NNN.jpg 원본 + live_NNN_view.jpg 결과 글자가 겹친 화면).
     """
     import threading
-    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-    if not cap.isOpened():
-        print(f"카메라 /dev/video{device} 를 열 수 없음")
+    cap, original = open_camera(device)
+    if cap is None:
         return 1
     lock = threading.Lock()
     state = {"frame": None, "result": None, "stop": False}
@@ -263,11 +377,14 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
             if r is not None and r.confident and r.corners is not None:
                 cv2.polylines(view, [r.corners.astype(np.int32)], True, (0, 0, 255), 5)
                 cv2.circle(view, tuple(r.corners[2].astype(int)), 18, (0, 255, 0), -1)  # 번호 쪽 꼭짓점
-                lines = [f"{r.card}  inlier {r.inliers} / 2nd {r.runner_up_inliers}",
+                how = (f"color d {r.color_dist:.1f} x{r.color_ratio:.2f}" if r.method == "color"
+                       else f"sift inlier {r.inliers} / 2nd {r.runner_up_inliers}")
+                lines = [f"{r.card}  {how}",
                          "1: " + " > ".join(r.first), "2: " + " > ".join(r.second)]
                 color = (0, 160, 0)
             elif r is not None:
-                lines = [f"unknown: inlier {r.inliers} / 2nd {r.runner_up_inliers}"]
+                lines = [f"unknown: inlier {r.inliers} / 2nd {r.runner_up_inliers}"
+                         + (f", color d {r.color_dist:.1f} x{r.color_ratio:.2f}" if r.color_dist else "")]
                 color = (0, 0, 220)
             else:
                 lines, color = ["..."], (128, 128, 128)
@@ -281,12 +398,14 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
                 return 0
             if key == ord("s"):
                 save_dir.mkdir(parents=True, exist_ok=True)
-                path = save_dir / f"live_{len(list(save_dir.glob('live_*.jpg'))):03d}.jpg"
-                cv2.imwrite(str(path), frame)
-                print(f"저장: {path}" + (f"  ({r.card if r.confident else '모름'})" if r is not None else ""))
+                path = save_dir / f"live_{len(list(save_dir.glob('live_[0-9][0-9][0-9].jpg'))):03d}.jpg"
+                cv2.imwrite(str(path), frame)  # 원본 (나중에 사진 인식으로 다시 돌려 보기용)
+                cv2.imwrite(str(path.with_name(path.stem + "_view.jpg")), view)  # 화면 그대로 (결과 글자 포함)
+                print(f"저장: {path} (+ _view.jpg)" + (f"  ({r.card if r.confident else '모름'})" if r is not None else ""))
     finally:
         state["stop"] = True
-        cap.release()
+        th.join(timeout=2)
+        close_camera(cap, original)
         cv2.destroyAllWindows()
 
 
