@@ -82,7 +82,7 @@ ros2 launch realsense2_camera rs_launch.py rgb_camera.color_profile:=1920,1080,3
 
 | 파일 | 역할 |
 | --- | --- |
-| `cards/card_orders.json` | 면마다 `first`(번호 옆 꼬치, 사이클 1)와 `second`(다른 꼬치, 사이클 2). 각 줄은 꼬치 끝 → 막대기 순서이며, 키트박스 초록 끝 칸부터 넣는 순서와 같다 |
+| `cards/card_orders.json` | 면마다 `first`(번호 옆 꼬치, 사이클 1)와 `second`(다른 꼬치, 사이클 2). 각 줄은 막대기 → 꼬치 끝 순서다 (인덱스 0 = 막대기 쪽, 0 부터 꽂는다. `CardOrder.fruits` 와 같은 규칙). 키트박스 칸에는 순서 없이 넣는다 |
 | `cards/refs/card_NN_x.jpg` | 기준 그림 40장 (핸드폰 사진에서 카드만 잘라 정면으로 편 것) |
 | `cards/make_refs.py` | `cards/raw/`(핸드폰 원본, git 제외)에서 `refs/` 를 만든다. 확인용 모음은 `refs_preview.jpg` |
 | `cards/card_id.py` | SIFT 매칭 + 호모그래피 inlier 수로 면을 고른다. 1등이 적거나 2등과 차이가 작으면 "모름"으로 거절 |

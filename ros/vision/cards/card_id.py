@@ -13,7 +13,8 @@
   1등 색 거리가 COLOR_MAX_DIST 이하이고 2등보다 COLOR_MIN_RATIO 배 이상 가까울 때만 확정한다.
 
   결과의 first = 카드 오른쪽 아래 번호 옆 꼬치 (사이클 1), second = 다른 꼬치 (사이클 2).
-  각 줄은 꼬치 끝 → 막대기 순서이고, 키트박스 초록 끝 칸부터 넣는 순서와 같다 (card_orders.json).
+  각 줄은 막대기 → 꼬치 끝 순서다. 인덱스 0 이 막대기 쪽 재료이고 0 부터 꼬치에 꽂는다
+  (card_orders.json, glr_interfaces/CardOrder.fruits 와 같은 규칙). 키트박스 칸에는 순서 없이 넣는다.
 
 사용법
   python3 card_id.py 사진.jpg [사진2.jpg ...]   # 사진마다 인식 결과 출력
@@ -110,8 +111,8 @@ class CardResult:
         how = (f"색 대조, 거리 {self.color_dist:.1f}, 2등 {self.runner_up} 와 비율 {self.color_ratio:.2f}"
                if self.method == "color" else f"inlier {self.inliers}, 2등 {self.runner_up} {self.runner_up_inliers}")
         return (f"{self.card} ({how})\n"
-                f"  사이클 1 (번호 옆): {' → '.join(self.first)}\n"
-                f"  사이클 2 (다른 줄): {' → '.join(self.second)}")
+                f"  사이클 1 (번호 옆, 막대기 → 끝): {' → '.join(self.first)}\n"
+                f"  사이클 2 (다른 줄, 막대기 → 끝): {' → '.join(self.second)}")
 
 
 class CardIdentifier:
@@ -380,7 +381,7 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
                 how = (f"color d {r.color_dist:.1f} x{r.color_ratio:.2f}" if r.method == "color"
                        else f"sift inlier {r.inliers} / 2nd {r.runner_up_inliers}")
                 lines = [f"{r.card}  {how}",
-                         "1: " + " > ".join(r.first), "2: " + " > ".join(r.second)]
+                         "1 (stick>tip): " + " > ".join(r.first), "2 (stick>tip): " + " > ".join(r.second)]
                 color = (0, 160, 0)
             elif r is not None:
                 lines = [f"unknown: inlier {r.inliers} / 2nd {r.runner_up_inliers}"
