@@ -57,6 +57,65 @@ export interface DemoScript {
   readonly claude?: ClaudeReply & { readonly ms: number };
 }
 
+/* ───── AI 서버에 저장된 분석 결과 (GET /runs, analysis/analyze.py 가 만든 analysis.json) ───── */
+
+export type StoredSource = 'ollama' | 'claude_code' | 'rules';
+
+export interface StoredCause {
+  readonly cause_code: string;
+  readonly explanation?: string;
+  readonly confidence?: number | null;
+}
+
+export interface StoredFinding {
+  readonly anomaly?: string;
+  readonly likely_causes?: readonly StoredCause[];
+  readonly evidence_sufficient?: boolean;
+}
+
+export interface StoredAttempt {
+  readonly stage: string;
+  readonly ok: boolean;
+  readonly skipped?: boolean;
+  readonly error?: string | null;
+  readonly latency_ms?: number | null;
+}
+
+export interface StoredAnalysis {
+  readonly status?: string;
+  readonly overall_assessment?: string;
+  readonly findings?: readonly StoredFinding[];
+  readonly recommended_checks?: readonly string[];
+  readonly source?: StoredSource | null;
+  readonly escalated?: boolean;
+  readonly escalation_reasons?: readonly string[];
+  readonly attempts?: readonly StoredAttempt[];
+}
+
+export interface StoredRunItem {
+  readonly name: string;
+  readonly robot: 'fr5' | 'limo';
+  readonly task?: string | null;
+  readonly scenario?: string | number | null;
+  /** FR5: done / aborted */
+  readonly outcome?: string | null;
+  readonly items_placed?: number | null;
+  readonly items_planned?: number | null;
+  readonly stopped_by?: string | null;
+  readonly source?: StoredSource | null;
+  readonly escalated: boolean;
+  readonly top_cause?: { readonly cause_code: string; readonly confidence: number } | null;
+  readonly has_fix: boolean;
+  readonly analyzed_at: string;
+}
+
+export interface StoredRunDetail extends StoredRunItem {
+  readonly summary: Readonly<Record<string, unknown>>;
+  readonly analysis: StoredAnalysis;
+  /** analysis/fix.py 의 코드 수정 기록 (results/fix.md) */
+  readonly fix_md: string | null;
+}
+
 export interface FailedRun {
   readonly dir: string;
   readonly scenario: string;
@@ -66,7 +125,10 @@ export interface FailedRun {
   readonly streak: number;
   readonly fresh?: boolean;
   readonly summary: RunSummary;
-  readonly demo: DemoScript;
+  /** 시연용 저장 응답. 저장된 분석 결과(stored)에는 없습니다. */
+  readonly demo?: DemoScript;
+  /** AI 서버에서 읽은 실제 분석 결과 */
+  readonly stored?: StoredRunDetail;
 }
 
 export type RunStatus = 'done' | 'esc' | 'todo';
@@ -86,6 +148,8 @@ export type ThreadMessage =
   | { readonly kind: 'analysis'; readonly id: number; readonly result: AnalysisResult; readonly validation: Validation; readonly ms: number; readonly model: string }
   | { readonly kind: 'ollama'; readonly id: number; readonly markdown: string; readonly ms: number; readonly model: string }
   | { readonly kind: 'claude'; readonly id: number; readonly reply: ClaudeReply; readonly ms: number; readonly decision?: Decision }
+  | { readonly kind: 'stored'; readonly id: number; readonly detail: StoredRunDetail }
+  | { readonly kind: 'fix'; readonly id: number; readonly markdown: string }
   | { readonly kind: 'notice'; readonly id: number; readonly tone: Tone; readonly title: string; readonly text: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

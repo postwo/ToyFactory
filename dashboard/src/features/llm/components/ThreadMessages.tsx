@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Bar, KeyValue, Markdown, StatusBadge, toneClass, type Tone } from '../../../shared/ui';
 import type { RootCause, ThreadMessage } from '../model/types';
+import { FixCard, StoredRunCards } from './StoredRunCards';
 import './ThreadMessages.css';
 
 type Avatar = 'ollama' | 'claude';
@@ -108,6 +109,10 @@ function ThreadItem({ message, onDecide }: { readonly message: ThreadMessage; re
       );
     case 'claude':
       return <ClaudeCard message={message} onDecide={onDecide} />;
+    case 'stored':
+      return <StoredRunCards detail={message.detail} />;
+    case 'fix':
+      return <FixCard markdown={message.markdown} />;
     case 'notice':
       return <div className={cx('esc', toneClass(message.tone))}><b>{message.title}</b><span>{message.text}</span></div>;
   }
@@ -119,6 +124,6 @@ interface ThreadListProps {
 }
 
 export function ThreadList({ messages, onDecide }: ThreadListProps) {
-  if (!messages.length) return <div className="msg-sys">이 실행은 아직 분석하지 않았습니다. “이 실행 다시 분석”을 누르세요.</div>;
+  if (!messages.length) return <div className="msg-sys">보여 줄 분석이 없습니다. 시연 모드에서는 “이 실행 다시 분석”을, 아니면 “결과 새로 읽기”를 누르세요.</div>;
   return <>{messages.map((m) => <ThreadItem key={m.id} message={m} onDecide={onDecide} />)}</>;
 }

@@ -2,6 +2,7 @@ import type { AppConfig } from '../../../config/env';
 import { IdSequence } from '../../../shared/lib/IdSequence';
 import { Store } from '../../../shared/lib/Store';
 import type { Tone } from '../../../shared/ui/tone';
+import { AiServerClient } from '../api/AiServerClient';
 import { BridgeClient } from '../api/BridgeClient';
 import { HttpClient } from '../api/HttpClient';
 import { OllamaClient } from '../api/OllamaClient';
@@ -13,12 +14,15 @@ import { FAILED_RUNS } from '../model/failedRuns';
 import { Messages } from '../model/messages';
 import { APPROVAL_MESSAGE } from '../model/prompts';
 import { RunRecord, type RunView } from '../model/RunRecord';
+import { toFailedRun } from '../model/storedRuns';
 import type { AnalysisResult, Backend, FailedRun, NewThreadMessage, Route, ThreadMessage } from '../model/types';
 
 export interface LlmSettings {
   readonly ollamaHost: string;
   readonly model: string;
   readonly bridgeHost: string;
+  /** 저장된 분석 결과를 주는 AI 서버 (시연 모드를 끄면 읽음) */
+  readonly aiServerHost: string;
   readonly demo: boolean;
 }
 
@@ -38,13 +42,18 @@ export interface LlmState {
   readonly rules: readonly string[];
   readonly ollamaStatus: ConnectionStatus;
   readonly bridgeStatus: ConnectionStatus;
+  readonly aiStatus: ConnectionStatus;
   readonly connectionMessage: string;
 }
 
 const MESSAGES = {
   demoHint: '시연 모드에서는 저장된 예시 응답을 재생합니다. 실제로 연결하려면 이 페이지를 PC 2에서 열고 시연 모드를 끄세요.',
-  connected: '둘 다 연결되었습니다. 시연 모드를 끄면 실제로 주고받습니다.',
-  disconnected: '연결되지 않았습니다. 브라우저 보안 정책 때문에 다른 주소로 요청이 막혔을 수 있습니다. PC 1 Ollama는 OLLAMA_HOST=0.0.0.0, OLLAMA_ORIGINS=* 로 띄우고, PC 2에서 claude_bridge.py를 실행하세요.',
+  connected: 'Ollama 와 AI 서버가 연결되었습니다. 주소나 모델을 바꾸면 다시 연결 확인을 누르세요. 화면에서 Claude Code 에 질문·수정 요청하려면 claude_bridge.py 가 필요합니다(아직 없음).',
+  storedLoaded: (n: number) => `AI 서버에서 저장된 분석 결과 ${n}건을 읽었습니다. 분석을 다시 하려면 터미널에서 python3 -m analysis.analyze runs/<실행> 을 실행한 뒤 "결과 새로 읽기"를 누르세요.`,
+  storedFailed: (why: string) => `AI 서버에서 분석 결과를 읽지 못했습니다 (${why}). server/ai_server 를 띄웠는지, .env 의 VITE_AI_SERVER_TOKEN 이 GLR_AI_TOKEN 과 같은지 확인하세요.`,
+  noToken: 'VITE_AI_SERVER_TOKEN 이 비어 있어 저장된 분석 결과를 읽을 수 없습니다. .env 에 GLR_AI_TOKEN 과 같은 값을 넣고 대시보드를 다시 띄우세요.',
+  noModel: (model: string, names: readonly string[]) => `Ollama 에 모델 ${model} 이 없습니다. 받아 둔 모델: ${names.join(', ') || '없음'}. 모델 칸을 고치고 다시 연결 확인을 누르세요.`,
+  disconnected: '연결되지 않았습니다. 브라우저 보안 정책 때문에 다른 주소로 요청이 막혔을 수 있습니다. Ollama PC 는 OLLAMA_HOST=0.0.0.0, OLLAMA_ORIGINS=* 로 띄우고, 이 PC 에서 AI 서버(server/ai_server)를 실행하세요.',
 } as const;
 
 /**
@@ -54,23 +63,27 @@ const MESSAGES = {
 export class LlmService {
   readonly store: Store<LlmState>;
 
-  private readonly records: RunRecord[];
+  private records: RunRecord[];
+  private readonly demoRuns: readonly FailedRun[];
   private readonly ids = new IdSequence();
   private readonly policy: AnalysisPolicy;
   private readonly ollama: OllamaClient;
   private readonly bridge: BridgeClient;
+  private readonly aiServer: AiServerClient;
   private readonly demoBackend = new DemoBackend();
   private readonly liveBackend: LiveBackend;
 
   constructor(config: AppConfig, runs: readonly FailedRun[] = FAILED_RUNS) {
-    this.records = runs.map((run) => new RunRecord(run));
+    this.demoRuns = runs;
+    this.records = config.analysis.demoMode ? runs.map((run) => new RunRecord(run)) : [];
     this.policy = new AnalysisPolicy(config.analysis.minConfidence);
     const probe = config.analysis.probeTimeoutMs;
     this.ollama = new OllamaClient(() => ({ host: this.settings.ollamaHost, model: this.settings.model }), config.ollama, probe);
     this.bridge = new BridgeClient(() => this.settings.bridgeHost, config.bridge.timeoutMs, probe);
+    this.aiServer = new AiServerClient(() => this.settings.aiServerHost, config.aiServer, probe);
     this.liveBackend = new LiveBackend(this.ollama, this.bridge);
     this.store = new Store<LlmState>({
-      settings: { ollamaHost: config.ollama.host, model: config.ollama.model, bridgeHost: config.bridge.host, demo: config.analysis.demoMode },
+      settings: { ollamaHost: config.ollama.host, model: config.ollama.model, bridgeHost: config.bridge.host, aiServerHost: config.aiServer.host, demo: config.analysis.demoMode },
       runs: [],
       current: 0,
       route: 'auto',
@@ -80,15 +93,40 @@ export class LlmService {
       rules: this.policy.rules(),
       ollamaStatus: { tone: 'hold', text: 'Ollama 확인 전' },
       bridgeStatus: { tone: 'hold', text: 'Claude Code 확인 전' },
+      aiStatus: { tone: 'hold', text: 'AI 서버 확인 전' },
       connectionMessage: MESSAGES.demoHint,
     });
-    this.seedFromRecordedRuns([0, 1]);
+    if (config.analysis.demoMode) this.seedFromRecordedRuns([0, 1]);
+    else void this.loadStoredRuns();
   }
 
   /* ───── 설정 · 선택 ───── */
 
   updateSettings(patch: Partial<LlmSettings>): void {
+    const demoChanged = patch.demo !== undefined && patch.demo !== this.settings.demo;
     this.patch({ settings: { ...this.settings, ...patch } });
+    if (!demoChanged) return;
+    if (this.settings.demo) this.showDemoRuns();
+    else void this.loadStoredRuns();
+  }
+
+  /** 시연 모드가 아닐 때: AI 서버(GET /runs)에서 저장된 분석 결과를 읽어 실행 목록을 바꿉니다. */
+  async loadStoredRuns(): Promise<void> {
+    if (!this.aiServer.hasToken) {
+      this.resetRuns([], { tone: 'fault', text: 'AI 서버 토큰 없음' }, MESSAGES.noToken);
+      return;
+    }
+    this.patch({ aiStatus: { tone: 'wait', text: 'AI 서버 결과 읽는 중' } });
+    try {
+      const items = await this.aiServer.listRuns();
+      const details = await Promise.all(items.map((item) => this.aiServer.getRun(item.name)));
+      if (this.settings.demo) return;   // 읽는 동안 시연 모드로 바꿨으면 버린다
+      this.resetRuns(details.map((d) => new RunRecord(toFailedRun(d))), { tone: 'go', text: `AI 서버 결과 ${details.length}건` },
+        MESSAGES.storedLoaded(details.length));
+    } catch (e) {
+      if (this.settings.demo) return;
+      this.resetRuns([], { tone: 'fault', text: 'AI 서버 연결 안 됨' }, MESSAGES.storedFailed(HttpClient.describe(e)));
+    }
   }
 
   select(index: number): void {
@@ -99,14 +137,28 @@ export class LlmService {
     this.patch({ route });
   }
 
+  /** 입력 칸의 지금 값으로 다시 확인합니다 (Ollama 주소·모델, AI 서버 주소). */
   async probe(): Promise<void> {
-    this.patch({ ollamaStatus: { tone: 'wait', text: 'Ollama 확인 중' }, bridgeStatus: { tone: 'wait', text: 'Claude Code 확인 중' } });
-    const [models, bridge] = await Promise.allSettled([this.ollama.countModels(), this.bridge.health()]);
-    const ok = models.status === 'fulfilled' && bridge.status === 'fulfilled';
     this.patch({
-      ollamaStatus: models.status === 'fulfilled' ? { tone: 'go', text: `Ollama 연결 · 모델 ${models.value}개` } : { tone: 'fault', text: 'Ollama 연결 안 됨' },
-      bridgeStatus: bridge.status === 'fulfilled' ? { tone: 'go', text: 'Claude Code 브리지 연결' } : { tone: 'fault', text: 'Claude Code 브리지 연결 안 됨' },
-      connectionMessage: ok ? MESSAGES.connected : MESSAGES.disconnected,
+      ollamaStatus: { tone: 'wait', text: 'Ollama 확인 중' },
+      bridgeStatus: { tone: 'wait', text: 'Claude Code 확인 중' },
+      aiStatus: { tone: 'wait', text: 'AI 서버 확인 중' },
+    });
+    const [models, ai] = await Promise.allSettled([this.ollama.listModels(), this.aiServer.health()]);
+    const model = this.ollama.model;
+    const hasModel = models.status === 'fulfilled' && models.value.includes(model);
+    const claudeOk = ai.status === 'fulfilled' && ai.value.claude_code_available === true;
+    this.patch({
+      ollamaStatus: models.status !== 'fulfilled' ? { tone: 'fault', text: 'Ollama 연결 안 됨' }
+        : hasModel ? { tone: 'go', text: `Ollama 연결 · ${model}` }
+          : { tone: 'wait', text: `Ollama 연결 · 모델 ${model} 없음` },
+      // Claude Code 는 이 PC 의 AI 서버가 부른다 (claude_bridge.py 는 아직 없음)
+      bridgeStatus: ai.status !== 'fulfilled' ? { tone: 'fault', text: 'Claude Code 확인 불가 (AI 서버 꺼짐)' }
+        : claudeOk ? { tone: 'go', text: 'Claude Code 사용 가능' } : { tone: 'fault', text: 'Claude Code 사용 불가' },
+      aiStatus: ai.status === 'fulfilled' ? { tone: 'go', text: 'AI 서버 연결' } : { tone: 'fault', text: 'AI 서버 연결 안 됨' },
+      connectionMessage: models.status === 'fulfilled' && ai.status === 'fulfilled'
+        ? (hasModel ? MESSAGES.connected : MESSAGES.noModel(model, models.value))
+        : MESSAGES.disconnected,
     });
   }
 
@@ -114,6 +166,11 @@ export class LlmService {
 
   async analyze(): Promise<void> {
     const index = this.state.current, run = this.records[index], model = this.settings.model;
+    if (!run) return;
+    if (run.isStored) {
+      this.append(index, { kind: 'system', text: `저장된 실행은 터미널에서 다시 분석합니다: python3 -m analysis.analyze ${run.runDir} → "결과 새로 읽기"` });
+      return;
+    }
     this.replaceThread(index, []);
     this.append(index, Messages.summarySent(run.summaryText.length, model, this.ollama.numCtx));
 
@@ -151,8 +208,8 @@ export class LlmService {
 
   async send(text: string): Promise<void> {
     const question = text.trim();
-    if (!question) return;
     const index = this.state.current, run = this.records[index];
+    if (!question || !run) return;
     const to: Backend = this.state.route === 'auto' ? (run.session ? 'claude' : 'ollama') : this.state.route;
     this.append(index, { kind: 'user', to, text: question });
     if (to === 'ollama') {
@@ -170,6 +227,7 @@ export class LlmService {
 
   async decide(messageId: number, approve: boolean): Promise<void> {
     const index = this.state.current, run = this.records[index];
+    if (!run) return;
     this.modify(index, messageId, (m) => (m.kind === 'claude' ? { ...m, decision: approve ? 'approved' : 'rejected' } : m));
     if (!approve) {
       this.append(index, { kind: 'system', text: '계획 거절 · 코드는 그대로입니다' });
@@ -223,7 +281,8 @@ export class LlmService {
     const model = this.settings.model;
     let escalations = 0;
     indices.forEach((index) => {
-      const run = this.records[index], demo = run.data.demo;
+      const run = this.records[index], demo = run?.data.demo;
+      if (!demo) return;
       const validation = this.policy.validate(demo.out, run.data.summary);
       const reason = this.policy.escalationReason(demo.out, validation, run.data.streak, null);
       const thread: NewThreadMessage[] = [
@@ -244,6 +303,28 @@ export class LlmService {
       this.replaceThread(index, thread.map((m) => this.withId(m)));
     });
     this.patch({ escalations, runs: this.records.map((r) => r.toView()) });
+  }
+
+  private showDemoRuns(): void {
+    this.resetRuns(this.demoRuns.map((run) => new RunRecord(run)), { tone: 'hold', text: 'AI 서버 확인 전' }, MESSAGES.demoHint);
+    this.seedFromRecordedRuns([0, 1]);
+  }
+
+  /** 실행 목록을 바꾸고, 저장된 실행이면 분석 결과로 스레드를 채웁니다. */
+  private resetRuns(records: RunRecord[], aiStatus: ConnectionStatus, connectionMessage: string): void {
+    this.records = records;
+    const threads: Record<number, readonly ThreadMessage[]> = {};
+    records.forEach((run, index) => {
+      const stored = run.data.stored;
+      if (!stored) return;
+      const thread: NewThreadMessage[] = [
+        { kind: 'system', text: `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}` },
+        { kind: 'stored', detail: stored },
+      ];
+      if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });
+      threads[index] = thread.map((m) => this.withId(m));
+    });
+    this.patch({ runs: records.map((r) => r.toView()), current: 0, threads, escalations: 0, aiStatus, connectionMessage });
   }
 
   private setStatus(run: RunRecord, status: RunRecord['status']): void {

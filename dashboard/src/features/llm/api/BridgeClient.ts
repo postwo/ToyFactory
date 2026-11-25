@@ -1,9 +1,9 @@
-import type { AnalysisResult, ClaudeReply, RunSummary } from '../model/types';
+import type { AnalysisResult, ClaudeReply } from '../model/types';
 import { HttpClient } from './HttpClient';
 
 export interface EscalatePayload {
   readonly run_dir: string;
-  readonly summary: RunSummary;
+  readonly summary: unknown;
   readonly ollama: AnalysisResult | null;
   readonly reason: string;
 }

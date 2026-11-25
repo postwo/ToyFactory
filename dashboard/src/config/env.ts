@@ -13,6 +13,11 @@ export class EnvReader {
     return value;
   }
 
+  /** 비어 있어도 되는 값 (예: 토큰을 아직 정하지 않았을 때) */
+  optionalString(key: string, fallback = ''): string {
+    return this.source[key]?.trim() || fallback;
+  }
+
   number(key: string): number {
     const value = Number(this.string(key));
     if (!Number.isFinite(value)) throw new Error(`환경변수 ${key} 는 숫자여야 합니다.`);
@@ -37,6 +42,14 @@ export interface OllamaConfig {
 
 export interface BridgeConfig {
   readonly host: string;
+  readonly timeoutMs: number;
+}
+
+/** 저장된 분석 결과를 주는 AI 서버 (server/ai_server, GET /runs) */
+export interface AiServerConfig {
+  readonly host: string;
+  /** GLR_AI_TOKEN 과 같은 값. 비어 있으면 결과를 읽지 못합니다. */
+  readonly token: string;
   readonly timeoutMs: number;
 }
 
@@ -85,6 +98,7 @@ export interface UnityCameraConfig {
 export interface AppConfig {
   readonly ollama: OllamaConfig;
   readonly bridge: BridgeConfig;
+  readonly aiServer: AiServerConfig;
   readonly analysis: AnalysisConfig;
   readonly unity: UnityLinkConfig;
   readonly unityVideo: UnityVideoConfig;
@@ -108,6 +122,11 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
     bridge: {
       host: env.string('VITE_BRIDGE_HOST'),
       timeoutMs: env.number('VITE_BRIDGE_TIMEOUT_MS'),
+    },
+    aiServer: {
+      host: env.optionalString('VITE_AI_SERVER_HOST', 'http://127.0.0.1:8001'),
+      token: env.optionalString('VITE_AI_SERVER_TOKEN'),
+      timeoutMs: env.number('VITE_PROBE_TIMEOUT_MS') * 3,
     },
     analysis: {
       demoMode: env.boolean('VITE_DEMO_MODE'),

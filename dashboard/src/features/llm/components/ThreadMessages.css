@@ -34,3 +34,7 @@
 .typing i:nth-child(2) { animation-delay: .2s; }
 .typing i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 50% { opacity: .2; } }
+
+.stored-sec { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--rule); padding-top: 8px; }
+.stored-sec .chip { align-self: flex-start; }
+.md-code { margin: 0; padding: 8px 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-family: var(--mono); font-size: 11px; line-height: 1.5; overflow-x: auto; white-space: pre; max-height: 360px; }

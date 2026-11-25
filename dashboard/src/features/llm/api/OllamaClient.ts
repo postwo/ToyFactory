@@ -11,7 +11,7 @@ interface ChatResponse {
 }
 
 interface TagsResponse {
-  readonly models?: readonly unknown[];
+  readonly models?: ReadonlyArray<{ readonly name?: string }>;
 }
 
 export interface OllamaTarget {
@@ -54,8 +54,14 @@ export class OllamaClient extends HttpClient {
     throw lastError;
   }
 
-  async countModels(): Promise<number> {
+  /** 이 Ollama 에 받아 둔 모델 이름 목록 */
+  async listModels(): Promise<string[]> {
     const response = await this.getJson<TagsResponse>('/api/tags', this.probeTimeoutMs);
-    return (response.models ?? []).length;
+    return (response.models ?? []).map((m) => m.name ?? '').filter(Boolean);
+  }
+
+  /** 지금 설정한 모델 이름 */
+  get model(): string {
+    return this.target().model;
   }
 }

@@ -1,6 +1,6 @@
 import type { BridgeClient } from '../api/BridgeClient';
 import type { ChatMessage, OllamaClient } from '../api/OllamaClient';
-import { ANALYSIS_SCHEMA, APPROVAL_MESSAGE, SYSTEM_PROMPT } from '../model/prompts';
+import { ANALYSIS_SCHEMA, APPROVAL_MESSAGE, STORED_CHAT_PROMPT, SYSTEM_PROMPT } from '../model/prompts';
 import type { RunRecord } from '../model/RunRecord';
 import type { AnalysisResult, ClaudeReply } from '../model/types';
 import { TimedBackend, type AnalysisBackend, type Timed } from './AnalysisBackend';
@@ -16,7 +16,7 @@ export class LiveBackend extends TimedBackend implements AnalysisBackend {
   }
 
   escalate(run: RunRecord, result: AnalysisResult | null, reason: string): Promise<Timed<ClaudeReply>> {
-    return this.timed(() => this.bridge.escalate({ run_dir: run.runDir, summary: run.data.summary, ollama: result, reason }));
+    return this.timed(() => this.bridge.escalate({ run_dir: run.runDir, summary: run.summary, ollama: result, reason }));
   }
 
   askOllama(run: RunRecord, question: string): Promise<Timed<string>> {
@@ -36,6 +36,13 @@ export class LiveBackend extends TimedBackend implements AnalysisBackend {
   }
 
   private baseMessages(run: RunRecord): ChatMessage[] {
+    const stored = run.data.stored;
+    if (stored) {
+      return [
+        { role: 'system', content: STORED_CHAT_PROMPT },
+        { role: 'user', content: JSON.stringify({ summary: stored.summary, analysis: stored.analysis }) },
+      ];
+    }
     return [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: run.summaryText },
