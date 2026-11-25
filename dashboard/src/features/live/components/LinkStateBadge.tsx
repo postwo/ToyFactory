@@ -11,7 +11,7 @@ const BADGES: Readonly<Record<UnityLinkState, { readonly tone: Tone; readonly te
   offline: { tone: 'fault', text: 'Unity 연결 안 됨' },
 };
 
-/** 연결 상태를 색과 글자로 보여 주는 표시. 위치 연동과 영상 수신이 함께 씁니다. */
+/** 연결 상태를 색과 글자로 보여 주는 표시. 화면의 모든 영상 칸이 함께 씁니다. */
 export function LinkStateBadge({ state }: { readonly state: UnityLinkState }) {
   const badge = BADGES[state];
   return <StatusBadge tone={badge.tone} small>{badge.text}</StatusBadge>;

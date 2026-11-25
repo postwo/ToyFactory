@@ -1,6 +1,7 @@
 import { useLiveSnapshot } from './EngineContext';
 import { InstrumentStrip } from './InstrumentStrip';
-import { PlanSheet } from './PlanSheet';
+import { useRobotCameras } from './RobotCameraContext';
+import { RobotCameraSheet } from './RobotCameraSheet';
 import { StateBand } from './StateBand';
 import { StateLogSheet } from './StateLogSheet';
 import { SystemSheet } from './SystemSheet';
@@ -10,13 +11,16 @@ import './LiveView.css';
 /** 실시간 관제 탭 */
 export function LiveView({ hidden }: { readonly hidden: boolean }) {
   const snapshot = useLiveSnapshot();
+  const cameras = useRobotCameras();
   return (
     <main className="live-view" hidden={hidden}>
       <StateBand snapshot={snapshot} />
       <div className="live-main">
         <UnitySheet />
         <div className="side">
-          <PlanSheet />
+          {cameras.map((camera) => (
+            <RobotCameraSheet key={camera.id} camera={camera} />
+          ))}
         </div>
       </div>
       <InstrumentStrip readings={snapshot.instruments} />

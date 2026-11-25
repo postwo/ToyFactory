@@ -51,18 +51,11 @@ export interface UnityLinkConfig {
   readonly enabled: boolean;
   /** rosbridge_server WebSocket 주소 (PC 2) */
   readonly rosbridgeUrl: string;
-  readonly groundTruthTopic: string;
-  readonly groundTruthType: string;
-  readonly throttleMs: number;
   readonly reconnectMs: number;
-  /** 마지막 수신 뒤 이 시간(ms)이 지나면 Unity 값을 버리고 시뮬레이션으로 돌아갑니다. */
-  readonly staleMs: number;
-  /** 새 값이 늦을 때 마지막 속도로 이어 그리는 최대 시간(ms) */
-  readonly maxExtrapolateMs: number;
 }
 
 export interface UnityVideoConfig {
-  /** 위치 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -72,7 +65,7 @@ export interface UnityVideoConfig {
 }
 
 export interface UnityCameraConfig {
-  /** 위치 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -96,10 +89,14 @@ export interface AppConfig {
   readonly unity: UnityLinkConfig;
   readonly unityVideo: UnityVideoConfig;
   readonly unityCamera: UnityCameraConfig;
+  /** 로봇 카메라. 형식과 주기는 전체 보기 영상(unityVideo)과 같고 토픽만 다릅니다. */
+  readonly limoCamera: UnityVideoConfig;
+  readonly fr5Camera: UnityVideoConfig;
 }
 
 export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
   const unityLink = loadUnityLink(env);
+  const unityVideo = loadUnityVideo(env, unityLink.enabled);
   return {
     ollama: {
       host: env.string('VITE_OLLAMA_HOST'),
@@ -119,8 +116,10 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),
     },
     unity: unityLink,
-    unityVideo: loadUnityVideo(env, unityLink.enabled),
+    unityVideo,
     unityCamera: loadUnityCamera(env, unityLink.enabled),
+    limoCamera: { ...unityVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
+    fr5Camera: { ...unityVideo, topic: env.string('VITE_FR5_CAMERA_TOPIC') },
   };
 }
 
@@ -130,12 +129,7 @@ function loadUnityLink(env: EnvReader): UnityLinkConfig {
     enabled,
     // 꺼져 있으면 주소가 비어 있어도 됩니다.
     rosbridgeUrl: enabled ? env.string('VITE_ROSBRIDGE_URL') : '',
-    groundTruthTopic: env.string('VITE_GROUND_TRUTH_TOPIC'),
-    groundTruthType: env.string('VITE_GROUND_TRUTH_TYPE'),
-    throttleMs: env.number('VITE_UNITY_THROTTLE_MS'),
     reconnectMs: env.number('VITE_UNITY_RECONNECT_MS'),
-    staleMs: env.number('VITE_UNITY_STALE_MS'),
-    maxExtrapolateMs: env.number('VITE_UNITY_MAX_EXTRAPOLATE_MS'),
   };
 }
 
