@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import type { Store } from '../lib/Store';
+import type { ReadableStore } from '../lib/Store';
 
-export function useStore<T>(store: Store<T>): T {
+export function useStore<T>(store: ReadableStore<T>): T {
   return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }
