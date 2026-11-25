@@ -41,6 +41,9 @@ results/
 # AI 서버 실행 상태 (시나리오별 최근 원인, Claude Code 호출 시각)
 server/logs/ai_server_state.json
 
+# 패킹 정렬 기준 (스티커 px·HSV·TCP). 카메라 위치와 조명마다 다시 잡는다
+packing_reference.json
+
 # 기타
 *.log
 .DS_Store
