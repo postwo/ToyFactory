@@ -1,1 +1,1 @@
-export * from './ArmRenderer';
+export * from './WorkcellRenderer';

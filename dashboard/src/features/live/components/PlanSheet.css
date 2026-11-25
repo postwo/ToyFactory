@@ -1,0 +1,2 @@
+/* 평면도 범례 중 이 화면에만 있는 색. 공통 색은 LiveView.css 의 .legend 를 씁니다 */
+.legend .swatch-arm { background: var(--rule-2); border: 1px solid var(--ink); }

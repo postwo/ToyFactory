@@ -6,9 +6,6 @@
 .legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
 .legend .swatch-tape { background: var(--tape); }
 .legend .swatch-safety { background: var(--safety); }
-.legend .swatch-kraft { background: var(--kraft); }
-.legend .swatch-alert { background: var(--alert); }
-.legend .swatch-dashed { border: 1px dashed var(--ink-3); }
 
 @media (max-width: 1100px) {
   .live-main, .live-lower { grid-template-columns: minmax(0, 1fr); }

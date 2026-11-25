@@ -59,11 +59,6 @@ export interface UnityLinkConfig {
   readonly staleMs: number;
   /** 새 값이 늦을 때 마지막 속도로 이어 그리는 최대 시간(ms) */
   readonly maxExtrapolateMs: number;
-  /** Unity(ROS) 좌표 원점이 평면도에서 놓이는 위치(m) */
-  readonly originX: number;
-  readonly originY: number;
-  /** Unity 방향 0 이 평면도에서 이루는 각도 보정(도) */
-  readonly yawOffsetDeg: number;
 }
 
 export interface UnityVideoConfig {
@@ -141,9 +136,6 @@ function loadUnityLink(env: EnvReader): UnityLinkConfig {
     reconnectMs: env.number('VITE_UNITY_RECONNECT_MS'),
     staleMs: env.number('VITE_UNITY_STALE_MS'),
     maxExtrapolateMs: env.number('VITE_UNITY_MAX_EXTRAPOLATE_MS'),
-    originX: env.number('VITE_UNITY_ORIGIN_X'),
-    originY: env.number('VITE_UNITY_ORIGIN_Y'),
-    yawOffsetDeg: env.number('VITE_UNITY_YAW_OFFSET_DEG'),
   };
 }
 
