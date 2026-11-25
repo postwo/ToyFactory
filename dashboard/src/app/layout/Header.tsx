@@ -5,7 +5,6 @@ import './Header.css';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string }> = [
   { id: 'live', label: '실시간 관제' },
-  { id: 'test', label: '시나리오 판정' },
   { id: 'llm', label: 'LLM 분석' },
 ];
 
