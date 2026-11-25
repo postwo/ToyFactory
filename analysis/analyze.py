@@ -17,7 +17,10 @@ AI 서버(server/ai_server)가 Ollama 1차 분석 -> 넘김 조건이면 Claude 
 사용법 (AI 서버를 먼저 띄운다. server/README.md 참고):
     source /opt/ros/humble/setup.bash && source ros/install/setup.bash
     export GLR_AI_TOKEN=<토큰>              # AI 서버와 같은 값
-    python3 -m analysis.analyze runs/test_run_01 [시나리오 ID]
+    python3 -m analysis.analyze runs/test_run_01 [시나리오 ID] [--no-fix]
+
+FR5 실행이 실패하고 원인이 코드로 고칠 수 있는 것이면, 리포트 저장 뒤 코드를 고칠지 묻는다
+(analysis/fix.py). --no-fix 를 주거나 터미널이 아니면 묻지 않는다.
 """
 from __future__ import annotations
 
@@ -42,7 +45,7 @@ def guess_scenario(run_name: str) -> str:
     return m.group(1) if m else run_name
 
 
-def analyze(run_dir: str, scenario: str | None = None) -> None:
+def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True) -> dict:
     run_dir = Path(run_dir)
     run_name = run_dir.name
     prompts_dir = run_dir / "prompts"
@@ -50,7 +53,8 @@ def analyze(run_dir: str, scenario: str | None = None) -> None:
     prompts_dir.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    if has_fr5_log(run_dir):
+    is_fr5 = has_fr5_log(run_dir)
+    if is_fr5:
         print(f"[1/5] FR5 로그 읽는 중: {run_dir / 'fr5_log'}")
         log = read_fr5_log(run_dir)
         # 넘김 기록(최근 원인, 30분 한도)이 LIMO 와 섞이지 않게 시나리오에 로봇 이름을 붙인다
@@ -99,9 +103,18 @@ def analyze(run_dir: str, scenario: str | None = None) -> None:
     print(f"상태: {analysis.get('status')}  분석 단계: {analysis.get('source')}")
     print(analysis.get("overall_assessment", ""))
 
+    # 코드 수정 제안은 FR5 키팅만 (허용 폴더가 키팅 기준). 터미널에서 직접 돌릴 때만 묻는다.
+    if offer_fix and is_fr5 and sys.stdin.isatty():
+        from analysis.fix import run_fix
+
+        print("[6] 코드 수정 확인")
+        run_fix(run_dir, summary, analysis)
+    return analysis
+
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID]")
+    argv = [a for a in sys.argv[1:] if a != "--no-fix"]
+    if not argv:
+        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID] [--no-fix]")
         sys.exit(1)
-    analyze(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
+    analyze(argv[0], argv[1] if len(argv) > 1 else None, offer_fix="--no-fix" not in sys.argv)
