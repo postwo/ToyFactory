@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_card_reader</name>
+  <version>0.1.0</version>
+  <description>키팅 카드 인식: 서비스 요청 시 D435 영상으로 카드를 읽어 /perception/card_order 발행 + 메인 서버 주문 생성</description>
+  <maintainer email="todo@todo.todo">dev-learning1</maintainer>
+  <license>BSD</license>
+  <depend>rclpy</depend>
+  <depend>glr_interfaces</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_srvs</depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>
