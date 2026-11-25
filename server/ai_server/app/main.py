@@ -2,6 +2,8 @@
 
 POST /analyze: 프롬프트(rosbag 요약 포함)를 받아 Ollama → Claude Code → 규칙 기반 순으로 분석
 GET  /health : Ollama 연결, Claude Code 사용 가능 여부, 대기열 길이
+GET  /runs   : 저장된 분석 결과 목록 (runs/*/results/analysis.json, 대시보드 LLM 분석 화면용)
+GET  /runs/{name}: 실행 하나의 요약·분석 결과·코드 수정 기록
 
 실행: uvicorn app.main:app --host 127.0.0.1 --port 8001   (server/ai_server 에서)
 """
@@ -13,12 +15,14 @@ import os
 import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.analyzer import Analyzer, LlmGate, QueueFull
 from app.claude_code_client import ClaudeCodeClient
 from app.config import load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
+from app.runs import RunNotFound, get_run, list_runs
 from app.schemas import AnalyzeRequest, AnalyzeResponse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -48,6 +52,12 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
             raise HTTPException(401, "토큰이 맞지 않음")
 
     app = FastAPI(title="glr ai_server")
+    runs_dir = resolve_path(cfg.get("runs", {}).get("dir", "../../runs"))
+    origins = cfg.get("cors", {}).get("allow_origins") or []
+    if origins:
+        # 대시보드(브라우저)가 /runs 를 읽을 수 있게 한다. 토큰 검사는 그대로 한다.
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"],
+                           allow_headers=["Authorization"])
 
     @app.get("/health")
     def health() -> dict:
@@ -74,6 +84,17 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
                 return analyzer.run(req)
         except QueueFull as exc:
             raise HTTPException(429, str(exc)) from exc
+
+    @app.get("/runs", dependencies=[Depends(check_auth)])
+    def runs() -> dict:
+        return {"runs": list_runs(runs_dir)}
+
+    @app.get("/runs/{name}", dependencies=[Depends(check_auth)])
+    def run(name: str) -> dict:
+        try:
+            return get_run(runs_dir, name)
+        except RunNotFound as exc:
+            raise HTTPException(404, f"분석 결과 없음: {exc}") from exc
 
     return app
 
