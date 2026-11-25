@@ -12,6 +12,12 @@ mock 모드 (mock:=true): 가짜 인식 발행 (검출 10Hz, box_pose 5Hz, lid_s
   ros2 param set /camera_server mock_publish false   # 인식 발행만 멈춘다 (heartbeat 는 계속) — 오래된 인식 시험용
   ros2 param set /camera_server mock_lid OPEN        # 뚜껑 상태 (OPEN | CLOSED)
   ros2 param set /camera_server mock_card_order "[orange, blueberry]"
+  card_order 의 다른 필드 (CardOrder.msg 참고). fruits 와 other_fruits 는 인덱스 0 = 막대기 쪽 재료 (0 부터 꽂는다).
+  예: 실제 카드 card_20_b 사이클 1 과 같은 값을 흉내 내려면
+    ros2 param set /camera_server mock_card_order "[blueberry, pineapple, grape, lemon, dragonfruit]"
+    ros2 param set /camera_server mock_card_other_fruits "[kiwi, watermelon, orange, strawberry, starfruit]"
+    ros2 param set /camera_server mock_card_id card_20_b
+    ros2 param set /camera_server mock_card_skewer 1     # 1 = 번호 옆 꼬치 (사이클 1), 2 = 다른 꼬치 (사이클 2)
 
 공통:
   ros2 param set /camera_server debug_image true     # /perception/debug_image/compressed (낮은 FPS, 압축) 켜고 끄기
@@ -81,7 +87,10 @@ class CameraServerNode(Node):
         self.declare_parameter('mock', False)
         self.declare_parameter('mock_publish', True)
         self.declare_parameter('mock_lid', 'CLOSED')
-        self.declare_parameter('mock_card_order', ['orange', 'blueberry'])
+        self.declare_parameter('mock_card_order', ['orange', 'blueberry'])         # CardOrder.fruits (인덱스 0 = 막대기 쪽)
+        self.declare_parameter('mock_card_other_fruits', ['kiwi', 'grape'])         # CardOrder.other_fruits (나머지 꼬치)
+        self.declare_parameter('mock_card_id', 'mock_card')                        # CardOrder.card_id
+        self.declare_parameter('mock_card_skewer', CardOrder.SKEWER_FIRST)         # CardOrder.skewer (1 번호 옆, 2 다른 꼬치)
         self.declare_parameter('color_topic', '/camera/camera/color/image_raw')
         self.declare_parameter('depth_topic', '/camera/camera/aligned_depth_to_color/image_raw')
         self.declare_parameter('camera_info_topic', '/camera/camera/color/camera_info')
@@ -295,8 +304,12 @@ class CameraServerNode(Node):
             return
         m = CardOrder()
         m.stamp = self.get_clock().now().to_msg()
-        m.fruits = [str(f) for f in self.get_parameter('mock_card_order').value]
+        m.fruits = [str(f) for f in self.get_parameter('mock_card_order').value]   # 인덱스 0 = 막대기 쪽 (먼저 꽂음)
         m.confidence = 0.97
+        m.card_id = str(self.get_parameter('mock_card_id').value)
+        m.skewer = int(self.get_parameter('mock_card_skewer').value)
+        m.other_fruits = [str(f) for f in self.get_parameter('mock_card_other_fruits').value]
+        m.method = 'mock'
         self._p_card.publish(m)
 
     def shutdown(self) -> None:

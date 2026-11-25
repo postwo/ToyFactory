@@ -141,7 +141,7 @@ realsense2_camera ──(제어 도메인)──▶ camera_server ──/percept
 - 상태 머신은 `workflow.needs_perception` 에 적은 스킬(detect_box, scan, pick, reinspect, insert_skewer)을 시작하기 전에 그 인식이 신선한지 보고, 아니면 `perception_wait_s`(2 s) 동안 새 결과를 기다린 뒤 `perception_stale` 로 실패시킨다(재시도·일시정지 정책을 따른다). 단계 로그의 `camera_fps` 는 실제 수신 FPS 다.
 - `POST /orders` 에 `{"source": "card"}` 만 주면 최신 카드 인식 결과로 주문을 만든다(없거나 오래되면 409, 알 수 없는 과일이면 422). 카드 신뢰도는 주문 로그에 남는다.
 - 인식만 끊기고 heartbeat 는 살아 있는 경우는 서버 다운(degraded)이 아니라 **인식 stale** 로만 나타난다.
-- mock 카메라 서버(`--ros-args -p mock:=true`)가 가짜 인식을 낸다(검출 10 Hz, 실제 카메라는 쓰지 않는다). `ros2 param set /camera_server mock_publish false` 로 인식만 멈추고, `mock_lid`(OPEN/CLOSED), `mock_card_order` 로 값을 바꾼다.
+- mock 카메라 서버(`--ros-args -p mock:=true`)가 가짜 인식을 낸다(검출 10 Hz, 실제 카메라는 쓰지 않는다). `ros2 param set /camera_server mock_publish false` 로 인식만 멈추고, `mock_lid`(OPEN/CLOSED), `mock_card_order`(+ `mock_card_other_fruits`, `mock_card_id`, `mock_card_skewer`) 로 값을 바꾼다. `CardOrder.fruits` 는 인덱스 0 = 막대기 쪽 재료이고 0 부터 꽂는다 (필드 설명은 `glr_interfaces/msg/CardOrder.msg`).
 - **아직 없는 것:** 카메라 기준 상대 위치를 로봇 좌표로 바꾸는 일(그 시점의 TCP 자세 필요)은 이 서버가 하지 않는다. 스킬을 실행하는 제어(8단계)와 카메라 서버(9단계)의 몫이다. 디버그 영상 토픽 켜고 끄기, GPU 지표는 9단계.
 
 ### 주문 상태 머신 (6단계, mock 으로 확인)
