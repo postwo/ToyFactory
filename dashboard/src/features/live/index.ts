@@ -6,4 +6,7 @@ export { VideoFeedProvider } from './components/VideoContext';
 export { CameraControlProvider } from './components/CameraContext';
 export { CameraControl } from './camera';
 export { CompressedImageParser, VideoFeed } from './video';
+export { PlanProvider, type PlanServices } from './components/PlanContext';
+export { SAMPLE_SCENE_LAYOUT } from './domain/workcellLayout';
+export { PoseStampedParser, PoseTracker, UnityLink, UnityTopDownMapper } from './link';
 export type { LiveSnapshot } from './presentation/types';

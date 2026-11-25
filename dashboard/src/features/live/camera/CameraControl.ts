@@ -1,5 +1,5 @@
 import type { UnityCameraConfig } from '../../../config/env';
-import { browserTimers, type RosbridgeClient, type Timers } from '../../../shared/rosbridge';
+import { browserTimers, type Timers, type TopicSink } from '../../../shared/rosbridge';
 import { HOME_VIEW, pan, rotate, toTwist, zoom, type OrbitView } from './OrbitView';
 
 /**
@@ -13,7 +13,7 @@ export class CameraControl {
 
   constructor(
     private readonly config: UnityCameraConfig,
-    private readonly client: RosbridgeClient,
+    private readonly client: TopicSink,
     private readonly timers: Timers = browserTimers,
   ) {
     if (config.enabled) client.advertise(config.topic, config.type);

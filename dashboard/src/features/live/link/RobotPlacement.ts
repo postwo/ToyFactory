@@ -1,4 +1,5 @@
 import type { Vec2 } from '../../../shared/lib/math';
+import type { RosPose } from './PoseParser';
 
 /** 평면도 좌표(m, y 아래쪽)에서의 LIMO 위치와 방향(rad) */
 export interface RobotPlacement {
@@ -12,3 +13,8 @@ export interface RobotPoseSource {
 }
 
 export const NO_POSE_SOURCE: RobotPoseSource = { current: () => null };
+
+/** ROS 좌표를 평면도 좌표로 바꾸는 경계 */
+export interface PlanMapper {
+  toPlan(pose: RosPose): RobotPlacement;
+}

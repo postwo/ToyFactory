@@ -1,4 +1,4 @@
-import { clamp, ease, lerp, lerpVec, toDegrees, type Vec2 } from '../../../shared/lib/math';
+import { clamp, ease, lerp, lerpVec, type Vec2 } from '../../../shared/lib/math';
 import { ARM_BASE, SHELF, STATION_WAREHOUSE } from './world';
 
 export type ArmTarget = 'home' | 'aboveSlot' | 'slot' | 'aboveTray' | 'tray';
@@ -25,22 +25,10 @@ export interface ArmPose {
   readonly program: ArmProgram | null;
 }
 
-export interface JointSolution {
-  readonly shoulder: Vec2;
-  readonly elbow: Vec2;
-  readonly wrist: Vec2;
-  readonly q2: number;
-  readonly q3: number;
-}
-
 const frame = (at: number, target: ArmTarget, grip: number, label: string): Keyframe => ({ at, target, grip, label });
 
-/** MoveIt 2 로 움직이는 2링크 로봇팔: 키프레임 보간과 역기구학 */
+/** MoveIt 2 로 움직이는 로봇팔의 동작 순서: 키프레임 보간 */
 export class RobotArm {
-  static readonly SHOULDER: Vec2 = [0, 0.34];
-  static readonly UPPER = 0.34;
-  static readonly FORE = 0.32;
-  static readonly GRIPPER = 0.10;
   static readonly LEVELS: readonly number[] = [0.42, 0.23, 0.04];
   static readonly SHELF_X = -0.40;
   static readonly TRAY_X = 0.56;
@@ -122,23 +110,4 @@ export class RobotArm {
     };
   }
 
-  /** 그리퍼 끝 위치에서 어깨·팔꿈치 각도를 구합니다(팔꿈치는 위로). */
-  solve(tip: Vec2): JointSolution {
-    const { SHOULDER: S, UPPER: L1, FORE: L2, GRIPPER } = RobotArm;
-    const wrist: Vec2 = [tip[0], tip[1] + GRIPPER];
-    const dx = wrist[0] - S[0], dy = wrist[1] - S[1];
-    const d = Math.min(Math.hypot(dx, dy), L1 + L2 - 0.001);
-    const a = Math.atan2(dy, dx);
-    const b = Math.acos((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d));
-    const up: Vec2 = [S[0] + L1 * Math.cos(a + b), S[1] + L1 * Math.sin(a + b)];
-    const down: Vec2 = [S[0] + L1 * Math.cos(a - b), S[1] + L1 * Math.sin(a - b)];
-    const elbow = up[1] > down[1] ? up : down;
-    const q2 = Math.atan2(elbow[1] - S[1], elbow[0] - S[0]);
-    return { shoulder: S, elbow, wrist, q2, q3: Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]) - q2 };
-  }
-
-  /** 평면도에서 본 J1 회전각(도) */
-  yawDegrees(pose: ArmPose): number {
-    return toDegrees(Math.atan2(pose.plan[1] - ARM_BASE[1], pose.plan[0] - ARM_BASE[0]));
-  }
 }

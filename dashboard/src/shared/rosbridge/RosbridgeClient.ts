@@ -1,5 +1,6 @@
 import { Store } from '../lib/Store';
 import type { ChannelFactory, MessageChannel } from './MessageChannel';
+import type { TopicSink, TopicSource } from './ports';
 import { browserTimers, type Timers } from './Timers';
 
 export type ConnectionState = 'idle' | 'connecting' | 'open' | 'closed';
@@ -22,7 +23,7 @@ interface Subscriber {
  * rosbridge v2 프로토콜(JSON)의 구독과 발행만 구현한 클라이언트.
  * 끊기면 일정 간격으로 다시 붙고, 다시 붙으면 구독과 발행 등록을 자동으로 복원합니다.
  */
-export class RosbridgeClient {
+export class RosbridgeClient implements TopicSource, TopicSink {
   readonly state = new Store<ConnectionState>('idle');
 
   private readonly subscribers = new Set<Subscriber>();

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { RosbridgeClient, type Timers } from '../../../shared/rosbridge';
 import { FakeChannel } from '../../../shared/rosbridge/testDoubles';
-import { CoordinateMapper } from './CoordinateMapper';
 import { PoseStampedParser } from './PoseStampedParser';
 import { PoseTracker } from './PoseTracker';
 import { UnityLink } from './UnityLink';
+import { UnityTopDownMapper } from './UnityTopDownMapper';
 
 const quaternionOfYaw = (yaw: number) => ({ x: 0, y: 0, z: Math.sin(yaw / 2), w: Math.cos(yaw / 2) });
 const poseMessage = (x: number, y: number, yaw: number) => ({
@@ -33,18 +33,20 @@ describe('PoseStampedParser', () => {
   });
 });
 
-describe('CoordinateMapper', () => {
-  it('원점을 더하고 y 와 방향의 부호를 뒤집는다', () => {
-    const mapper = new CoordinateMapper({ originX: 2, originY: 1, yawOffsetDeg: 0 });
-    const placement = mapper.toPlan({ x: 1, y: 0.5, yaw: 0.3 });
-    expect(placement.at[0]).toBeCloseTo(3);
-    expect(placement.at[1]).toBeCloseTo(0.5);
-    expect(placement.heading).toBeCloseTo(-0.3);
+describe('UnityTopDownMapper', () => {
+  const mapper = new UnityTopDownMapper();
+
+  it('씬의 LIMO 초기 위치를 같은 자리, 왼쪽 방향으로 옮긴다', () => {
+    // Unity (x 1.3, z -0.643, yaw -90) 를 FLU 로 보낸 값
+    const placement = mapper.toPlan({ x: -0.643, y: -1.3, yaw: Math.PI / 2 });
+    expect(placement.at[0]).toBeCloseTo(1.3);
+    expect(placement.at[1]).toBeCloseTo(0.643);
+    expect(Math.cos(placement.heading)).toBeCloseTo(-1);
+    expect(Math.sin(placement.heading)).toBeCloseTo(0);
   });
 
-  it('방향 보정 각도를 더한다', () => {
-    const mapper = new CoordinateMapper({ originX: 0, originY: 0, yawOffsetDeg: 90 });
-    expect(mapper.toPlan({ x: 0, y: 0, yaw: 0 }).heading).toBeCloseTo(Math.PI / 2);
+  it('Unity 앞쪽(+z)을 보면 화면 위를 향한다', () => {
+    expect(mapper.toPlan({ x: 0, y: 0, yaw: 0 }).heading).toBeCloseTo(-Math.PI / 2);
   });
 });
 
@@ -105,7 +107,7 @@ function setupLink(enabled: boolean) {
     settings,
     client,
     new PoseStampedParser(),
-    new CoordinateMapper({ originX: 0, originY: 0, yawOffsetDeg: 0 }),
+    new UnityTopDownMapper(),
     new PoseTracker({ staleMs: 1000, maxExtrapolateMs: 150 }),
     () => clock.now,
     NO_TIMERS,
@@ -135,7 +137,8 @@ describe('UnityLink', () => {
     expect(link.state.getSnapshot()).toBe('waiting');
     publish(channel, 1);
     expect(link.state.getSnapshot()).toBe('live');
-    expect(link.current(0)?.at[0]).toBeCloseTo(1);
+    // ROS x(Unity 앞쪽) 1 m 는 평면도에서 위로 1 m
+    expect(link.current(0)?.at[1]).toBeCloseTo(-1);
     clock.now = 2000;
     channel.handlers.onMessage('{}');
     expect(link.current(clock.now)).toBeNull();

@@ -1,5 +1,8 @@
 import { loadConfig, type AppConfig } from '../config/env';
-import { CameraControl, CompressedImageParser, SimulationEngine, VideoFeed } from '../features/live';
+import {
+  CameraControl, CompressedImageParser, PoseStampedParser, PoseTracker, SAMPLE_SCENE_LAYOUT, SimulationEngine, UnityLink, UnityTopDownMapper,
+  VideoFeed, type PlanServices,
+} from '../features/live';
 import { LlmService } from '../features/llm';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
 import { ThemePalette } from '../shared/theme/ThemePalette';
@@ -9,6 +12,8 @@ export class AppServices {
   readonly palette: ThemePalette;
   readonly unityVideo: VideoFeed;
   readonly unityCamera: CameraControl;
+  readonly plan: PlanServices;
+  private readonly unityPose: UnityLink;
   readonly engine: SimulationEngine;
   private readonly rosbridge: RosbridgeClient;
   readonly llm: LlmService;
@@ -22,6 +27,9 @@ export class AppServices {
     this.unityVideo = new VideoFeed(config.unityVideo, this.rosbridge, new CompressedImageParser());
     this.unityVideo.start();
     this.unityCamera = new CameraControl(config.unityCamera, this.rosbridge);
+    this.unityPose = new UnityLink(unity, this.rosbridge, new PoseStampedParser(), new UnityTopDownMapper(), new PoseTracker(unity));
+    this.unityPose.start();
+    this.plan = { pose: this.unityPose, layout: SAMPLE_SCENE_LAYOUT };
     if (unity.enabled) this.rosbridge.start();
     this.llm = new LlmService(config);
   }
@@ -30,6 +38,7 @@ export class AppServices {
     this.engine.stop();
     this.unityVideo.dispose();
     this.unityCamera.dispose();
+    this.unityPose.dispose();
     this.rosbridge.stop();
     this.palette.dispose();
   }

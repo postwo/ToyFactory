@@ -1,6 +1,6 @@
 import type { UnityVideoConfig } from '../../../config/env';
 import { Store } from '../../../shared/lib/Store';
-import { browserTimers, type RosbridgeClient, type Timers } from '../../../shared/rosbridge';
+import { browserTimers, type Timers, type TopicSource } from '../../../shared/rosbridge';
 import { resolveLinkState, type UnityLinkState } from '../link';
 import type { FrameParser, VideoFrame } from './FrameParser';
 
@@ -8,7 +8,7 @@ export type VideoSettings = Pick<UnityVideoConfig, 'enabled' | 'topic' | 'type' 
 
 /**
  * Unity 카메라 영상 토픽 하나를 받아 마지막 프레임을 보관합니다.
- * 연결은 위치 연동(UnityLink)과 같은 RosbridgeClient 를 나눠 쓰므로 연결을 켜고 끄지 않고 구독만 합니다.
+ * 연결은 위치 연동(UnityLink)과 같은 연결을 나눠 쓰므로 연결을 켜고 끄지 않고 구독만 합니다.
  * 토픽 하나당 VideoFeed 하나이므로, 카메라를 늘릴 때는 설정만 다르게 해서 하나 더 만들면 됩니다.
  */
 export class VideoFeed {
@@ -22,7 +22,7 @@ export class VideoFeed {
 
   constructor(
     private readonly settings: VideoSettings,
-    private readonly client: RosbridgeClient,
+    private readonly client: TopicSource,
     private readonly parser: FrameParser,
     private readonly now: () => number = () => performance.now(),
     private readonly timers: Timers = browserTimers,
