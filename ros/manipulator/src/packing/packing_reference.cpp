@@ -52,7 +52,9 @@ bool read_numbers(const std::string& text, std::size_t at, double* out, std::siz
 bool read_field(const std::string& text, const std::string& key, double& out,
                 std::size_t from = 0, std::size_t until = std::string::npos) {
   const auto at = field(text, key, from, until);
-  return at && read_number(text, *at, out);
+  if (!at) return false;
+  std::size_t pos = *at;
+  return read_number(text, pos, out);
 }
 
 bool in_range(double value, double limit) {
