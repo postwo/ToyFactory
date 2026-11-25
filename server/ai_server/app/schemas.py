@@ -74,3 +74,10 @@ class AnalyzeResponse(BaseModel):
     escalated: bool                # 넘김 조건에 걸렸는지
     escalation_reasons: list[str]
     attempts: list[Attempt]
+
+
+class ChatRequest(BaseModel):
+    """대시보드 Claude Code 탭 질문 (POST /chat)"""
+    run: str = Field(min_length=1, max_length=128)
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: str | None = Field(default=None, max_length=64)
