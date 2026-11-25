@@ -10,7 +10,7 @@ const ROUTES: ReadonlyArray<{ readonly id: Route; readonly label: string }> = [
   { id: 'claude', label: 'Claude Code' },
 ];
 
-function Composer() {
+function Composer({ stored }: { readonly stored: boolean }) {
   const llm = useLlm();
   const { route } = useLlmState();
   const [text, setText] = useState('');
@@ -37,7 +37,11 @@ function Composer() {
       <label className="k" htmlFor="llm-msg">질문</label>
       <textarea id="llm-msg" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown} placeholder="예: 라인 실패율이 오른 구간의 조도 값도 같이 봐줘" />
       <div className="comprow">
-        <span className="composer-note">LLM은 로봇에 명령하지 않습니다. 코드 수정은 Claude Code가 계획을 보여주고 승인한 뒤에만 합니다.</span>
+        <span className="composer-note">
+          {stored
+            ? 'LLM은 로봇에 명령하지 않습니다. Claude Code는 읽기 전용이라 코드를 고치지 않고, 수정 요청에는 계획만 답합니다.'
+            : 'LLM은 로봇에 명령하지 않습니다. 코드 수정은 Claude Code가 계획을 보여주고 승인한 뒤에만 합니다.'}
+        </span>
         <button className="btn primary" type="button" onClick={submit}>보내기</button>
       </div>
     </div>
@@ -67,7 +71,7 @@ export function ChatSheet() {
       <div className="thread" ref={threadRef} aria-live="polite">
         <ThreadList messages={messages} onDecide={(id, approve) => void llm.decide(id, approve)} />
       </div>
-      <Composer />
+      <Composer stored={run?.stored ?? false} />
     </section>
   );
 }

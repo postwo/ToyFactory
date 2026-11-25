@@ -1,5 +1,5 @@
 import type { AiServerConfig } from '../../../config/env';
-import type { StoredRunDetail, StoredRunItem } from '../model/types';
+import type { ClaudeReply, StoredRunDetail, StoredRunItem } from '../model/types';
 import { HttpClient } from './HttpClient';
 
 export interface AiServerHealth {
@@ -11,7 +11,11 @@ export interface AiServerHealth {
 
 /** 이 PC 의 AI 서버(server/ai_server)에 저장된 분석 결과. 읽기만 합니다. */
 export class AiServerClient extends HttpClient {
-  constructor(host: () => string, private readonly config: Pick<AiServerConfig, 'token' | 'timeoutMs'>, private readonly probeTimeoutMs: number) {
+  constructor(
+    host: () => string,
+    private readonly config: Pick<AiServerConfig, 'token' | 'timeoutMs' | 'chatTimeoutMs'>,
+    private readonly probeTimeoutMs: number,
+  ) {
     super(host);
   }
 
@@ -26,6 +30,16 @@ export class AiServerClient extends HttpClient {
 
   getRun(name: string): Promise<StoredRunDetail> {
     return this.authorizedJson(`/runs/${encodeURIComponent(name)}`, this.config.timeoutMs);
+  }
+
+  /** 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, POST /chat). session_id 가 있으면 대화를 이어간다. */
+  async chat(run: string, message: string, sessionId: string | null): Promise<ClaudeReply> {
+    const response = await this.request('/chat', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run, message, session_id: sessionId }),
+    }, this.config.chatTimeoutMs);
+    return (await response.json()) as ClaudeReply;
   }
 
   /** 토큰 없이 부를 수 있다. Claude Code 사용 가능 여부도 여기서 본다. */

@@ -51,6 +51,8 @@ export interface AiServerConfig {
   /** GLR_AI_TOKEN 과 같은 값. 비어 있으면 결과를 읽지 못합니다. */
   readonly token: string;
   readonly timeoutMs: number;
+  /** Claude Code 질문은 오래 걸린다 (대기열 + claude -p) */
+  readonly chatTimeoutMs: number;
 }
 
 export interface AnalysisConfig {
@@ -127,6 +129,7 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       host: env.optionalString('VITE_AI_SERVER_HOST', 'http://127.0.0.1:8001'),
       token: env.optionalString('VITE_AI_SERVER_TOKEN'),
       timeoutMs: env.number('VITE_PROBE_TIMEOUT_MS') * 3,
+      chatTimeoutMs: env.number('VITE_BRIDGE_TIMEOUT_MS'),
     },
     analysis: {
       demoMode: env.boolean('VITE_DEMO_MODE'),

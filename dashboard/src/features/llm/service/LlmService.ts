@@ -48,7 +48,7 @@ export interface LlmState {
 
 const MESSAGES = {
   demoHint: '시연 모드에서는 저장된 예시 응답을 재생합니다. 실제로 연결하려면 이 페이지를 PC 2에서 열고 시연 모드를 끄세요.',
-  connected: 'Ollama 와 AI 서버가 연결되었습니다. 주소나 모델을 바꾸면 다시 연결 확인을 누르세요. 화면에서 Claude Code 에 질문·수정 요청하려면 claude_bridge.py 가 필요합니다(아직 없음).',
+  connected: 'Ollama 와 AI 서버가 연결되었습니다. 주소나 모델을 바꾸면 다시 연결 확인을 누르세요. Claude Code 탭 질문은 AI 서버가 읽기 전용으로 처리합니다(수정 요청에는 계획만 답함).',
   storedLoaded: (n: number) => `AI 서버에서 저장된 분석 결과 ${n}건을 읽었습니다. 분석을 다시 하려면 터미널에서 python3 -m analysis.analyze runs/<실행> 을 실행한 뒤 "결과 새로 읽기"를 누르세요.`,
   storedFailed: (why: string) => `AI 서버에서 분석 결과를 읽지 못했습니다 (${why}). server/ai_server 를 띄웠는지, .env 의 VITE_AI_SERVER_TOKEN 이 GLR_AI_TOKEN 과 같은지 확인하세요.`,
   noToken: 'VITE_AI_SERVER_TOKEN 이 비어 있어 저장된 분석 결과를 읽을 수 없습니다. .env 에 GLR_AI_TOKEN 과 같은 값을 넣고 대시보드를 다시 띄우세요.',
@@ -81,7 +81,7 @@ export class LlmService {
     this.ollama = new OllamaClient(() => ({ host: this.settings.ollamaHost, model: this.settings.model }), config.ollama, probe);
     this.bridge = new BridgeClient(() => this.settings.bridgeHost, config.bridge.timeoutMs, probe);
     this.aiServer = new AiServerClient(() => this.settings.aiServerHost, config.aiServer, probe);
-    this.liveBackend = new LiveBackend(this.ollama, this.bridge);
+    this.liveBackend = new LiveBackend(this.ollama, this.bridge, this.aiServer);
     this.store = new Store<LlmState>({
       settings: { ollamaHost: config.ollama.host, model: config.ollama.model, bridgeHost: config.bridge.host, aiServerHost: config.aiServer.host, demo: config.analysis.demoMode },
       runs: [],
@@ -220,6 +220,7 @@ export class LlmService {
     } else {
       await this.askBackend(index, 'Claude Code', '응답 실패', '', async () => {
         const { value, ms } = await this.backend.askClaude(run, question);
+        run.session = value.session ?? run.session;   // 다음 질문은 같은 대화로 이어간다
         return Messages.claude(value, ms);
       });
     }
