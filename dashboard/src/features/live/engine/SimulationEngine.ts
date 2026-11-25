@@ -5,7 +5,7 @@ import { AutoPresenter } from '../presentation/AutoPresenter';
 import { InstrumentPanel } from '../presentation/Instrument';
 import { AUTO_INSTRUMENTS } from '../presentation/instrumentSpecs';
 import { TopicMonitor } from '../presentation/TopicMonitor';
-import type { ArmScene, LiveSnapshot } from '../presentation/types';
+import type { LiveSnapshot } from '../presentation/types';
 import { AutoSimulation } from '../simulation/AutoSimulation';
 import { SimContext } from '../simulation/SimContext';
 
@@ -37,7 +37,7 @@ export class SimulationEngine {
     const histories = new HistoryStore(SimulationEngine.HISTORY_LENGTH);
     const topics = new TopicMonitor();
     this.auto = new AutoSimulation(this.ctx, arm);
-    this.autoPresenter = new AutoPresenter(this.ctx, this.auto, arm, new InstrumentPanel(AUTO_INSTRUMENTS, histories), topics);
+    this.autoPresenter = new AutoPresenter(this.ctx, this.auto, new InstrumentPanel(AUTO_INSTRUMENTS, histories), topics);
     this.live = new Store(this.autoPresenter.present(this.paused));
   }
 
@@ -68,8 +68,6 @@ export class SimulationEngine {
       this.frameListeners.delete(listener);
     };
   };
-
-  readonly armScene = (): ArmScene => this.autoPresenter.armScene();
 
   private publish(): void {
     this.live.set(this.autoPresenter.present(this.paused));

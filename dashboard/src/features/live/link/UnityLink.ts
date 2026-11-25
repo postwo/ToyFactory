@@ -1,11 +1,11 @@
 import type { UnityLinkConfig } from '../../../config/env';
 import { Store } from '../../../shared/lib/Store';
-import { browserTimers, type RosbridgeClient, type Timers } from '../../../shared/rosbridge';
-import type { CoordinateMapper } from './CoordinateMapper';
+import { browserTimers, type Timers, type TopicSource } from '../../../shared/rosbridge';
 import { resolveLinkState, type UnityLinkState } from './linkState';
+import type { PoseFeed } from './PoseFeed';
 import type { PoseParser } from './PoseParser';
 import type { PoseTracker } from './PoseTracker';
-import type { RobotPlacement, RobotPoseSource } from './RobotPlacement';
+import type { PlanMapper, RobotPlacement } from './RobotPlacement';
 
 export type LinkSettings = Pick<
   UnityLinkConfig,
@@ -14,10 +14,10 @@ export type LinkSettings = Pick<
 
 /**
  * Unity 가 /sim/ground_truth 로 내보내는 LIMO 위치를 받아 평면도에 건네는 어댑터.
- * 연결(RosbridgeClient) → 해석(PoseParser) → 좌표 변환(CoordinateMapper) → 보간(PoseTracker) 순으로 이어 줍니다.
+ * 연결(TopicSource) → 해석(PoseParser) → 좌표 변환(PlanMapper) → 보간(PoseTracker) 순으로 이어 줍니다.
  * 연결 자체를 켜고 끄는 일은 하지 않습니다. 같은 연결을 영상 수신(VideoFeed)과 나눠 쓰기 때문입니다.
  */
-export class UnityLink implements RobotPoseSource {
+export class UnityLink implements PoseFeed {
   readonly state: Store<UnityLinkState>;
 
   private stopTimer: (() => void) | null = null;
@@ -26,15 +26,20 @@ export class UnityLink implements RobotPoseSource {
 
   constructor(
     private readonly settings: LinkSettings,
-    private readonly client: RosbridgeClient,
+    private readonly client: TopicSource,
     private readonly parser: PoseParser,
-    private readonly mapper: CoordinateMapper,
+    private readonly mapper: PlanMapper,
     private readonly tracker: PoseTracker,
     private readonly now: () => number = () => performance.now(),
     private readonly timers: Timers = browserTimers,
   ) {
     this.state = new Store<UnityLinkState>(this.resolve());
     this.stopListening = client.state.subscribe(() => this.refresh());
+  }
+
+  /** 화면 제목 옆에 보여 줄 구독 토픽 이름 */
+  get topic(): string {
+    return this.settings.groundTruthTopic;
   }
 
   start(): void {

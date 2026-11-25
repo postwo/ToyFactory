@@ -1,5 +1,4 @@
 import type { Tone } from '../../../shared/ui/tone';
-import type { ArmPose, JointSolution } from '../domain/RobotArm';
 import type { PriorityKey, StateCode } from '../domain/vocabulary';
 import type { StateEvent } from '../simulation/EventLog';
 import type { InstrumentReading } from './Instrument';
@@ -48,19 +47,8 @@ export interface FlowStepView {
   readonly progress: number;
 }
 
-export type ArmStatus = 'IDLE' | 'BUSY' | 'DONE' | 'FAILED';
-
-export interface ArmView {
-  readonly status: ArmStatus;
-  readonly tone: Tone;
-  readonly step: string;
-  readonly slot: string;
-  readonly joints: { readonly yaw: string; readonly shoulder: string; readonly elbow: string; readonly grip: string };
-}
-
 export interface LivePanel {
   readonly flow: readonly FlowStepView[];
-  readonly arm: ArmView;
 }
 
 export interface LiveSnapshot {
@@ -78,16 +66,3 @@ export interface LiveSnapshot {
   readonly priority: PriorityKey | null;
   readonly panel: LivePanel;
 }
-
-/* ───── 캔버스 용 장면 (매 프레임) ───── */
-
-export interface ArmScene {
-  readonly pose: ArmPose;
-  readonly joints: JointSolution;
-  readonly shelf: readonly number[];
-  readonly slot: number;
-  readonly cargo: boolean;
-  readonly docked: boolean;
-  readonly lowerGuide: boolean;
-}
-
