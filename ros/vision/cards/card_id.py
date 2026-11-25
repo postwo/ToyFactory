@@ -20,7 +20,7 @@
   python3 card_id.py 사진.jpg --show            # 찾은 카드 테두리를 그려 화면에 띄움
   python3 card_id.py --selftest                 # 기준 그림을 돌리고·줄이고·기울이고·흐리게 한 가짜 영상으로 인식률 점검
   python3 card_id.py --camera 4 --save d435_test/run1   # D435 컬러(/dev/video4)에서 바로 인식 (3프레임 일치하면 확정)
-  python3 card_id.py --camera 4 --live          # 화면에 인식 결과를 실시간으로 겹쳐 봄 (q 종료, s 프레임 저장)
+  python3 card_id.py --camera 4 --live          # 화면에 인식 결과를 실시간으로 겹쳐 봄 (q 종료, s 프레임 저장, p 처리 전/후 전환)
 
 다른 코드에서 쓸 때
   from card_id import CardIdentifier
@@ -33,8 +33,10 @@
   - 영상 속 카드 세로가 MIN_CARD_PX(300px) 보다 작으면 "모름"이 많아진다 (틀리게 답하지는 않음).
   - 영상에 카드가 한 장만 있다고 가정한다.
   - 한 장 인식에 약 0.5초 걸린다 (40면과 모두 맞춰 봄).
-  - D435 컬러의 기본 설정(선명도 50, 대비 50, 감마 300)은 영상이 뿌옇다. 카메라 모드에서는 CAMERA_SETTINGS 로
-    바꿔 쓰고 끝나면 원래 값으로 되돌린다 (2026-11-25 card_20_b 시험: 기본값 inlier 0 → 설정 후 20~25).
+  - D435 컬러의 기본 설정(선명도 50, 대비 50, 감마 300)은 영상이 뿌옇다. 카메라 설정은 바꾸지 않는다
+    (설정이 카메라에 남아 팀의 YOLO 인식에 영향을 줄 수 있고, 실제 운영에서는 realsense 노드가 카메라를 잡는다).
+    대신 인식 직전에 enhance() 로 밝기 범위를 늘리고 선명하게 한다
+    (2026-11-25 card_20_b 기본 설정 영상 3장: 처리 전 inlier 0 → 처리 후 3장 모두 정답, SIFT 25~26 또는 색 대조 비율 1.72).
   - 색 대조 기준값(COLOR_*)은 card_20_b 한 장의 D435 영상으로만 정했다. 다른 카드로 더 시험할 것.
 """
 import argparse
@@ -70,8 +72,19 @@ COLOR_L_WEIGHT = 0.3     # 밝기(L) 차이는 조명 영향이 커서 색(a, b)
 COLOR_MAX_DIST = 25.0
 COLOR_MIN_RATIO = 1.3
 
-# D435 컬러(UVC) 설정. 기본값은 영상이 뿌옇다 (선명도 지표 8 → 이 설정에서 126).
-CAMERA_SETTINGS = {"SHARPNESS": 100, "CONTRAST": 80, "GAMMA": 200}
+# 인식 전 영상 처리 (enhance). D435 기본 설정 영상은 뿌옇다 (선명도 지표 6 → 처리 후 128).
+STRETCH_PCT = (1, 99)    # 밝기 하위 1% 를 검정, 상위 1% 를 흰색으로 늘린다 (뿌연 회색 막 제거)
+SHARPEN_SIGMA = 2.0      # 언샤프 마스크: 이 크기로 흐린 영상을 빼서 윤곽을 강조한다 [px]
+SHARPEN_AMOUNT = 1.5
+
+
+def enhance(bgr: np.ndarray) -> np.ndarray:
+    """인식용 영상 처리: 밝기 범위 늘리기 + 선명하게 (언샤프 마스크). 원본은 바꾸지 않고 새 영상을 돌려준다."""
+    sample = bgr[::4, ::4]  # 백분위는 줄인 영상으로 구해도 같다 (속도)
+    lo, hi = np.percentile(sample, STRETCH_PCT)
+    out = np.clip((bgr.astype(np.float32) - lo) * (255.0 / max(hi - lo, 1.0)), 0, 255).astype(np.uint8)
+    blur = cv2.GaussianBlur(out, (0, 0), SHARPEN_SIGMA)
+    return cv2.addWeighted(out, 1 + SHARPEN_AMOUNT, blur, -SHARPEN_AMOUNT, 0)
 
 
 @dataclass
@@ -137,6 +150,7 @@ class CardIdentifier:
         return int(mask.sum()), quad.reshape(4, 2)
 
     def identify(self, bgr: np.ndarray) -> CardResult:
+        bgr = enhance(bgr)
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if bgr.ndim == 3 else bgr
         scale = min(1.0, QUERY_MAX / max(gray.shape[:2]))
         if scale < 1.0:
@@ -228,30 +242,14 @@ def color_distance(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def open_camera(device: int):
-    """D435 컬러(/dev/video<device>)를 1920x1080 으로 열고 CAMERA_SETTINGS 를 적용한다.
-
-    (cap, 원래 설정) 을 돌려준다. 끝나면 close_camera 로 원래 설정을 되돌릴 것
-    (UVC 설정은 카메라에 남아서 팀의 다른 카메라 코드에 영향을 줄 수 있다). 못 열면 (None, {}).
-    """
+    """D435 컬러(/dev/video<device>)를 1920x1080 으로 연다. 카메라 설정은 바꾸지 않는다. 못 열면 None."""
     cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
     if not cap.isOpened():
         print(f"카메라 /dev/video{device} 를 열 수 없음")
-        return None, {}
+        return None
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-    original = {}
-    for key, value in CAMERA_SETTINGS.items():
-        prop = getattr(cv2, f"CAP_PROP_{key}")
-        original[key] = cap.get(prop)
-        if not cap.set(prop, value):
-            print(f"  주의: 카메라 설정 {key}={value} 실패")
-    return cap, original
-
-
-def close_camera(cap, original: dict) -> None:
-    for key, value in original.items():
-        cap.set(getattr(cv2, f"CAP_PROP_{key}"), value)
-    cap.release()
+    return cap
 
 
 def selftest(ident: CardIdentifier, trials: int, seed: int, verbose: bool = False) -> int:
@@ -304,7 +302,7 @@ def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int,
     처음 warmup 장은 버린다 (D435 는 켠 직후 화이트밸런스가 맞지 않아 초록빛이다, 약 3초).
     save_dir 을 주면 인식에 쓴 프레임을 저장한다 (나중에 다시 돌려 보기용).
     """
-    cap, original = open_camera(device)
+    cap = open_camera(device)
     if cap is None:
         return None
     try:
@@ -334,19 +332,21 @@ def read_from_camera(ident: CardIdentifier, device: int, frames: int, need: int,
                     return r
         return None
     finally:
-        close_camera(cap, original)
+        cap.release()
 
 
 def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
     """카메라 화면을 띄우고 인식 결과(카드 테두리, 카드 이름, 사이클 1 순서)를 실시간으로 겹쳐 보여 준다.
 
     인식은 한 번에 약 0.5초 걸려서 화면이 끊기지 않도록 별도 스레드에서 가장 최근 프레임만 인식한다.
-    키: q 종료, s 지금 프레임을 save_dir 에 저장 (live_NNN.jpg 원본 + live_NNN_view.jpg 결과 글자가 겹친 화면).
+    키: q 종료, s 지금 프레임을 save_dir 에 저장 (live_NNN.jpg 원본 + live_NNN_view.jpg 결과 글자가 겹친 화면),
+        p 화면을 처리 전(원본) / 처리 후(enhance, 인식에 실제로 쓰는 영상) 로 전환. 인식은 어느 쪽이든 처리 후 영상으로 한다.
     """
     import threading
-    cap, original = open_camera(device)
+    cap = open_camera(device)
     if cap is None:
         return 1
+    show_enhanced = False
     lock = threading.Lock()
     state = {"frame": None, "result": None, "stop": False}
 
@@ -363,7 +363,7 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
 
     th = threading.Thread(target=worker, daemon=True)
     th.start()
-    win = "card_id live (q: quit, s: save)"
+    win = "card_id live (q: quit, s: save, p: original/processed)"
     try:
         while True:
             ok, frame = cap.read()
@@ -373,7 +373,7 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
             with lock:
                 state["frame"] = frame
                 r = state["result"]
-            view = frame.copy()
+            view = enhance(frame) if show_enhanced else frame.copy()
             if r is not None and r.confident and r.corners is not None:
                 cv2.polylines(view, [r.corners.astype(np.int32)], True, (0, 0, 255), 5)
                 cv2.circle(view, tuple(r.corners[2].astype(int)), 18, (0, 255, 0), -1)  # 번호 쪽 꼭짓점
@@ -388,6 +388,7 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
                 color = (0, 0, 220)
             else:
                 lines, color = ["..."], (128, 128, 128)
+            lines.append("view: PROCESSED (p)" if show_enhanced else "view: ORIGINAL (p)")
             for i, t in enumerate(lines):
                 y = 60 + 55 * i
                 cv2.putText(view, t, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (255, 255, 255), 8)
@@ -396,6 +397,8 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 return 0
+            if key == ord("p"):
+                show_enhanced = not show_enhanced
             if key == ord("s"):
                 save_dir.mkdir(parents=True, exist_ok=True)
                 path = save_dir / f"live_{len(list(save_dir.glob('live_[0-9][0-9][0-9].jpg'))):03d}.jpg"
@@ -405,7 +408,7 @@ def live_view(ident: CardIdentifier, device: int, save_dir: Path) -> int:
     finally:
         state["stop"] = True
         th.join(timeout=2)
-        close_camera(cap, original)
+        cap.release()
         cv2.destroyAllWindows()
 
 
