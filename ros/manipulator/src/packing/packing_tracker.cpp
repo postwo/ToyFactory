@@ -55,12 +55,16 @@ std::vector<Candidate> candidates(const cv::Mat& hsv, const cv::Vec3b& color, in
 std::optional<Candidate> track_near(const cv::Mat& hsv, const cv::Point2d& center,
                                     const cv::Vec3b& color, int min_area,
                                     const OpposingHues& opposing) {
+  // Search radius scales with the image width (tuned at 640 px): at a higher resolution
+  // the same lid motion covers more pixels.
+  const double scale = std::max(1.0, hsv.cols / 640.0);
+  const int half = cvRound(45 * scale);
   const cv::Point rounded(cvRound(center.x), cvRound(center.y));
-  const cv::Rect roi = cv::Rect(rounded.x - 45, rounded.y - 45, 91, 91)
+  const cv::Rect roi = cv::Rect(rounded.x - half, rounded.y - half, 2 * half + 1, 2 * half + 1)
       & cv::Rect(0, 0, hsv.cols, hsv.rows);
   if (roi.empty()) return std::nullopt;
   std::optional<Candidate> closest;
-  double limit = 35.0;
+  double limit = 35.0 * scale;
   for (const auto& local : candidates(hsv(roi), color, min_area, opposing)) {
     const auto point = local.center + cv::Point2d(roi.tl());
     const double distance = cv::norm(point - center);

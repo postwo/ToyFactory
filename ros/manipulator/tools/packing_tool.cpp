@@ -70,8 +70,10 @@ double ToDouble(const fr5::CommandLine& cli, const std::string& name) {
 
 // V4L2 로 열고 해상도를 정한다. 기본 백엔드(GStreamer)는 최대 해상도로 열려 프레임이 크게
 // 떨어진다. 기준 px 는 해상도에 묶이므로 reference 와 descend 는 같은 해상도로 실행한다.
+// MJPG 로 열면 1280×720 에서도 30 fps 가 나온다 (압축 없는 YUYV 는 10 fps).
 bool OpenCamera(cv::VideoCapture& capture, int index, int width, int height) {
   if (!capture.open(index, cv::CAP_V4L2)) return false;
+  capture.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
   if (width > 0) capture.set(cv::CAP_PROP_FRAME_WIDTH, width);
   if (height > 0) capture.set(cv::CAP_PROP_FRAME_HEIGHT, height);
   std::cout << "카메라 " << index << ": " << capture.get(cv::CAP_PROP_FRAME_WIDTH) << "x"
@@ -475,6 +477,8 @@ class PackingTool {
       DescPose target = center.tcp;
       (probe.axis == 0 ? target.tran.x : probe.axis == 1 ? target.tran.y : target.rpy.rz) +=
           probe.amount;
+      // rz 는 ±180° 로 감싼다 (179.96° + 1.5° 를 181.46° 로 보내면 역운동학이 거부한다).
+      target.rpy.rz = std::remainder(target.rpy.rz, 360.0);
       std::string state;
       if (!OnApproachPath(target, setup.approach, state)) {
         std::cerr << "[오류] " << probe.name << " 목표가 보정 범위(" << AlignRange()
@@ -508,6 +512,7 @@ class PackingTool {
       (probes[i].axis == 0 ? target.tran.x
                            : probes[i].axis == 1 ? target.tran.y : target.rpy.rz) +=
           probes[i].amount;
+      target.rpy.rz = std::remainder(target.rpy.rz, 360.0);
       if (!motion.MoveLinearTo(target, vel)) return 1;
       std::this_thread::sleep_for(settle);
       const auto error = MeasureAlignment(camera, setup.tracker, frames,
@@ -770,6 +775,12 @@ class PackingTool {
     }
     const DescPose start = now.tcp;
     double previous_z = now.tcp.tran.z;
+    const double coarse_step_mm = std::max(step_mm, ToDouble(cli_, "coarse-step"));
+    const double fine_zone_mm = ToDouble(cli_, "fine-zone-mm");
+    if (coarse_step_mm > 10 || !(fine_zone_mm >= 0)) {
+      std::cerr << "[오류] --coarse-step 은 10 mm 이하, --fine-zone-mm 은 0 이상이어야 합니다.\n";
+      return 2;
+    }
     for (int step = 1; step <= max_steps; ++step) {
       // 촬영 → 판정: 움직이기 전에 지금 상태를 본다.
       if (!camera.Grab()) {
@@ -864,7 +875,12 @@ class PackingTool {
 
       // 다음 한 단계를 계획한다. XY·회전은 그대로 두고 Z 만 내린다.
       // 시작 자세(정렬을 마친 자리)에서 XY 2 mm·높이 2 mm·각도 0.5° 안을 벗어나면 멈춘다.
-      const packing::DescentLimits limits{step_mm, 2.0, 2.0, 0.5};
+      // 박스에서 먼 구간은 --coarse-step 으로 빨리 내려가고, 안착 높이 위 --fine-zone-mm 안에서는
+      // --step 으로 촘촘히 본다. 판정 시간(멈춤·촬영)이 단계 수에 비례하기 때문이다.
+      const double this_step = now.tcp.tran.z - seat_z > fine_zone_mm + coarse_step_mm
+                                   ? coarse_step_mm
+                                   : step_mm;
+      const packing::DescentLimits limits{this_step, 2.0, 2.0, 0.5};
       const auto plan = packing::plan_descent_step(ToPackingTcp(now.tcp), ToPackingTcp(start),
                                                    seat_z, limits);
       const std::string plan_state = plan.state;
@@ -916,10 +932,12 @@ int main(int argc, char** argv) {
                 "480")
       .AddValue("min-area", "스티커로 볼 최소 덩어리 크기 [px]", "", "30")
       .AddValue("warmup-frames", "자동 노출이 자리 잡을 때까지 버리는 프레임 수", "", "5")
-      .AddValue("slip-px", "뚜껑 스티커가 이만큼 움직이면 정지 [px] (실측해서 넣는다)", "", "4")
+      .AddValue("slip-px", "뚜껑 스티커가 이만큼 움직이면 정지 [px] (실측해서 넣는다)",
+                "FR5_PACKING_SLIP_PX", "4")
       .AddValue("camera-mount", "카메라 위치: wrist(손목, 뚜껑과 같이 움직임) 또는 fixed(고정)",
                 "FR5_PACKING_CAMERA_MOUNT", "wrist")
-      .AddValue("skew-px", "[fixed] 한 단계에서 뚜껑 좌우 스티커 이동 차이 한도 [px]", "", "4")
+      .AddValue("skew-px", "[fixed] 한 단계에서 뚜껑 좌우 스티커 이동 차이 한도 [px]",
+                "FR5_PACKING_SKEW_PX", "4")
       .AddValue("min-follow", "[fixed] 예상 이동 대비 최소 비율 (아래면 걸림·들림)", "", "0.5")
       .AddValue("max-follow", "[fixed] 예상 이동 대비 최대 비율 (위면 빠짐)", "", "1.8")
       .AddValue("tilt-deg", "[fixed] 한 단계에서 뚜껑 좌우 스티커 선이 도는 각도 한도 [deg]", "", "1")
@@ -936,7 +954,9 @@ int main(int argc, char** argv) {
       .AddValue("max-iterations", "align: 최대 보정 횟수", "", "5")
       .AddValue("align-max-mm", "box_approach 에서 보정으로 옮길 수 있는 XY 거리 [mm]", "", "30")
       .AddValue("align-max-deg", "box_approach 에서 보정으로 돌릴 수 있는 각도 [deg]", "", "8")
-      .AddValue("step", "한 단계 하강량 [mm]", "", "10")
+      .AddValue("step", "한 단계 하강량 [mm] (안착 높이 근처)", "", "10")
+      .AddValue("coarse-step", "박스에서 먼 구간의 한 단계 하강량 [mm] (--step 보다 작으면 --step)", "", "10")
+      .AddValue("fine-zone-mm", "안착 높이 위 이 거리 안에서는 --step 으로 내려간다 [mm]", "", "30")
       .AddValue("max-steps", "최대 하강 단계 수", "", "40")
       .AddValue("settle-ms", "한 단계 뒤 떨림이 잦아들기를 기다리는 시간 [ms]", "", "300")
       .AddValue("approach-pose", "수직 하강 경로의 기준 자세 이름", "", "box_approach")

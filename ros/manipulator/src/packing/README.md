@@ -76,19 +76,19 @@
 
 ## 고정 카메라로 집기부터 안착까지 (현재 방식)
 
-손목에서는 뚜껑과 박스가 안 보여서, 리모 앞의 고정 웹캠(ABKO APC930, `.env` 의 `FR5_PACKING_CAMERA`)으로 본다. `.env` 에 `FR5_PACKING_CAMERA_MOUNT=fixed` 를 둔다. 카메라는 V4L2 640×480(`--width`·`--height`)으로 연다. 기본 백엔드는 2592×1944 로 열려 2.5 fps 까지 떨어진다.
+손목에서는 뚜껑과 박스가 안 보여서, 리모 앞의 고정 웹캠(ABKO APC930, `.env` 의 `FR5_PACKING_CAMERA`)으로 본다. `.env` 에 `FR5_PACKING_CAMERA_MOUNT=fixed` 를 둔다. 카메라는 V4L2·MJPG 1280×720(`.env` 의 `FR5_PACKING_WIDTH`·`HEIGHT`)으로 연다. 기본 백엔드는 2592×1944 로 열려 2.5 fps, 압축 없는 1280×720 은 10 fps 라 MJPG 로 연다(30 fps). 640×480 보다 mm 당 px 가 두 배라 정렬 잡음이 절반이다. px 한도(`FR5_PACKING_SLIP_PX` 16, `FR5_PACKING_SKEW_PX` 8)는 해상도에 비례해 잡는다. 해상도를 바꾸면 기준과 보정 파일은 px 로 저장돼 있으므로 둘 다 다시 잡는다.
 
 ```sh
-./build/pose_tool goto lid_approach --confirm-motion            # lid_grasp 바로 위 200 mm
+./build/pose_tool goto lid_approach --vel=20 --confirm-motion    # lid_grasp 바로 위 200 mm
 ./build/gripper_tool move 100 --vel=50 --force=30 --confirm-motion
-./build/pose_tool goto lid_grasp --vel=5 --confirm-motion
+./build/pose_tool goto lid_grasp --vel=15 --confirm-motion
 ./build/gripper_tool move 5 --vel=50 --force=30 --confirm-motion   # "물체 잡음" 확인
-./build/nudge_tool to --az=160 --vel=5 --confirm-motion            # lid_approach 높이로 수직 상승
-./build/pose_tool goto box_approach --confirm-motion
+./build/nudge_tool to --az=160 --vel=15 --confirm-motion           # lid_approach 높이로 수직 상승
+./build/pose_tool goto box_approach --vel=20 --confirm-motion
 ./build/packing_tool align --vel=5 --show --confirm-motion         # XY 보정
 ./build/packing_tool descend --vel=5 --step=5 --show --confirm-motion
 ./build/gripper_tool move 100 --vel=50 --force=30 --confirm-motion
-./build/nudge_tool to --az=264.3 --vel=5 --confirm-motion
+./build/nudge_tool to --az=264.3 --vel=15 --confirm-motion
 ```
 
 ### 기준(reference)은 실제로 끼운 자리에서 잡는다
@@ -99,7 +99,7 @@
 
 그리퍼는 뚜껑의 긴 방향 위치를 잡아 주지 않아서, 놓인 자리에 따라 박스에 맞는 로봇 위치가 수십 mm 달라진다(실측 22~26 mm). `align` 이 뚜껑·박스 스티커의 상대 위치로 이것을 맞춘다.
 
-- `calibrate`: `box_approach` 에서 X·Y ±8 mm, rz ±1.5° 를 차례로 움직여 정렬 오차(px)의 변화를 재고, px→mm 보정 행렬을 `packing_calibration.txt` 에 저장한다. 카메라를 옮기면 다시 잰다. 실측 감도는 Y 1.49 px/mm(화면 좌우), X 0.61 px/mm(카메라 앞뒤), rz 0.41°/° 다.
+- `calibrate`: `box_approach` 에서 X·Y ±8 mm, rz ±1.5° 를 차례로 움직여 정렬 오차(px)의 변화를 재고, px→mm 보정 행렬을 `packing_calibration.txt` 에 저장한다. 카메라를 옮기면 다시 잰다. 1280×720 실측 감도는 Y 2.97 px/mm(화면 좌우), X 1.23 px/mm(카메라 앞뒤), rz 0.42°/° 다.
 - `align`: 오차를 재서 보정량만큼 옮기고 다시 잰다. 0.5 mm(`--align-tol-mm`) 안에 들 때까지 최대 5회 반복한다. 범위는 `box_approach` 에서 XY 30 mm, 8°(`--align-max-mm`·`--align-max-deg`)이고, 넘으면 움직이지 않는다.
 - **회전은 기본으로 보정하지 않는다.** 고정 카메라는 회전을 0.4배로만 보여서 측정 오차가 보정에서 2.5배가 된다. 회전은 `box_approach` 의 rz 를 쓰고, 카메라로도 보정하려면 `--align-rz` 를 붙인다.
 
@@ -114,7 +114,11 @@
 | `STOP_LID_STALLED` | 로봇만큼 안 내려옴 또는 들림 | `--min-follow` 0.5 |
 | `STOP_LID_SLIP` | 로봇보다 훨씬 많이 내려옴 (빠짐) | `--max-follow` 1.8 |
 
-시작할 때는 보정 파일이 있으면 박스와 정렬됐는지(0.5 mm) 보고, 하강 중에는 시작 자세의 XY 2 mm·0.5° 안에서 수직으로만 내려간다. 한 단계는 5 mm 를 권한다. 판정은 단계 사이에만 한다.
+시작할 때는 보정 파일이 있으면 박스와 정렬됐는지(0.5 mm) 보고, 하강 중에는 시작 자세의 XY 2 mm·0.5° 안에서 수직으로만 내려간다. 판정은 단계 사이에만 하고 단계마다 멈춰 찍는 시간이 대부분이라, 안착 높이 위 30 mm(`--fine-zone-mm`)까지는 10 mm(`--coarse-step`), 그 아래는 `--step` 5 mm 로 내려간다(약 18단계).
+
+### 시연 조건
+
+회전은 보정하지 않으므로 박스 위치와 뚜껑을 놓는 자리·방향을 고정한다(테이프 표시). 박스가 돌아가 있거나 뚜껑이 그리퍼 안에서 1.5° 넘게 돌아간 채 잡히면 박스 입구에서 한쪽이 닿고, 판정이 그때 멈춘다. 이 조건에서 1280×720 으로 연속 성공을 확인했다.
 
 ### 스티커
 
