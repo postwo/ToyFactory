@@ -39,6 +39,8 @@ export class OllamaClient extends HttpClient {
       model: this.target().model,
       messages,
       stream: false,
+      // qwen3.5 등 생각(thinking) 모델은 기본으로 길게 생각해서 시간 제한(60 s)을 넘긴다. AI 서버와 같이 끈다.
+      think: false,
       options: { temperature: 0, num_ctx: this.config.numCtx },
       ...(schema ? { format: schema } : {}),
     };
