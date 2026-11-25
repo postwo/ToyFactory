@@ -13,9 +13,13 @@ src/                      공통 라이브러리 fr5_core (도구가 공유한�
   motion_controller.*     상태 읽기, 자동 모드 전환, 관절 이동
   gripper_controller.*    그리퍼 점검·활성화·이동
   sdk_check.hpp           SDK 반환 코드 검사
+src/packing/              패킹(뚜껑 덮기) 판정과 스티커 추적 — src/packing/README.md
 tools/                    얇은 실행 파일 (명령 해석만 한다)
   pose_tool.cpp           자세 저장·이동
   gripper_tool.cpp        그리퍼 제어
+  nudge_tool.cpp          미세 이동·절대 위치 이동, 박스 위 한 단계 하강
+  pick_tool.cpp           과일 집기·운반·내려놓기
+  packing_tool.cpp        패킹 기준 저장, 하강·촬영·밀림 판정
 ```
 
 ## 빌드
@@ -23,10 +27,12 @@ tools/                    얇은 실행 파일 (명령 해석만 한다)
 SDK(`libfairino`: `include/`와 `lib/`가 든 폴더)는 저장소에 넣지 않는다.
 
 ```bash
-sudo apt install libboost-program-options-dev
+sudo apt install libboost-program-options-dev libopencv-dev
 cmake -S . -B build -DFAIRINO_SDK_DIR=<libfairino 폴더>
 cmake --build build
 ```
+
+OpenCV 가 없는 PC 에서는 `-DBUILD_PACKING_PREVIEW=OFF` 를 더한다. 카메라가 필요한 `packing_tool` 과 `packing_alignment_preview` 가 빠지고 나머지는 그대로 빌드된다.
 
 ## 설정 (환경 변수 또는 옵션)
 
@@ -72,6 +78,18 @@ set -a; source .env; set +a
 - `move` 는 `--anchor`(기본 `scan_bottom`) 자세 주변 `--box-x/-y/-z` 안에서만 움직인다. `to` 는 `--min-z` 아래로 가지 않고 `--max-travel` 보다 멀리 가지 않는다.
 - 음수는 `--dx=-10` 처럼 등호로 붙여 쓴다. `--global-speed` 로 컨트롤러 자동 모드 전체 속도 배율을 바꿀 수 있다 (`--vel-max` 이하만).
 - 높은 곳(z 250 mm)에서는 틀 먼 쪽(x -840 mm 근처)이 안 닿는다. 먼저 내려가고 나서 수평 이동한다.
+
+### 패킹 하강 (`packing_tool`)
+
+뚜껑을 박스에 눌러 끼우는 하강을 손목 카메라로 감시하며 진행한다. **하강 → 촬영 → 밀림 판정**이 한 흐름이다. 뚜껑이 제대로 눌리고 있으면 뚜껑 스티커가 화면에서 같은 px 에 머물므로, px 가 임계 이상 움직이거나 스티커를 놓치면 멈춘다.
+
+```bash
+./build/packing_tool reference                                    # 스티커 4개 클릭 → R 로 px·HSV·TCP 를 기준 파일에 저장
+./build/packing_tool descend --slip-px=4 --vel=5                  # 촬영·판정과 첫 단계 계획만 출력
+./build/packing_tool descend --slip-px=4 --vel=5 --confirm-motion  # lid_seat 높이까지 한 단계씩 내려감
+```
+
+자세한 원리와 옵션, 임계값을 정하는 방법은 [`src/packing/README.md`](src/packing/README.md) 를 본다.
 
 ### 집기 (`pick_tool`)
 

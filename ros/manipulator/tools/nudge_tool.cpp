@@ -14,21 +14,29 @@
 //
 // 안전 장치:
 //   - 한 번에 --max-step mm, --max-rot deg 이하만 움직인다.
-//   - 기준 자세(--anchor, 기본 scan_bottom)의 TCP 위치에서 x/y/z 가 --box-x/-y/-z 안일 때만 움직인다.
+//   - 기본은 기준 자세(--anchor, 기본 scan_bottom)의 --box-x/-y/-z 범위로 제한한다.
+//     수동 보정에 --no-anchor-limit을 지정하면 이 범위 검사만 생략한다.
 //   - 속도는 --vel (기본 10%), --vel-max 이하만 허용한다.
 //   - --confirm-motion 이 없으면 계획만 출력하고 움직이지 않는다.
 //
 // 실행 예: ./build/nudge_tool move --dx=-10 --dy=5 --confirm-motion
 #include <cmath>
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <string>
 
 #include "command_line.hpp"
 #include "motion_controller.hpp"
+#include "packing_logic.hpp"
 #include "pose_store.hpp"
 #include "robot_session.hpp"
 
 namespace {
+
+packing::TcpPose ToPackingTcp(const DescPose& tcp) {
+  return {tcp.tran.x, tcp.tran.y, tcp.tran.z, tcp.rpy.rx, tcp.rpy.ry, tcp.rpy.rz};
+}
 
 double ToDouble(const fr5::CommandLine& cli, const std::string& name) {
   const std::string& text = cli.GetString(name);
@@ -54,6 +62,8 @@ class NudgeTool {
 
   int Run() {
     if (cli_.command() == "to") return RunTo();
+    if (cli_.command() == "box-step-down" || cli_.command() == "box-step-up"
+        || cli_.command() == "box-step-xy") return RunBoxStep();
     if (cli_.command() != "move") {
       std::cerr << "[오류] 알 수 없는 명령: " << cli_.command() << "\n";
       return 2;
@@ -82,6 +92,99 @@ class NudgeTool {
   }
 
  private:
+  int RunBoxStep() {
+    constexpr double step_mm = 10.0;
+    constexpr double xy_limit_mm = 10.0;
+    constexpr double height_tolerance_mm = 2.0;
+    constexpr double angle_tolerance_deg = 2.0;
+    const bool lateral = cli_.command() == "box-step-xy";
+    const bool up = cli_.command() == "box-step-up";
+    const int vel = cli_.GetInt("vel");
+    if (vel < 1 || vel > 5 || vel > cli_.GetInt("vel-max")) {
+      std::cerr << "[오류] 박스 시험은 --vel 1~5 범위만 허용합니다.\n";
+      return 2;
+    }
+    const double dx = ToDouble(cli_, "dx"), dy = ToDouble(cli_, "dy");
+    const double xy_step = std::hypot(dx, dy);
+    if (!std::isfinite(xy_step) || (lateral ? (xy_step <= 0 || xy_step > step_mm) : xy_step != 0)
+        || ToDouble(cli_, "dz") != 0 || ToDouble(cli_, "drx") != 0
+        || ToDouble(cli_, "dry") != 0 || ToDouble(cli_, "drz") != 0) {
+      std::cerr << "[오류] XY 보정은 box-step-xy에서만 지정할 수 있고 한 번에 최대 10 mm입니다.\n";
+      return 2;
+    }
+    fr5::PoseStore store(cli_.GetString("pose-file"));
+    store.Load();
+    const auto* anchor = store.Find("box_approach");
+    if (!anchor || !std::isfinite(anchor->tcp.tran.z)) {
+      std::cerr << "[오류] box_approach 자세가 필요합니다.\n";
+      return 2;
+    }
+    const bool down = !up && !lateral;
+    const double min_z = down ? ToDouble(cli_, "box-min-z") : anchor->tcp.tran.z;
+    if (down && (!std::isfinite(min_z) || min_z >= anchor->tcp.tran.z)) {
+      std::cerr << "[오류] box_approach보다 낮은 실측 --box-min-z가 필요합니다.\n";
+      return 2;
+    }
+
+    fr5::RobotSession session(cli_.GetString("ip"));
+    if (!session.Connect()) return 1;
+    auto step = [&]() {
+      fr5::MotionController motion(session.robot());
+      ROBOT_STATE_PKG state{};
+      if (session.robot().GetRobotRealTimeState(&state) != 0 || state.tool != 2 || state.user != 0
+          || state.main_code != 0 || state.sub_code != 0) {
+        std::cerr << "[오류] 공구 2번·작업 0번과 정상 로봇 상태를 확인하세요.\n";
+        return 1;
+      }
+      fr5::TaughtPose now;
+      if (!motion.ReadCurrent(now)) return 1;
+      const auto& ref = anchor->tcp;
+      const auto& tcp = now.tcp;
+      // 수직 하강 경로 판단은 packing_logic 한 곳에 둔다. 손으로 한 단계씩 내리는 이 도구와
+      // 카메라로 감시하며 내리는 packing_tool 이 같은 안전 범위를 쓰게 하기 위해서다.
+      if (std::string(packing::check_on_approach_path(ToPackingTcp(tcp), ToPackingTcp(ref),
+                                                      xy_limit_mm, height_tolerance_mm,
+                                                      angle_tolerance_deg)) != "ON_PATH") {
+        std::cerr << "[오류] 현재 TCP가 box_approach의 수직 하강 경로에 있지 않습니다.\n";
+        return 1;
+      }
+      DescPose target = tcp;
+      if (lateral) {
+        if (tcp.tran.z < ref.tran.z - height_tolerance_mm) {
+          std::cerr << "[오류] box-step-up으로 박스 접근 높이까지 먼저 올라오세요.\n";
+          return 1;
+        }
+        target.tran.x += dx;
+        target.tran.y += dy;
+        if (std::hypot(target.tran.x - ref.tran.x, target.tran.y - ref.tran.y) > xy_limit_mm) {
+          std::cerr << "[오류] XY 보정 목표는 box_approach에서 10 mm 이내여야 합니다.\n";
+          return 1;
+        }
+      } else if (up) {
+        if (tcp.tran.z >= ref.tran.z - height_tolerance_mm) {
+          std::cout << "이미 박스 접근 높이입니다.\n";
+          return 0;
+        }
+        target.tran.z = std::min(tcp.tran.z + step_mm, ref.tran.z);
+      } else {
+        target.tran.z -= step_mm;
+      }
+      std::cout << std::fixed << std::setprecision(3) << "TCP XYZ (" << tcp.tran.x << ", "
+                << tcp.tran.y << ", " << tcp.tran.z << ") → (" << target.tran.x << ", "
+                << target.tran.y << ", " << target.tran.z << ") mm\n";
+      if (down && target.tran.z < min_z) {
+        std::cerr << "[오류] 다음 10 mm 하강은 지정한 하한을 넘습니다.\n";
+        return 1;
+      }
+      if (!cli_.Flag("confirm-motion")) {
+        std::cout << "계획만 출력했습니다.\n";
+        return 0;
+      }
+      return motion.MoveLinearTo(target, vel) ? 0 : 1;
+    };
+    session.Exit(step());
+  }
+
   // 절대 위치로 이동한다. 안 준 값은 지금 값을 유지한다.
   int RunTo() {
     const int vel = cli_.GetInt("vel"), vel_max = cli_.GetInt("vel-max");
@@ -171,12 +274,15 @@ class NudgeTool {
               << " z " << now.tcp.tran.z << "\n목표 TCP: x " << target.tran.x << " y " << target.tran.y << " z "
               << target.tran.z << "  (기준 " << anchor.name << " 에서 " << off[0] << ", " << off[1] << ", " << off[2]
               << " mm)\n";
-    for (int i = 0; i < 3; ++i)
-      if (std::fabs(off[i]) > box[i]) {
-        std::cerr << "[오류] 허용 범위를 벗어납니다 (기준 자세에서 축 " << "xyz"[i] << " 방향 ±" << box[i]
-                  << " mm). 움직이지 않았습니다.\n";
-        return 1;
+    if (!cli_.Flag("no-anchor-limit")) {
+      for (int i = 0; i < 3; ++i) {
+        if (std::fabs(off[i]) > box[i]) {
+          std::cerr << "[오류] 허용 범위를 벗어납니다 (기준 자세에서 축 " << "xyz"[i] << " 방향 ±" << box[i]
+                    << " mm). 움직이지 않았습니다.\n";
+          return 1;
+        }
       }
+    }
     if (!cli_.Flag("confirm-motion")) {
       std::cerr << "[안내] 계획만 출력했습니다. 움직이려면 --confirm-motion 을 붙이세요.\n";
       return 2;
@@ -222,6 +328,7 @@ int main(int argc, char** argv) {
       .AddValue("ary", "to: 목표 ry [deg]", "", "")
       .AddValue("arz", "to: 목표 rz [deg]", "", "")
       .AddValue("min-z", "to: 이 z 아래로는 가지 않는다 [mm] (바닥은 약 -60)", "", "0")
+      .AddValue("box-min-z", "box-step-down: 작업 좌표계 0에서 실측한 하강 하한 [mm]", "", "")
       .AddValue("max-travel", "to: 한 번에 움직일 수 있는 최대 거리 [mm]", "", "450")
       .AddValue("dx", "x 이동량 [mm]", "", "0")
       .AddValue("dy", "y 이동량 [mm]", "", "0")
@@ -235,6 +342,7 @@ int main(int argc, char** argv) {
       .AddValue("box-x", "기준 자세에서 x 허용 범위 ± [mm]", "", "60")
       .AddValue("box-y", "기준 자세에서 y 허용 범위 ± [mm]", "", "100")
       .AddValue("box-z", "기준 자세에서 z 허용 범위 ± [mm]", "", "40")
+      .AddFlag("no-anchor-limit", "move: 기준 자세의 XYZ 허용 범위 검사를 생략한다")
       .AddFlag("confirm-motion", "이동을 실제로 실행한다")
       .AddFlag("auto-mode", "이동 전에 오류를 지우고 자동 모드로 바꾼다")
       .AddFlag("help", "도움말");
@@ -243,7 +351,10 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (cli.Flag("help") || cli.command().empty()) {
-    std::cerr << "사용법: nudge_tool move --dx=<mm> ... --confirm-motion | to --ax=<mm> --ay=<mm> --az=<mm> ... --confirm-motion\n"
+    std::cerr << "사용법: nudge_tool move --dx=<mm> ... | to --ax=<mm> ...\n"
+              << "        nudge_tool box-step-down --box-min-z=<mm> --vel=5 [--confirm-motion]\n"
+              << "        nudge_tool box-step-up --vel=5 [--confirm-motion]\n"
+              << "        nudge_tool box-step-xy --dx=<mm> --dy=<mm> --vel=5 [--confirm-motion]\n"
               << cli.Help();
     return cli.Flag("help") ? 0 : 2;
   }

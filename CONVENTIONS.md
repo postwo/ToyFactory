@@ -139,6 +139,7 @@ git branch -d feature/postwo-gesture-recognition
 | 제외 | `*.bag`, `*.db3`, `*.mcap`, 실행 폴더(`runs/`) | rosbag, 용량이 크고 리포 이력을 무겁게 한다. PC 2에 보관 |
 | 제외 | `*.pt` (YOLO 가중치), ML-Agents 학습 중간 결과(`results/`) | 용량이 크고 재현 가능(학습/다운로드)하다 |
 | 제외 | `server/logs/ai_server_state.json` | AI 서버 실행 상태(시나리오별 최근 원인, Claude Code 호출 시각). PC마다 다르다 |
+| 제외 | `packing_reference.json` (패킹 정렬 기준: 스티커 px·HSV·TCP) | 카메라 위치와 조명마다 다시 잡는다. `packing_tool reference` 로 만든다 |
 | 제외 | `.vscode/`, `.idea/` | 개인 환경 설정 |
 
 (위 표는 리포 루트 `.gitignore`/`.gitattributes`와 동일하게 유지한다. 항목을 바꾸면 두 곳을 같이 고친다.)

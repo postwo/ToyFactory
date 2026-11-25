@@ -48,9 +48,24 @@ target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
 target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pthread)
 
+# 패킹 판정 라이브러리와 스티커 추적기. BUILD_PACKING_PREVIEW=OFF 면 OpenCV 없이 빌드되고,
+# 카메라가 필요한 packing_alignment_preview·packing_tool 은 빠진다.
+add_subdirectory(src/packing)
+
 foreach(tool gripper_tool pose_tool nudge_tool pick_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
   target_link_libraries(${tool} PRIVATE fr5_core)
   set_target_properties(${tool} PROPERTIES BUILD_RPATH "${SDKLIB}")
 endforeach()
+
+# 하강 경로 판단을 packing_logic 과 공유한다 (안전 범위를 한 곳에 둔다).
+target_link_libraries(nudge_tool PRIVATE packing_logic)
+
+# 하강·촬영·밀림 판정을 한 흐름으로 돌리는 도구. 로봇과 카메라를 함께 쓴다.
+if(TARGET packing_tracker)
+  add_executable(packing_tool tools/packing_tool.cpp)
+  target_compile_options(packing_tool PRIVATE -Wall -Wextra)
+  target_link_libraries(packing_tool PRIVATE fr5_core packing_tracker)
+  set_target_properties(packing_tool PROPERTIES BUILD_RPATH "${SDKLIB}")
+endif()
