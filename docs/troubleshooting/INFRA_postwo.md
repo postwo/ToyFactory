@@ -39,3 +39,50 @@
 
 - 로봇은 한 곳에서만 접속할 수 있다. 웹 화면이 접속 중이면 `pose_tool` 연결이 거부될 수 있다. 이번 작업에서는 웹 화면을 연 채로도 `show` 가 성공했지만, 이 조건은 시험하지 않았다.
 - 작업 중 불필요한 `git rm --cached` 를 실행해 인덱스에서 파일이 빠졌고 `git reset` 으로 바로 복구했다. 작업 파일은 영향받지 않았다.
+
+---
+
+# INFRA 트러블슈팅 — PC 2 서버 설정 (postwo)
+
+- 작성: postwo, 2026-11-25. 11-24 작업분은 인수인계 기록을 옮겼다.
+- 범위: 저장소 밖 `~/toyfactory_run/` 의 실행 스크립트, PC 2 네트워크, 저장소의 Git 설정.
+
+## TS-INFRA-06 `set -u` 상태에서 ROS `setup.bash` 를 읽으면 스크립트가 바로 종료됨
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MINOR / RESOLVED |
+| 증상 | 서버 실행 스크립트가 `AMENT_TRACE_SETUP_FILES: unbound variable` 로 종료됐다(11-24). |
+| 원인 | **확인됨.** ROS `setup.bash` 가 정의되지 않은 변수를 읽는데 `set -u` 가 켜져 있었다. |
+| 해결 | `source` 구간만 `set +u` 로 감쌌다. |
+| 해결 판단 근거 | 11-25 같은 스크립트로 엔드포인트(10000)와 rosbridge(9090)가 떠서 포트를 듣는 것을 확인했다. |
+
+## TS-INFRA-07 PC 2 를 재부팅하면 서버가 모두 꺼지고 로그가 사라질 수 있음
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MINOR / WORKAROUND |
+| 증상 | 11-25 09:44 점검에서 9090·10000 을 듣는 프로세스가 없었다. PC 부팅 시각은 09:38 이었다. |
+| 원인 | **확인됨.** 서버를 수동으로 백그라운드 실행했고 부팅 시 자동 실행 설정을 하지 않았다. 전날 로그는 임시 폴더에 두었다. |
+| 해결 | `run_endpoint.sh`, `run_rosbridge.sh` 를 다시 실행했다. 로그는 `~/toyfactory_run/logs/` 에 남긴다(실행할 때 출력을 직접 돌려야 한다). |
+| 해결 판단 근거 | 두 포트가 듣는 상태이고 대시보드 PC 가 9090 에 연결됐다. |
+| 남은 한계 | 자동 실행은 설정하지 않았다. 재부팅하면 다시 띄워야 한다. |
+
+## TS-INFRA-08 방화벽이 꺼져 있어 9090·10000 이 같은 네트워크에 모두 열림
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MAJOR / OPEN |
+| 증상 | `/etc/ufw/ufw.conf` 가 `ENABLED=no` 다. `systemctl is-active ufw` 는 `active` 로 나와 켜진 것으로 오해할 수 있다. |
+| 원인 | **확인됨.** 출발지 IP 제한 규칙만 저장하고 `ufw enable` 을 하지 않았다. 기본 정책으로 바로 켜면 DDS UDP 가 막힐 수 있어 미뤘다(막히는지는 미확인). |
+| 해결 | 미해결. 사내망 UDP 허용 규칙을 먼저 넣고, LIMO·FR5 를 켠 상태에서 방화벽을 켜 통신을 확인한다. |
+
+## TS-INFRA-09 Unity `.gitattributes` 의 매크로가 적용되지 않음
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MINOR / OPEN |
+| 증상 | `git fetch`·`pull` 때 `[attr]lfs ... not allowed: unity/Packing_MediaPipe/.gitattributes:10` 경고가 나온다(`unity-json`, `unity-yaml` 도 같다). |
+| 원인 | **확인됨.** `[attr]` 매크로는 최상위 `.gitattributes` 에서만 정의할 수 있는데 하위 폴더에 있다. `git check-attr` 로 `SampleScene.unity` 의 `filter`·`eol`·`merge` 가 `unspecified` 인 것을 확인했다. |
+| 해결 | 미해결. 매크로 정의를 저장소 최상위로 옮기는 방법이 있으나, LFS 적용 여부가 바뀌므로 팀 확인이 필요하다. |
+| 남은 한계 | 이미 커밋된 파일에 어떤 영향이 있었는지는 확인하지 않았다. |
