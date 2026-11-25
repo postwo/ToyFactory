@@ -24,13 +24,19 @@
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <string>
 
 #include "command_line.hpp"
 #include "motion_controller.hpp"
+#include "packing_logic.hpp"
 #include "pose_store.hpp"
 #include "robot_session.hpp"
 
 namespace {
+
+packing::TcpPose ToPackingTcp(const DescPose& tcp) {
+  return {tcp.tran.x, tcp.tran.y, tcp.tran.z, tcp.rpy.rx, tcp.rpy.ry, tcp.rpy.rz};
+}
 
 double ToDouble(const fr5::CommandLine& cli, const std::string& name) {
   const std::string& text = cli.GetString(name);
@@ -134,13 +140,11 @@ class NudgeTool {
       if (!motion.ReadCurrent(now)) return 1;
       const auto& ref = anchor->tcp;
       const auto& tcp = now.tcp;
-      const auto within_angle = [](double a, double b) {
-        return std::abs(std::remainder(a - b, 360.0)) <= angle_tolerance_deg;
-      };
-      if (!(std::hypot(tcp.tran.x - ref.tran.x, tcp.tran.y - ref.tran.y) <= xy_limit_mm
-          && std::isfinite(tcp.tran.z) && tcp.tran.z <= ref.tran.z + height_tolerance_mm
-          && within_angle(tcp.rpy.rx, ref.rpy.rx) && within_angle(tcp.rpy.ry, ref.rpy.ry)
-          && within_angle(tcp.rpy.rz, ref.rpy.rz))) {
+      // 수직 하강 경로 판단은 packing_logic 한 곳에 둔다. 손으로 한 단계씩 내리는 이 도구와
+      // 카메라로 감시하며 내리는 packing_tool 이 같은 안전 범위를 쓰게 하기 위해서다.
+      if (std::string(packing::check_on_approach_path(ToPackingTcp(tcp), ToPackingTcp(ref),
+                                                      xy_limit_mm, height_tolerance_mm,
+                                                      angle_tolerance_deg)) != "ON_PATH") {
         std::cerr << "[오류] 현재 TCP가 box_approach의 수직 하강 경로에 있지 않습니다.\n";
         return 1;
       }
