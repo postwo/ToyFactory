@@ -2,6 +2,9 @@
 
 POST /analyze: 프롬프트(rosbag 요약 포함)를 받아 Ollama → Claude Code → 규칙 기반 순으로 분석
 GET  /health : Ollama 연결, Claude Code 사용 가능 여부, 대기열 길이
+GET  /runs   : 저장된 분석 결과 목록 (runs/*/results/analysis.json, 대시보드 LLM 분석 화면용)
+GET  /runs/{name}: 실행 하나의 요약·분석 결과·코드 수정 기록
+POST /chat   : 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, 대시보드 Claude Code 탭)
 
 실행: uvicorn app.main:app --host 127.0.0.1 --port 8001   (server/ai_server 에서)
 """
@@ -13,19 +16,23 @@ import os
 import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.analyzer import Analyzer, LlmGate, QueueFull
+from app.chat import ChatError, ClaudeChat
 from app.claude_code_client import ClaudeCodeClient
-from app.config import load_config, resolve_path
+from app.config import BASE_DIR, load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
-from app.schemas import AnalyzeRequest, AnalyzeResponse
+from app.runs import RunNotFound, get_run, list_runs
+from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
-               claude: ClaudeCodeClient | None = None, state: ScenarioState | None = None) -> FastAPI:
+               claude: ClaudeCodeClient | None = None, state: ScenarioState | None = None,
+               chat: ClaudeChat | None = None) -> FastAPI:
     cfg = cfg or load_config()
     ollama = ollama or OllamaClient(cfg["ollama"])
     claude = claude or ClaudeCodeClient(cfg["claude_code"])
@@ -48,6 +55,13 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
             raise HTTPException(401, "토큰이 맞지 않음")
 
     app = FastAPI(title="glr ai_server")
+    runs_dir = resolve_path(cfg.get("runs", {}).get("dir", "../../runs"))
+    chat = chat or ClaudeChat(cfg["claude_code"], BASE_DIR.parent.parent, runs_dir)
+    origins = cfg.get("cors", {}).get("allow_origins") or []
+    if origins:
+        # 대시보드(브라우저)가 /runs 를 읽을 수 있게 한다. 토큰 검사는 그대로 한다.
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type"])
 
     @app.get("/health")
     def health() -> dict:
@@ -74,6 +88,29 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
                 return analyzer.run(req)
         except QueueFull as exc:
             raise HTTPException(429, str(exc)) from exc
+
+    @app.get("/runs", dependencies=[Depends(check_auth)])
+    def runs() -> dict:
+        return {"runs": list_runs(runs_dir)}
+
+    @app.get("/runs/{name}", dependencies=[Depends(check_auth)])
+    def run(name: str) -> dict:
+        try:
+            return get_run(runs_dir, name)
+        except RunNotFound as exc:
+            raise HTTPException(404, f"분석 결과 없음: {exc}") from exc
+
+    @app.post("/chat", dependencies=[Depends(check_auth)])
+    def chat_endpoint(req: ChatRequest) -> dict:
+        try:
+            with gate:
+                return chat.ask(req.run, req.message, req.session_id)
+        except RunNotFound as exc:
+            raise HTTPException(404, f"분석 결과 없음: {exc}") from exc
+        except QueueFull as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except ChatError as exc:
+            raise HTTPException(502, f"Claude Code: {exc}") from exc
 
     return app
 

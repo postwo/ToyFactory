@@ -7,6 +7,14 @@ auth:
   token_env: GLR_AI_TOKEN  # 비어 있으면 /analyze 는 503 으로 거부한다
   allowed_ips: []          # 비우면 제한 없음. 예: ["127.0.0.1"]
 
+# 저장된 분석 결과 (GET /runs). 상대 경로는 server/ai_server 기준 → 저장소 루트의 runs/
+runs:
+  dir: "../../runs"
+
+# 대시보드(브라우저)에서 GET /runs 를 부를 수 있는 주소. 비우면 CORS 를 열지 않는다.
+cors:
+  allow_origins: ["http://localhost:5173", "http://127.0.0.1:5173"]
+
 # LLM 호출은 한 번에 하나씩만 처리한다. 나머지는 줄을 선다.
 queue:
   max_waiting: 4           # 대기 중인 요청이 이보다 많으면 429

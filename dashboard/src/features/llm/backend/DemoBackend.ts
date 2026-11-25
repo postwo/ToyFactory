@@ -14,13 +14,15 @@ export class DemoBackend extends TimedBackend implements AnalysisBackend {
   private static readonly APPROVE_MS = 3000;
 
   async analyze(run: RunRecord): Promise<Timed<AnalysisResult>> {
-    const { ms, out } = run.data.demo;
+    const demo = run.data.demo;
+    if (!demo) throw new Error('시연 응답이 없는 실행입니다');
+    const { ms, out } = demo;
     await sleep(ms * DemoBackend.PLAYBACK);
     return { value: out, ms };
   }
 
   async escalate(run: RunRecord): Promise<Timed<ClaudeReply>> {
-    const scripted = run.data.demo.claude;
+    const scripted = run.data.demo?.claude;
     const ms = scripted?.ms ?? DemoBackend.FALLBACK_ESCALATE_MS;
     await sleep(ms * DemoBackend.PLAYBACK);
     return {
@@ -32,7 +34,7 @@ export class DemoBackend extends TimedBackend implements AnalysisBackend {
   askOllama(run: RunRecord): Promise<Timed<string>> {
     return this.timed(async () => {
       await sleep(DemoBackend.OLLAMA_CHAT_MS);
-      return run.data.demo.chat
+      return run.data.demo?.chat
         ?? '요약에는 조도 값이 기록되어 있지 않습니다. /perception_stats의 input_fps는 20–24 s 구간에도 28 fps로 일정해서 카메라 자체 문제는 아닌 것으로 보입니다. 확신도는 낮습니다.';
     });
   }

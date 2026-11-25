@@ -6,6 +6,7 @@ export interface RunView {
   readonly failure: string;
   readonly status: RunStatus;
   readonly summaryJson: string;
+  readonly stored: boolean;
 }
 
 /** 불합격 실행 하나와 그 분석 진행 상태(넘김 여부, Claude 세션) */
@@ -14,7 +15,19 @@ export class RunRecord {
   session: string | null = null;
 
   constructor(readonly data: FailedRun) {
-    this.status = data.fresh ? 'todo' : 'esc';
+    const stored = data.stored;
+    if (stored) this.status = stored.escalated || stored.source === 'claude_code' ? 'esc' : 'done';
+    else this.status = data.fresh ? 'todo' : 'esc';
+  }
+
+  /** AI 서버에 저장된 실제 분석 결과인가 (아니면 시연용) */
+  get isStored(): boolean {
+    return this.data.stored !== undefined;
+  }
+
+  /** 화면·LLM 에 보여 줄 요약: 저장된 실행은 analysis.json 의 summary */
+  get summary(): unknown {
+    return this.data.stored?.summary ?? this.data.summary;
   }
 
   get runDir(): string {
@@ -26,7 +39,7 @@ export class RunRecord {
   }
 
   get summaryText(): string {
-    return JSON.stringify(this.data.summary);
+    return JSON.stringify(this.summary);
   }
 
   toView(): RunView {
@@ -35,7 +48,8 @@ export class RunRecord {
       title: this.title,
       failure: this.data.failure,
       status: this.status,
-      summaryJson: JSON.stringify(this.data.summary, null, 2),
+      summaryJson: JSON.stringify(this.summary, null, 2),
+      stored: this.isStored,
     };
   }
 }

@@ -13,6 +13,16 @@ METRIC_CAUSES = {
     "scan.no_valid_range_ratio": ("LIDAR_NO_DATA", "유효한 라이다 거리값이 없는 프레임 비율이 기준(10%)을 넘음"),
     "diagnostics.ERROR": ("DIAGNOSTICS_ERROR", "/diagnostics 에 ERROR 수준 상태가 있음"),
     "diagnostics.WARN": ("DIAGNOSTICS_WARN", "/diagnostics 에 WARN 수준 상태가 있음"),
+    # FR5 (analysis/summarize_fr5.py)
+    "fr5.vision.card_unrecognized": ("CARD_UNKNOWN", "카드 인식 특징점이 기준(25)에 못 미침"),
+    "fr5.vision.card_small": ("CARD_TOO_SMALL", "카드가 화면에서 기준(300 px)보다 작게 보임"),
+    "fr5.vision.tray_low_confidence": ("VISION_LOW_CONFIDENCE", "트레이 과일 인식 신뢰도가 기준(0.6)보다 낮음"),
+    "fr5.vision.tray_position_shift": ("VISION_POSE_ERROR", "다시 인식한 과일 위치가 처음과 3 mm 넘게 다름"),
+    "fr5.gripper.holding_lost": ("DROP_IN_CARRY", "놓기 단계가 아닌데 그리퍼가 잡은 상태를 잃음"),
+    "fr5.grip.shallow": ("GRIP_TOO_SHALLOW", "잡은 깊이가 기준(8 mm)보다 얕음"),
+    "fr5.carry.fast": ("CARRY_SPEED_HIGH", "운반 속도가 기준(40 %)보다 빠름"),
+    "fr5.place.error": ("PLACE_POSE_ERROR", "놓은 위치 오차가 기준(3 mm)을 넘음"),
+    "fr5.controller.error_code": ("FR5_CONTROLLER_ERROR", "FR5 컨트롤러에 0이 아닌 오류 코드가 기록됨"),
 }
 # 요약 안에 이 키로 원인 코드가 직접 들어 있으면 그대로 쓴다 (상태 머신의 실패 원인 등)
 DIRECT_KEYS = ("cause_code", "fail_reason", "error_code")

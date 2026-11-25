@@ -24,6 +24,8 @@ export function Markdown({ source }: { readonly source: string }) {
             return <h4 key={i}><Inline text={block.text} /></h4>;
           case 'paragraph':
             return <p key={i}><Inline text={block.text} /></p>;
+          case 'code':
+            return <pre key={i} className={`md-code${block.lang ? ` lang-${block.lang}` : ''}`}><code>{block.text}</code></pre>;
           case 'list':
             return (
               <ul key={i}>

@@ -11,11 +11,12 @@ const RUN_STATUS: Readonly<Record<RunStatus, { readonly tone: Tone; readonly lab
 /** 불합격 실행 목록 + 선택한 실행의 summary.json */
 export function RunPanel() {
   const llm = useLlm();
-  const { runs, current } = useLlmState();
+  const { runs, current, settings } = useLlmState();
   return (
     <section className="sheet flush">
-      <SheetHeader className="run-head" title="불합격 실행" meta="runs/" />
+      <SheetHeader className="run-head" title={settings.demo ? '불합격 실행 (시연)' : '분석한 실행'} meta={settings.demo ? 'runs/' : 'AI 서버 · runs/*/results'} />
       <div>
+        {!runs.length && <div className="msg-sys">실행이 없습니다. 위 연결 줄의 안내를 확인하세요.</div>}
         {runs.map((run, i) => {
           const status = RUN_STATUS[run.status];
           return (
@@ -29,7 +30,7 @@ export function RunPanel() {
         })}
       </div>
       <div className="json-box">
-        <span className="k">summary.json · 두 LLM 공통 입력</span>
+        <span className="k">{runs[current]?.stored ? 'summary · analysis.json 의 로그 요약 (두 LLM 공통 입력)' : 'summary.json · 두 LLM 공통 입력'}</span>
         <pre className="json">{runs[current]?.summaryJson}</pre>
       </div>
     </section>

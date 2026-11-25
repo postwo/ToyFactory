@@ -1,0 +1,30 @@
+# FR5 키팅 동작 파라미터.
+#
+# 아직 키팅 코드(ros/manipulator/tools/kitting)가 이 파일을 읽지 않는다.
+# 지금 값은 AI 코드 수정 흐름(analysis/fix.py)을 시험하려고 가짜 로그 실패에 맞춰 둔 값이다.
+# 가짜 실행 03·04·02 가 이 값 때문에 실패한 것으로 보고, 분석 → 수정 제안 → 수정을 시험한다.
+# 실제 키팅 코드가 이 파일을 읽게 되면 값을 실측으로 다시 정한다.
+#
+# 단위: mm, %, 0~1 점수
+
+card:
+  capture_height_mm: 600      # 카드 촬영 TCP 높이 (낮을수록 카드가 크게 보인다)
+  min_card_px: 300            # 카드가 이보다 작게 보이면 특징점이 부족하다
+  retries: 3
+
+tray:
+  scan_height_mm: 380
+  min_confidence: 0.30        # 인식 신뢰도가 이보다 낮으면 잡기 전에 다시 인식한다
+  rescan_retries: 1
+
+grip:
+  default_depth_mm: 12        # 과일 윗면에서 손가락이 내려가는 깊이
+  default_carry_vel_pct: 30   # 박스로 옮길 때 속도
+  per_fruit:                  # 과일별로 바꿀 값만 적는다
+    pineapple:
+      depth_mm: 5
+      carry_vel_pct: 60
+
+place:
+  fingertip_above_wall_mm: 2  # 놓을 때 손가락 끝이 박스 벽 위로 떠 있는 높이
+  vel_pct: 15

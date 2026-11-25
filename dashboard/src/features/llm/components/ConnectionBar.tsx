@@ -9,6 +9,7 @@ const FIELDS: ReadonlyArray<{ readonly key: TextSetting; readonly label: string;
   { key: 'ollamaHost', label: 'Ollama 주소 · PC 1', type: 'url' },
   { key: 'model', label: '모델', type: 'text' },
   { key: 'bridgeHost', label: 'Claude Code 브리지 · PC 2', type: 'url' },
+  { key: 'aiServerHost', label: 'AI 서버 · 저장된 결과', type: 'url' },
 ];
 
 function StatusDot({ status }: { readonly status: ConnectionStatus }) {
@@ -17,7 +18,7 @@ function StatusDot({ status }: { readonly status: ConnectionStatus }) {
 
 export function ConnectionBar() {
   const llm = useLlm();
-  const { settings, ollamaStatus, bridgeStatus, escalations, escalationLimit, connectionMessage } = useLlmState();
+  const { settings, ollamaStatus, bridgeStatus, aiStatus, escalations, escalationLimit, connectionMessage } = useLlmState();
   return (
     <section className="sheet conn" aria-label="LLM 연결">
       {FIELDS.map((field) => (
@@ -38,6 +39,8 @@ export function ConnectionBar() {
       <button className="btn" type="button" onClick={() => void llm.probe()}>연결 확인</button>
       <StatusDot status={ollamaStatus} />
       <StatusDot status={bridgeStatus} />
+      <StatusDot status={aiStatus} />
+      {!settings.demo && <button className="btn" type="button" onClick={() => void llm.loadStoredRuns()}>결과 새로 읽기</button>}
       <span className="dotst push"><span className="k">오늘 넘김</span><b className="mono">{escalations} / {escalationLimit}</b></span>
       <div className="connmsg">{connectionMessage}</div>
     </section>
