@@ -1,36 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChannelHandlers, MessageChannel } from './MessageChannel';
 import { RosbridgeClient } from './RosbridgeClient';
-import type { Timers } from './Timers';
-
-class FakeChannel implements MessageChannel {
-  handlers!: ChannelHandlers;
-  readonly sent: Array<Record<string, unknown>> = [];
-  closed = false;
-
-  open(handlers: ChannelHandlers): void {
-    this.handlers = handlers;
-  }
-  send(text: string): void {
-    this.sent.push(JSON.parse(text));
-  }
-  close(): void {
-    this.closed = true;
-  }
-}
-
-/** 예약한 일을 직접 실행해 볼 수 있는 가짜 시계 */
-class FakeTimers implements Timers {
-  readonly pending: Array<{ ms: number; task: () => void }> = [];
-  after(ms: number, task: () => void): () => void {
-    const entry = { ms, task };
-    this.pending.push(entry);
-    return () => this.pending.splice(this.pending.indexOf(entry), 1);
-  }
-  every(): () => void {
-    return () => undefined;
-  }
-}
+import { FakeChannel, FakeTimers } from './testDoubles';
 
 function setup() {
   const channels: FakeChannel[] = [];

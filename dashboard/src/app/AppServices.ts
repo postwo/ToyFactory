@@ -1,5 +1,5 @@
 import { loadConfig, type AppConfig } from '../config/env';
-import { CoordinateMapper, PoseStampedParser, PoseTracker, SimulationEngine, UnityLink } from '../features/live';
+import { CompressedImageParser, SimulationEngine, VideoFeed } from '../features/live';
 import { LlmService } from '../features/llm';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
 import { ThemePalette } from '../shared/theme/ThemePalette';
@@ -7,28 +7,27 @@ import { ThemePalette } from '../shared/theme/ThemePalette';
 /** 앱 전체에서 한 번만 만드는 서비스 묶음(조립 지점) */
 export class AppServices {
   readonly palette: ThemePalette;
-  readonly unityLink: UnityLink;
+  readonly unityVideo: VideoFeed;
   readonly engine: SimulationEngine;
+  private readonly rosbridge: RosbridgeClient;
   readonly llm: LlmService;
 
   constructor(readonly config: AppConfig = loadConfig()) {
     this.palette = new ThemePalette();
     const unity = config.unity;
-    this.unityLink = new UnityLink(
-      unity,
-      new RosbridgeClient(() => new WebSocketChannel(unity.rosbridgeUrl), unity.reconnectMs),
-      new PoseStampedParser(),
-      new CoordinateMapper(unity),
-      new PoseTracker(unity),
-    );
-    this.engine = new SimulationEngine(this.unityLink);
-    this.unityLink.start();
+    // 위치와 영상은 rosbridge 연결 하나를 나눠 씁니다. 연결의 시작과 종료는 여기서만 합니다.
+    this.rosbridge = new RosbridgeClient(() => new WebSocketChannel(unity.rosbridgeUrl), unity.reconnectMs);
+    this.engine = new SimulationEngine();
+    this.unityVideo = new VideoFeed(config.unityVideo, this.rosbridge, new CompressedImageParser());
+    this.unityVideo.start();
+    if (unity.enabled) this.rosbridge.start();
     this.llm = new LlmService(config);
   }
 
   dispose(): void {
     this.engine.stop();
-    this.unityLink.dispose();
+    this.unityVideo.dispose();
+    this.rosbridge.stop();
     this.palette.dispose();
   }
 }

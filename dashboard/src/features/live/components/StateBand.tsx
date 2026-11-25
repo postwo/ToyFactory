@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Icon, toneClass, type Tone } from '../../../shared/ui';
-import type { CommandMapItemView, FlowStepView, LiveSnapshot, StatusView, VoiceView } from '../presentation/types';
+import type { FlowStepView, LiveSnapshot, StatusView, VoiceView } from '../presentation/types';
 import './StateBand.css';
 
 function StatusSlab({ status }: { readonly status: StatusView }) {
@@ -31,20 +31,6 @@ function FlowSteps({ steps, tone }: { readonly steps: readonly FlowStepView[]; r
   );
 }
 
-function CommandMap({ items, tone }: { readonly items: readonly CommandMapItemView[]; readonly tone: Tone }) {
-  return (
-    <ol className="cmdmap" aria-label="손동작별 수동 명령">
-      {items.map((item) => (
-        <li key={item.command} className={item.active ? `on ${toneClass(tone)}` : undefined} title={`${item.gestureCode} → ${item.command}`}>
-          <b>{item.label}</b>
-          <code>{item.command}</code>
-          <small>{item.detail}</small>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function VoiceBox({ voice }: { readonly voice: VoiceView }) {
   return (
     <div className={cx('voice', voice.active ? 'live' : 'quiet', voice.tone && toneClass(voice.tone))}>
@@ -60,15 +46,13 @@ function VoiceBox({ voice }: { readonly voice: VoiceView }) {
   );
 }
 
-/** 상단 상태 띠: 현재 상태 · 단계(자동) 또는 명령 지도(수동) · 음성 안내 */
+/** 상단 상태 띠: 현재 상태 · 운반 단계 · 음성 안내 */
 export function StateBand({ snapshot }: { readonly snapshot: LiveSnapshot }) {
   const { status, panel, voice } = snapshot;
   return (
     <section className="band" aria-label="현재 상태">
       <StatusSlab status={status} />
-      {panel.kind === 'auto'
-        ? <FlowSteps steps={panel.flow} tone={status.tone} />
-        : <CommandMap items={panel.commands} tone={panel.tone} />}
+      <FlowSteps steps={panel.flow} tone={status.tone} />
       <VoiceBox voice={voice} />
     </section>
   );

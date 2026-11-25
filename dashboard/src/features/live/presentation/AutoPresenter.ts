@@ -1,53 +1,22 @@
 import { clamp, signed, toDegrees } from '../../../shared/lib/math';
 import type { Tone } from '../../../shared/ui/tone';
 import { RobotArm } from '../domain/RobotArm';
-import type { CameraZone } from '../domain/manualControl';
 import { STATES, type StateCode } from '../domain/vocabulary';
-import { TRACK, UNLOAD_WORKER, PERSON_SPOT } from '../domain/world';
 import type { AutoSimulation } from '../simulation/AutoSimulation';
 import type { SimContext } from '../simulation/SimContext';
 import { FLOW_STEPS } from './catalog';
 import type { InstrumentPanel, InstrumentValues } from './Instrument';
 import { LivePresenter } from './LivePresenter';
 import type { TopicMonitor } from './TopicMonitor';
-import type { ArmScene, ArmStatus, ArmView, DetectionView, FlowStepView, GestureView, ModePanel, PlanScene, StatusView } from './types';
+import type { ArmScene, ArmStatus, ArmView, DetectionView, FlowStepView, LivePanel, StatusView } from './types';
 
-type Hand = 'OPEN' | 'CLOSED' | 'NONE';
-
-const HAND_TEXT: Readonly<Record<Hand, readonly [string, string]>> = {
-  OPEN: ['손 펴기', '반복 시작 · START'],
-  CLOSED: ['주먹', '정지 · STOP'],
-  NONE: ['손 없음', '상태 유지'],
-};
-const UNLOAD_HAND_TEXT: Partial<Record<Hand, readonly [string, string]>> = {
-  CLOSED: ['주먹 (상자 쥠)', 'LIMO 구역 · CARRY_START'],
-  OPEN: ['손 펴기', '하역 구역 · UNLOADED'],
-};
 const ARM_TONE: Readonly<Record<ArmStatus, Tone>> = { IDLE: 'hold', BUSY: 'go', DONE: 'go', FAILED: 'fault' };
 const TRAVEL_STATES: readonly StateCode[] = ['FOLLOWING', 'STOPPED_BY_PERSON', 'STOP_SIGN_WAIT'];
-const TRAIL_STATES: readonly StateCode[] = [...TRAVEL_STATES, 'UNLOAD_WAIT'];
 
 export class AutoPresenter extends LivePresenter {
-  readonly mode = 'AUTO' as const;
 
   constructor(ctx: SimContext, auto: AutoSimulation, private readonly arm: RobotArm, instruments: InstrumentPanel, topics: TopicMonitor) {
     super(ctx, auto, instruments, topics);
-  }
-
-  planScene(): PlanScene {
-    const a = this.auto, state = a.state, tone = STATES[state].tone, pos = a.position;
-    return {
-      ...this.workcell(),
-      robot: { at: a.robotAt, heading: a.heading, tone, cargo: a.cargo },
-      trail: TRAIL_STATES.includes(state)
-        ? { points: TRACK.sample(0, pos, Math.max(2, Math.ceil(pos * 360))), tone, opacity: 0.55, width: 0.09, minWidth: 8 }
-        : null,
-      cone: state === 'FOLLOWING' || state === 'STOPPED_BY_PERSON' ? { alert: state !== 'FOLLOWING' } : null,
-      manualArea: false,
-      person: a.personVisible ? { at: PERSON_SPOT, heading: Math.PI / 2, distance: a.personDistance() } : null,
-      worker: a.phase.unload ? UNLOAD_WORKER : null,
-      stopSign: !!a.phase.sign,
-    };
   }
 
   armScene(): ArmScene {
@@ -75,22 +44,6 @@ export class AutoPresenter extends LivePresenter {
     return `s = ${(this.auto.position % 1).toFixed(3)} · 경로 ${route}`;
   }
 
-  protected gesture(): GestureView {
-    const a = this.auto, key = a.phaseKey, pt = a.phaseTime, f = a.progress, t = this.ctx.time;
-    let hand: Hand = 'NONE';
-    let zone: CameraZone | null = null;
-    if ((key === 'IDLE' && pt > 1.2) || (key === 'EMPTY' && pt > 3.6) || (key === 'LOAD' && pt < 0.6)) [hand, zone] = ['OPEN', 'cmd'];
-    if (a.phase.unload) {
-      [hand, zone] = f < 0.4 ? ['NONE', null] : f < 0.6 ? ['CLOSED', 'limo'] : f < 0.8 ? ['OPEN', 'unload'] : ['NONE', null];
-    }
-    const [name, action] = (a.phase.unload && UNLOAD_HAND_TEXT[hand]) || HAND_TEXT[hand];
-    const idle = hand === 'NONE';
-    const confidence = idle ? 0.92 : 0.8 + Math.sin(t * 3) * 0.06;
-    const votes = idle ? 10 : Math.min(10, 5 + Math.floor((t * 10) % 6));
-    const tone: Tone = hand !== 'OPEN' ? 'hold' : votes >= 7 ? 'go' : 'wait';
-    return this.gestureView({ name, code: hand, action, confidence, votes, tone, zone });
-  }
-
   protected instrumentValues(): InstrumentValues {
     const t = this.ctx.time, pos = this.auto.position;
     const moving = this.auto.state === 'FOLLOWING';
@@ -112,8 +65,8 @@ export class AutoPresenter extends LivePresenter {
     return list;
   }
 
-  protected panel(status: StatusView): ModePanel {
-    return { kind: 'auto', flow: this.flow(status), arm: this.armView() };
+  protected panel(status: StatusView): LivePanel {
+    return { flow: this.flow(status), arm: this.armView() };
   }
 
   private flow({ state, tone }: StatusView): FlowStepView[] {

@@ -1,4 +1,4 @@
-import { EngineProvider, UnityLinkProvider } from '../features/live';
+import { EngineProvider, VideoFeedProvider } from '../features/live';
 import { LlmProvider } from '../features/llm';
 import { PaletteProvider } from '../shared/theme/PaletteContext';
 import { App } from './App';
@@ -9,11 +9,11 @@ export function AppRoot({ services }: { readonly services: AppServices }) {
   return (
     <PaletteProvider value={services.palette}>
       <EngineProvider value={services.engine}>
-        <UnityLinkProvider value={services.unityLink}>
+        <VideoFeedProvider value={services.unityVideo}>
           <LlmProvider value={services.llm}>
             <App />
           </LlmProvider>
-        </UnityLinkProvider>
+        </VideoFeedProvider>
       </EngineProvider>
     </PaletteProvider>
   );
