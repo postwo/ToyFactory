@@ -19,13 +19,14 @@ interface Subscriber {
 }
 
 /**
- * rosbridge v2 프로토콜(JSON)의 구독 부분만 구현한 클라이언트.
- * 끊기면 일정 간격으로 다시 붙고, 다시 붙으면 구독을 자동으로 복원합니다.
+ * rosbridge v2 프로토콜(JSON)의 구독과 발행만 구현한 클라이언트.
+ * 끊기면 일정 간격으로 다시 붙고, 다시 붙으면 구독과 발행 등록을 자동으로 복원합니다.
  */
 export class RosbridgeClient {
   readonly state = new Store<ConnectionState>('idle');
 
   private readonly subscribers = new Set<Subscriber>();
+  private readonly advertised = new Map<string, string>();
   private channel: MessageChannel | null = null;
   private cancelRetry: (() => void) | null = null;
   private running = false;
@@ -61,12 +62,30 @@ export class RosbridgeClient {
     };
   }
 
+  /** 발행할 토픽을 알립니다. 연결 전에 불러도 되고, 다시 연결되면 자동으로 다시 알립니다. */
+  advertise(topic: string, type: string): void {
+    this.advertised.set(topic, type);
+    if (this.state.getSnapshot() === 'open') this.sendAdvertise(topic, type);
+  }
+
+  /** 연결되어 있지 않으면 보내지 않고 false 를 돌려줍니다. 지난 명령을 쌓아 두었다가 보내지 않습니다. */
+  publish(topic: string, message: unknown): boolean {
+    if (this.state.getSnapshot() !== 'open' || !this.advertised.has(topic)) return false;
+    this.channel?.send(JSON.stringify({ op: 'publish', topic, msg: message }));
+    return true;
+  }
+
+  private sendAdvertise(topic: string, type: string): void {
+    this.channel?.send(JSON.stringify({ op: 'advertise', topic, type }));
+  }
+
   private connect(): void {
     this.state.set('connecting');
     const channel = this.createChannel();
     this.channel = channel;
     channel.open({
       onOpen: () => {
+        this.advertised.forEach((type, topic) => this.sendAdvertise(topic, type));
         this.state.set('open');
         this.subscribers.forEach((subscriber) => this.sendSubscribe(subscriber.subscription));
       },

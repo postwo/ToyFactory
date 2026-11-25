@@ -85,6 +85,30 @@ describe('RosbridgeClient', () => {
     expect(timers.pending).toHaveLength(0);
   });
 
+  it('발행 등록은 연결과 재연결 때마다 다시 알린다', () => {
+    const { client, channels, timers } = setup();
+    client.advertise('/cmd', 'geometry_msgs/Twist');
+    client.start();
+    channels[0].handlers.onOpen();
+    channels[0].handlers.onClose();
+    timers.pending[0].task();
+    channels[1].handlers.onOpen();
+    const advertise = { op: 'advertise', topic: '/cmd', type: 'geometry_msgs/Twist' };
+    expect(channels[0].sent).toEqual([advertise]);
+    expect(channels[1].sent).toEqual([advertise]);
+  });
+
+  it('연결 전이거나 알리지 않은 토픽은 발행하지 않는다', () => {
+    const { client, channels } = setup();
+    client.advertise('/cmd', 'geometry_msgs/Twist');
+    client.start();
+    expect(client.publish('/cmd', { a: 1 })).toBe(false);
+    channels[0].handlers.onOpen();
+    expect(client.publish('/other', { a: 1 })).toBe(false);
+    expect(client.publish('/cmd', { a: 1 })).toBe(true);
+    expect(channels[0].sent.at(-1)).toEqual({ op: 'publish', topic: '/cmd', msg: { a: 1 } });
+  });
+
   it('구독을 취소하면 이후 메시지를 받지 않는다', () => {
     const { client, channels } = setup();
     const received: unknown[] = [];

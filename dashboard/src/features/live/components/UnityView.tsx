@@ -1,4 +1,5 @@
 import { useVideoFrame, useVideoState } from './VideoContext';
+import { useCameraGestures } from './useCameraGestures';
 import './UnityView.css';
 
 const EMPTY_TEXT: Readonly<Record<string, string>> = {
@@ -12,9 +13,10 @@ const EMPTY_TEXT: Readonly<Record<string, string>> = {
 export function UnityView() {
   const frame = useVideoFrame();
   const state = useVideoState();
+  const gestures = useCameraGestures();
   return (
-    <div className="unity-view">
-      {frame ? <img src={frame.src} alt="Unity 시뮬레이션 화면" /> : <p className="k">{EMPTY_TEXT[state] ?? '영상 없음'}</p>}
+    <div className={gestures.enabled ? 'unity-view draggable' : 'unity-view'} title={gestures.hint} {...gestures.props}>
+      {frame ? <img src={frame.src} alt="Unity 시뮬레이션 화면" draggable={false} /> : <p className="k">{EMPTY_TEXT[state] ?? '영상 없음'}</p>}
     </div>
   );
 }
