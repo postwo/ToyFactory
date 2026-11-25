@@ -1,6 +1,6 @@
 # ARM 트러블슈팅 — FR5 손목 카메라 로봇 (postwo)
 
-- 작성: postwo, 2026-11-21. 원인 추정과 코드 수정은 Claude Code(AI)와 함께 진행했다. 사람이 관측해 확인한 것만 원인란에 "확인됨"으로 적는다.
+- 작성: postwo, 2026-11-21. 사람이 관측해 확인한 것만 원인란에 "확인됨"으로 적는다.
 - 범위: FR5 컨트롤러와 SDK(C++) 이동, 티칭 자세 저장(`ros/manipulator`).
 - 관련 코드: `ros/manipulator/tools/pose_tool.cpp`, `ros/manipulator/src/motion_controller.cpp`
 

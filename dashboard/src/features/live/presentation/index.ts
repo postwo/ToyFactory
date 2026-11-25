@@ -5,4 +5,3 @@ export * from './TopicMonitor';
 export * from './catalog';
 export * from './LivePresenter';
 export * from './AutoPresenter';
-export * from './ManualPresenter';

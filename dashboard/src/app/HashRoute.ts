@@ -1,24 +1,14 @@
-import type { Mode } from '../features/live';
+export type Tab = 'live' | 'llm';
 
-export type Tab = 'live' | 'test' | 'llm';
-
-/** 주소 # 조각으로 탭(#live, #test, #llm)과 수동 모드(#manual)를 기억합니다. */
+/** 주소 # 조각으로 탭(#live, #llm)을 기억합니다. */
 export class HashRoute {
   static initialTab(): Tab {
     const hash = window.location.hash;
-    return hash === '#test' ? 'test' : hash === '#llm' ? 'llm' : 'live';
-  }
-
-  static initialMode(): Mode {
-    return window.location.hash === '#manual' ? 'MANUAL' : 'AUTO';
+    return hash === '#llm' ? 'llm' : 'live';
   }
 
   static showTab(tab: Tab): void {
     HashRoute.write(tab);
-  }
-
-  static showMode(mode: Mode): void {
-    HashRoute.write(mode === 'MANUAL' ? 'manual' : 'live');
   }
 
   private static write(fragment: string): void {

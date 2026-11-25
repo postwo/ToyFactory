@@ -25,5 +25,3 @@ export interface Rect {
   readonly y1: number;
 }
 
-/** 수동 주행이 허용되는 트랙 안쪽 영역 */
-export const MANUAL_AREA: Rect = { x0: 2.35, y0: 1.05, x1: 5.15, y1: 2.45 };

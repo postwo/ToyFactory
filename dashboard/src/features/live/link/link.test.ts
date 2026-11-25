@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { RosbridgeClient, type ChannelHandlers, type MessageChannel, type Timers } from '../../../shared/rosbridge';
+import { RosbridgeClient, type Timers } from '../../../shared/rosbridge';
+import { FakeChannel } from '../../../shared/rosbridge/testDoubles';
 import { CoordinateMapper } from './CoordinateMapper';
 import { PoseStampedParser } from './PoseStampedParser';
 import { PoseTracker } from './PoseTracker';
@@ -91,15 +92,6 @@ describe('PoseTracker', () => {
   });
 });
 
-class FakeChannel implements MessageChannel {
-  handlers!: ChannelHandlers;
-  open(handlers: ChannelHandlers): void {
-    this.handlers = handlers;
-  }
-  send(): void {}
-  close(): void {}
-}
-
 const NO_TIMERS: Timers = { after: () => () => undefined, every: () => () => undefined };
 
 function setupLink(enabled: boolean) {
@@ -108,33 +100,36 @@ function setupLink(enabled: boolean) {
     enabled, groundTruthTopic: '/sim/ground_truth', groundTruthType: 'geometry_msgs/PoseStamped', throttleMs: 50, staleMs: 1000,
   };
   const clock = { now: 0 };
+  const client = new RosbridgeClient(() => channel, 2000, NO_TIMERS);
   const link = new UnityLink(
     settings,
-    new RosbridgeClient(() => channel, 2000, NO_TIMERS),
+    client,
     new PoseStampedParser(),
     new CoordinateMapper({ originX: 0, originY: 0, yawOffsetDeg: 0 }),
     new PoseTracker({ staleMs: 1000, maxExtrapolateMs: 150 }),
     () => clock.now,
     NO_TIMERS,
   );
-  return { link, channel, clock };
+  return { link, client, channel, clock };
 }
 
-const publish = (channel: FakeChannel, x: number) =>
-  channel.handlers.onMessage(JSON.stringify({ op: 'publish', topic: '/sim/ground_truth', msg: poseMessage(x, 0, 0) }));
+const publish = (channel: FakeChannel, x: number) => channel.publish('/sim/ground_truth', poseMessage(x, 0, 0));
 
 describe('UnityLink', () => {
-  it('꺼져 있으면 disabled 이고 접속하지 않는다', () => {
-    const { link, channel } = setupLink(false);
+  it('꺼져 있으면 disabled 이고 구독하지 않는다', () => {
+    const { link, client, channel } = setupLink(false);
     link.start();
+    client.start();
     expect(link.state.getSnapshot()).toBe('disabled');
-    expect(channel.handlers).toBeUndefined();
+    channel.handlers.onOpen();
+    expect(channel.sent).toEqual([]);
     expect(link.current(0)).toBeNull();
   });
 
   it('접속 → 값 대기 → 수신 중 → 끊김 순으로 상태가 바뀐다', () => {
-    const { link, channel, clock } = setupLink(true);
+    const { link, client, channel, clock } = setupLink(true);
     link.start();
+    client.start();
     expect(link.state.getSnapshot()).toBe('connecting');
     channel.handlers.onOpen();
     expect(link.state.getSnapshot()).toBe('waiting');
@@ -147,18 +142,20 @@ describe('UnityLink', () => {
   });
 
   it('연결이 끊기면 offline', () => {
-    const { link, channel } = setupLink(true);
+    const { link, client, channel } = setupLink(true);
     link.start();
+    client.start();
     channel.handlers.onOpen();
     channel.handlers.onClose();
     expect(link.state.getSnapshot()).toBe('offline');
   });
 
   it('해석할 수 없는 메시지는 무시한다', () => {
-    const { link, channel } = setupLink(true);
+    const { link, client, channel } = setupLink(true);
     link.start();
+    client.start();
     channel.handlers.onOpen();
-    channel.handlers.onMessage(JSON.stringify({ op: 'publish', topic: '/sim/ground_truth', msg: { bad: true } }));
+    channel.publish('/sim/ground_truth', { bad: true });
     expect(link.state.getSnapshot()).toBe('waiting');
   });
 });

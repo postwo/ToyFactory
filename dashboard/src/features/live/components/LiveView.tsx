@@ -1,12 +1,10 @@
 import { ArmSheet } from './ArmSheet';
 import { useLiveSnapshot } from './EngineContext';
-import { GestureSheet } from './GestureSheet';
 import { InstrumentStrip } from './InstrumentStrip';
-import { PadSheet } from './PadSheet';
-import { PlanSheet } from './PlanSheet';
 import { StateBand } from './StateBand';
 import { StateLogSheet } from './StateLogSheet';
 import { SystemSheet } from './SystemSheet';
+import { UnitySheet } from './UnitySheet';
 import './LiveView.css';
 
 /** 실시간 관제 탭 */
@@ -17,10 +15,9 @@ export function LiveView({ hidden }: { readonly hidden: boolean }) {
     <main className="live-view" hidden={hidden}>
       <StateBand snapshot={snapshot} />
       <div className="live-main">
-        <PlanSheet position={snapshot.position} />
+        <UnitySheet />
         <div className="side">
-          {panel.kind === 'manual' ? <PadSheet pad={panel.pad} /> : <ArmSheet arm={panel.arm} />}
-          <GestureSheet gesture={snapshot.gesture} />
+          <ArmSheet arm={panel.arm} />
         </div>
       </div>
       <InstrumentStrip readings={snapshot.instruments} />

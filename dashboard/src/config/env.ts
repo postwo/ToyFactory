@@ -66,14 +66,45 @@ export interface UnityLinkConfig {
   readonly yawOffsetDeg: number;
 }
 
+export interface UnityVideoConfig {
+  /** 위치 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  readonly enabled: boolean;
+  readonly topic: string;
+  readonly type: string;
+  readonly throttleMs: number;
+  /** 마지막 프레임 수신 뒤 이 시간(ms)이 지나면 끊김으로 표시합니다. */
+  readonly staleMs: number;
+}
+
+export interface UnityCameraConfig {
+  /** 위치 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  readonly enabled: boolean;
+  readonly topic: string;
+  readonly type: string;
+  /** 끄는 동안 명령을 보내는 최소 간격(ms) */
+  readonly intervalMs: number;
+  readonly degPerPixel: number;
+  readonly panMPerPixel: number;
+  /** 휠 한 칸의 확대 단계. 1 단계는 거리 절반 */
+  readonly zoomStep: number;
+  /** 초기 시점에서 벗어날 수 있는 범위: 위아래 각도(도), 확대 단계, 이동(m) */
+  readonly pitchMinDeg: number;
+  readonly pitchMaxDeg: number;
+  readonly zoomLimit: number;
+  readonly panLimitM: number;
+}
+
 export interface AppConfig {
   readonly ollama: OllamaConfig;
   readonly bridge: BridgeConfig;
   readonly analysis: AnalysisConfig;
   readonly unity: UnityLinkConfig;
+  readonly unityVideo: UnityVideoConfig;
+  readonly unityCamera: UnityCameraConfig;
 }
 
 export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
+  const unityLink = loadUnityLink(env);
   return {
     ollama: {
       host: env.string('VITE_OLLAMA_HOST'),
@@ -92,7 +123,9 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       minConfidence: env.number('VITE_ESCALATION_MIN_CONFIDENCE'),
       probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),
     },
-    unity: loadUnityLink(env),
+    unity: unityLink,
+    unityVideo: loadUnityVideo(env, unityLink.enabled),
+    unityCamera: loadUnityCamera(env, unityLink.enabled),
   };
 }
 
@@ -111,5 +144,31 @@ function loadUnityLink(env: EnvReader): UnityLinkConfig {
     originX: env.number('VITE_UNITY_ORIGIN_X'),
     originY: env.number('VITE_UNITY_ORIGIN_Y'),
     yawOffsetDeg: env.number('VITE_UNITY_YAW_OFFSET_DEG'),
+  };
+}
+
+function loadUnityVideo(env: EnvReader, enabled: boolean): UnityVideoConfig {
+  return {
+    enabled,
+    topic: env.string('VITE_UNITY_VIDEO_TOPIC'),
+    type: env.string('VITE_UNITY_VIDEO_TYPE'),
+    throttleMs: env.number('VITE_UNITY_VIDEO_THROTTLE_MS'),
+    staleMs: env.number('VITE_UNITY_VIDEO_STALE_MS'),
+  };
+}
+
+function loadUnityCamera(env: EnvReader, enabled: boolean): UnityCameraConfig {
+  return {
+    enabled,
+    topic: env.string('VITE_UNITY_CAMERA_CMD_TOPIC'),
+    type: env.string('VITE_UNITY_CAMERA_CMD_TYPE'),
+    intervalMs: env.number('VITE_UNITY_CAMERA_INTERVAL_MS'),
+    degPerPixel: env.number('VITE_UNITY_CAMERA_DEG_PER_PIXEL'),
+    panMPerPixel: env.number('VITE_UNITY_CAMERA_PAN_M_PER_PIXEL'),
+    zoomStep: env.number('VITE_UNITY_CAMERA_ZOOM_STEP'),
+    pitchMinDeg: env.number('VITE_UNITY_CAMERA_PITCH_MIN_DEG'),
+    pitchMaxDeg: env.number('VITE_UNITY_CAMERA_PITCH_MAX_DEG'),
+    zoomLimit: env.number('VITE_UNITY_CAMERA_ZOOM_LIMIT'),
+    panLimitM: env.number('VITE_UNITY_CAMERA_PAN_LIMIT_M'),
   };
 }

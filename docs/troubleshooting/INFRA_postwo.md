@@ -1,6 +1,6 @@
 # INFRA 트러블슈팅 — 로봇 접속과 설정 (postwo)
 
-- 작성: postwo, 2026-11-21. Claude Code(AI)와 함께 진행했다.
+- 작성: postwo, 2026-11-21.
 - 범위: `ros/manipulator`, `ros/vision` 의 접속 설정과 코드 구조.
 
 ---

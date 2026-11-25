@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LiveView, useEngine, type Mode } from '../features/live';
+import { LiveView, useEngine } from '../features/live';
 import { LlmView } from '../features/llm';
-import { ScenarioView } from '../features/scenario';
 import { HashRoute, type Tab } from './HashRoute';
 import { Footer } from './layout/Footer';
 import { Header } from './layout/Header';
@@ -13,7 +12,6 @@ export function App() {
 
   useEffect(() => {
     engine.start();
-    engine.setMode(HashRoute.initialMode());
     return () => engine.stop();
   }, [engine]);
 
@@ -26,17 +24,10 @@ export function App() {
     HashRoute.showTab(next);
   }, []);
 
-  const selectMode = useCallback((mode: Mode) => {
-    selectTab('live');
-    engine.setMode(mode);
-    HashRoute.showMode(mode);
-  }, [engine, selectTab]);
-
   return (
     <div className="wrap">
-      <Header tab={tab} onTab={selectTab} onMode={selectMode} onPause={() => engine.togglePause()} />
+      <Header tab={tab} onTab={selectTab} onPause={() => engine.togglePause()} />
       <LiveView hidden={tab !== 'live'} />
-      <ScenarioView hidden={tab !== 'test'} onOpenLlm={() => selectTab('llm')} />
       <LlmView hidden={tab !== 'llm'} />
       <Footer />
     </div>

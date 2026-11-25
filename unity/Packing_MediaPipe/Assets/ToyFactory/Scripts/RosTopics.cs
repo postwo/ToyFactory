@@ -23,6 +23,9 @@ namespace ToyFactory.Robot
         /// </summary>
         public const string GroundTruth = "/sim/ground_truth";
 
+        /// <summary>전체 보기 카메라 시점 명령. 대시보드 → rosbridge → Unity (시뮬레이션 전용)</summary>
+        public const string OverviewCameraCommand = "/sim/overview_camera/cmd";
+
         /// <summary>GroundTruth 위치의 기준 좌표계 이름. 작업장 씬의 원점</summary>
         public const string WorldFrame = "map";
     }

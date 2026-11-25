@@ -1,36 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChannelHandlers, MessageChannel } from './MessageChannel';
 import { RosbridgeClient } from './RosbridgeClient';
-import type { Timers } from './Timers';
-
-class FakeChannel implements MessageChannel {
-  handlers!: ChannelHandlers;
-  readonly sent: Array<Record<string, unknown>> = [];
-  closed = false;
-
-  open(handlers: ChannelHandlers): void {
-    this.handlers = handlers;
-  }
-  send(text: string): void {
-    this.sent.push(JSON.parse(text));
-  }
-  close(): void {
-    this.closed = true;
-  }
-}
-
-/** 예약한 일을 직접 실행해 볼 수 있는 가짜 시계 */
-class FakeTimers implements Timers {
-  readonly pending: Array<{ ms: number; task: () => void }> = [];
-  after(ms: number, task: () => void): () => void {
-    const entry = { ms, task };
-    this.pending.push(entry);
-    return () => this.pending.splice(this.pending.indexOf(entry), 1);
-  }
-  every(): () => void {
-    return () => undefined;
-  }
-}
+import { FakeChannel, FakeTimers } from './testDoubles';
 
 function setup() {
   const channels: FakeChannel[] = [];
@@ -113,6 +83,30 @@ describe('RosbridgeClient', () => {
     expect(client.state.getSnapshot()).toBe('idle');
     channels[0].handlers.onClose();
     expect(timers.pending).toHaveLength(0);
+  });
+
+  it('발행 등록은 연결과 재연결 때마다 다시 알린다', () => {
+    const { client, channels, timers } = setup();
+    client.advertise('/cmd', 'geometry_msgs/Twist');
+    client.start();
+    channels[0].handlers.onOpen();
+    channels[0].handlers.onClose();
+    timers.pending[0].task();
+    channels[1].handlers.onOpen();
+    const advertise = { op: 'advertise', topic: '/cmd', type: 'geometry_msgs/Twist' };
+    expect(channels[0].sent).toEqual([advertise]);
+    expect(channels[1].sent).toEqual([advertise]);
+  });
+
+  it('연결 전이거나 알리지 않은 토픽은 발행하지 않는다', () => {
+    const { client, channels } = setup();
+    client.advertise('/cmd', 'geometry_msgs/Twist');
+    client.start();
+    expect(client.publish('/cmd', { a: 1 })).toBe(false);
+    channels[0].handlers.onOpen();
+    expect(client.publish('/other', { a: 1 })).toBe(false);
+    expect(client.publish('/cmd', { a: 1 })).toBe(true);
+    expect(channels[0].sent.at(-1)).toEqual({ op: 'publish', topic: '/cmd', msg: { a: 1 } });
   });
 
   it('구독을 취소하면 이후 메시지를 받지 않는다', () => {
