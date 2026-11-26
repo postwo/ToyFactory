@@ -1,0 +1,11 @@
+[Unit]
+Description=ToyFactory FR5 %i
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env bash "@SERVICE_DIR@/run.sh" %i
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
