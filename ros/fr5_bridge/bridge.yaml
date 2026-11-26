@@ -1,0 +1,12 @@
+# FR5 브리지의 토픽과 발행 주기. Unity 의 RosTopics.cs 와 토픽 이름이 같아야 한다.
+# IP·경로처럼 PC 마다 다른 값은 여기가 아니라 .env 에 둔다.
+joints:
+  topic: /fr5/joint_states
+  rate_hz: 20.0
+  # 이만큼 연속으로 실패하면 종료해 서비스가 다시 접속하게 한다 (20 Hz 에서 10초)
+  max_failures: 200
+gripper:
+  topic: /fr5/gripper_position
+  rate_hz: 10.0
+  # 그리퍼를 못 읽어도 관절 따라가기는 계속한다
+  max_failures: 0

@@ -17,6 +17,9 @@ namespace ToyFactory.Robot
         /// <summary>FR5 실물 관절값(rad, j1~j6). fr5_joint_bridge.py(PC 2) → Unity, 20 Hz</summary>
         public const string Fr5JointStates = "/fr5/joint_states";
 
+        /// <summary>FR5 실물 그리퍼 열림(%, 100 열림). fr5_joint_bridge.py(PC 2) → Unity, 10 Hz</summary>
+        public const string Fr5GripperPosition = "/fr5/gripper_position";
+
         /// <summary>
         /// LIMO 의 실제 위치(테스트·대시보드용). Unity → rosbridge → 대시보드, evaluate.py.
         /// 로봇 쪽 노드는 이 토픽을 쓰지 않는다 (test-scenarios.md 측정 지표)

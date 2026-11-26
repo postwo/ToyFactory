@@ -29,12 +29,15 @@ namespace ToyFactory.Robot
         [Range(1, 100)]
         [SerializeField] int m_JpegQuality = 70;
 
+        [Tooltip("가장자리 계단 현상을 줄이는 샘플 수. 1 이면 끔. 보기용 카메라만 올린다")]
+        [SerializeField, Range(1, 8)] int m_AntiAliasing = 1;
+
         ROSConnection m_Ros;
         Camera m_Camera;
         RenderTexture m_PreviousCameraTarget;
         RenderTexture m_Target;
-        Texture2D m_Readback;
-        float m_NextPublishTime;
+        AsyncJpegCapture m_Capture;
+        PublishThrottle m_Throttle;
 
         /// <summary>지금까지 발행한 프레임 수. 연결 확인용</summary>
         public int PublishedFrames { get; private set; }
@@ -44,7 +47,11 @@ namespace ToyFactory.Robot
             m_Camera = GetComponent<Camera>();
             m_Target = new RenderTexture(m_Width, m_Height, 24, RenderTextureFormat.ARGB32);
             m_Target.name = "LimoCameraTarget";
-            m_Readback = new Texture2D(m_Width, m_Height, TextureFormat.RGB24, false);
+            // 렌더 텍스처는 1, 2, 4, 8 만 받는다.
+            m_Target.antiAliasing = Mathf.ClosestPowerOfTwo(m_AntiAliasing);
+            m_Capture = new AsyncJpegCapture(
+                m_Width, m_Height, m_JpegQuality, new GpuPixelReader(), new UnityJpegEncoder());
+            m_Throttle = new PublishThrottle(m_Fps);
             m_PreviousCameraTarget = m_Camera.targetTexture;
             m_Camera.targetTexture = m_Target;
 
@@ -54,6 +61,9 @@ namespace ToyFactory.Robot
 
         void OnDestroy()
         {
+            // 진행 중인 GPU 읽기가 해제된 텍스처를 건드리지 않게 먼저 끝낸다.
+            UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
+
             if (m_Camera != null && m_Target != null && m_Camera.targetTexture == m_Target)
             {
                 m_Camera.targetTexture = m_PreviousCameraTarget;
@@ -63,40 +73,30 @@ namespace ToyFactory.Robot
                 m_Target.Release();
                 Destroy(m_Target);
             }
-            if (m_Readback != null)
-            {
-                Destroy(m_Readback);
-            }
         }
 
         void Update()
         {
-            if (m_Fps <= 0f || Time.time < m_NextPublishTime) return;
-            m_NextPublishTime = Time.time + 1f / m_Fps;
-            PublishFrame();
+            if (m_Ros == null || m_Target == null || !m_Target.IsCreated()) return;
+
+            if (m_Capture.TryTake(out byte[] jpeg, out System.DateTime capturedUtc))
+            {
+                Publish(jpeg, capturedUtc);
+            }
+
+            if (!m_Capture.Busy && m_Throttle.TryAcquire(Time.time))
+            {
+                m_Capture.Request(m_Target);
+            }
         }
 
-        void PublishFrame()
+        void Publish(byte[] jpeg, System.DateTime capturedUtc)
         {
-            if (m_Ros == null || m_Target == null || !m_Target.IsCreated() || m_Readback == null) return;
-
-            RenderTexture previous = RenderTexture.active;
-            try
-            {
-                RenderTexture.active = m_Target;
-                m_Readback.ReadPixels(new Rect(0f, 0f, m_Width, m_Height), 0, 0);
-                m_Readback.Apply(false);
-            }
-            finally
-            {
-                RenderTexture.active = previous;
-            }
-
             var msg = new CompressedImageMsg();
-            StampNow(msg.header);
+            Stamp(msg.header, capturedUtc);
             msg.header.frame_id = m_FrameId;
             msg.format = "jpeg";
-            msg.data = m_Readback.EncodeToJPG(m_JpegQuality);
+            msg.data = jpeg;
 
             m_Ros.Publish(m_Topic, msg);
             PublishedFrames++;
@@ -104,9 +104,9 @@ namespace ToyFactory.Robot
 
         // HeaderMsg 의 stamp 는 ROS1 과 ROS2 에서 형이 다르다(sec 이 uint / int).
         // Robotics → ROS Settings 에서 고른 쪽에 맞춰 컴파일되도록 분기해 둔다.
-        static void StampNow(HeaderMsg header)
+        static void Stamp(HeaderMsg header, System.DateTime utc)
         {
-            System.TimeSpan sinceEpoch = System.DateTime.UtcNow - new System.DateTime(
+            System.TimeSpan sinceEpoch = utc - new System.DateTime(
                 1970, 1, 1, 0, 0, 0, System.DateTimeKind.Utc);
             double seconds = sinceEpoch.TotalSeconds;
             double whole = System.Math.Floor(seconds);

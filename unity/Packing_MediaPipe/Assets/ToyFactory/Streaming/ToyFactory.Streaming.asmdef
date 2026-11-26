@@ -1,0 +1,5 @@
+{
+    "name": "ToyFactory.Streaming",
+    "rootNamespace": "ToyFactory.Robot",
+    "autoReferenced": true
+}

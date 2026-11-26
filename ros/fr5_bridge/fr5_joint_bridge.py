@@ -1,29 +1,28 @@
-"""FR5 실물 관절값을 ROS 2 JointState 로 발행한다 (읽기 전용, 로봇을 움직이지 않는다).
+"""FR5 실물 관절값과 그리퍼 위치를 ROS 2 로 발행한다 (읽기 전용, 로봇을 움직이지 않는다).
 
-Fairino Python SDK 로 GetActualJointPosDegree 를 주기적으로 읽어 라디안으로 바꿔 보낸다.
-Unity 는 ROS-TCP-Endpoint 를 거쳐 이 토픽을 받아 FR5 모델을 따라 움직인다
-(Assets/ToyFactory/Scripts/Fr5JointStateSubscriber.cs).
+로봇은 접속을 하나만 받으므로 두 값을 한 프로세스에서 읽는다.
+Unity 는 ROS-TCP-Endpoint 를 거쳐 받아 FR5 모델을 따라 움직인다
+(Fr5JointStateSubscriber.cs, Fr5GripperSubscriber.cs).
 
-CONVENTIONS.md 5.2절에 따라 IP 와 SDK 경로는 소스에 쓰지 않고 환경 변수로 받는다.
-
+  토픽·주기: bridge.yaml (FR5_BRIDGE_CONFIG 로 다른 파일 지정 가능)
   FR5_IP        로봇 컨트롤러 주소 (필수)
   FR5_SDK_DIR   `fairino` 패키지가 든 폴더. 이미 import 되면 비워 둬도 된다
 
-ROS 파라미터:
-  topic    발행 토픽 (기본 /fr5/joint_states)
-  rate_hz  발행 주기 (기본 20)
-
 실행:
   set -a; source .env; set +a
-  python3 fr5_joint_bridge.py --ros-args -p rate_hz:=30.0
+  python3 fr5_joint_bridge.py
 """
-import math
 import os
 import sys
 
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Float32
+
+import settings
+from channel import Channel
+from readers import GripperReader, JointReader
 
 # fr5.urdf 의 관절 이름. Unity 구독 스크립트가 이 이름으로 관절을 찾는다.
 JOINT_NAMES = ["j1", "j2", "j3", "j4", "j5", "j6"]
@@ -42,61 +41,62 @@ def _load_sdk():
     return Robot
 
 
-class Fr5JointBridge(Node):
-    def __init__(self, robot):
+class Fr5Bridge(Node):
+    def __init__(self, robot, config):
         super().__init__("fr5_joint_bridge")
-        self._robot = robot
-        topic = self.declare_parameter("topic", "/fr5/joint_states").value
-        rate_hz = float(self.declare_parameter("rate_hz", 20.0).value)
-        if rate_hz <= 0:
-            raise ValueError(f"rate_hz 는 0보다 커야 합니다: {rate_hz}")
-        self._pub = self.create_publisher(JointState, topic, 10)
-        self._fail_count = 0
-        self.create_timer(1.0 / rate_hz, self._tick)
-        self.get_logger().info(f"{topic} 발행 시작 ({rate_hz:.1f} Hz)")
+        self.failed = False
+        self._add("관절", JointReader(robot), config["joints"], JointState, self._joint_message)
+        self._add("그리퍼", GripperReader(robot), config["gripper"], Float32,
+                  lambda percent: Float32(data=percent))
 
-    def _tick(self):
-        result = self._robot.GetActualJointPosDegree()
-        if not isinstance(result, (tuple, list)) or len(result) < 2 or result[0] != 0:
-            self._fail_count += 1
-            if self._fail_count == 1 or self._fail_count % 100 == 0:
-                self.get_logger().warn(f"GetActualJointPosDegree 실패 ({self._fail_count}회): {result!r}")
-            return
-        degrees = [float(v) for v in result[1]]
-        if len(degrees) != len(JOINT_NAMES) or not all(math.isfinite(v) for v in degrees):
-            self.get_logger().warn(f"관절값 형식 오류: {degrees!r}")
-            return
-        if self._fail_count:
-            self.get_logger().info(f"관절값 읽기 복구 (실패 {self._fail_count}회 뒤)")
-            self._fail_count = 0
+    def _add(self, name, reader, config, message_type, to_message):
+        publisher = self.create_publisher(message_type, config.topic, 10)
+        channel = Channel(name, reader, lambda value: publisher.publish(to_message(value)),
+                          self.get_logger(), config.max_failures)
+        self.create_timer(1.0 / config.rate_hz, lambda: self._tick(channel))
+        self.get_logger().info(f"{config.topic} 발행 시작 ({config.rate_hz:.1f} Hz)")
 
+    def _tick(self, channel):
+        channel.tick()
+        if channel.dead and not self.failed:
+            self.failed = True
+            self.get_logger().error("읽기가 계속 실패해 종료합니다")
+
+    def _joint_message(self, radians):
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.name = JOINT_NAMES
-        msg.position = [math.radians(v) for v in degrees]
-        self._pub.publish(msg)
+        msg.position = radians
+        return msg
 
 
 def main():
     ip = os.environ.get("FR5_IP")
     if not ip:
         raise SystemExit("환경 변수 FR5_IP 가 비어 있습니다. .env.example 을 참고하세요.")
+    here = os.path.dirname(os.path.abspath(__file__))
+    config = settings.load(os.environ.get("FR5_BRIDGE_CONFIG") or os.path.join(here, "bridge.yaml"))
     Robot = _load_sdk()
 
     rclpy.init()
     robot = Robot.RPC(ip)
     node = None
     try:
-        node = Fr5JointBridge(robot)
-        rclpy.spin(node)
+        node = Fr5Bridge(robot, config)
+        while rclpy.ok() and not node.failed:
+            rclpy.spin_once(node, timeout_sec=0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        failed = node is not None and node.failed
         if node is not None:
             node.destroy_node()
         robot.CloseRPC()
         if rclpy.ok():
             rclpy.shutdown()
+    if failed:
+        # 서비스(Restart=always)가 다시 띄워 로봇에 새로 접속한다.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
