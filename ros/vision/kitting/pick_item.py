@@ -51,9 +51,18 @@ from taught_poses import TaughtPoses  # noqa: E402
 FRUITS = {
     "blueberry": {"height": 27.0, "grasp_z": -66.0},   # 3.2 x 2.7, 확인
     "grape": {"height": 33.0, "grasp_z": -58.0},       # 3.4 x 3.3, 확인
-    "strawberry": {"height": 32.0, "grasp_z": -58.0},  # 3.4 x 3.2, 처음 집을 때 확인
-    "watermelon": {"height": 32.0, "grasp_z": -58.0},  # 3.3 x 3.2, 처음 집을 때 확인
+    "strawberry": {"height": 32.0, "grasp_z": -58.0},  # 3.4 x 3.2, 확인
+    "watermelon": {"height": 32.0, "grasp_z": -58.0},  # 3.3 x 3.2, 확인
+    # 납작한 재료 (flat): 무늬 면 두 개를 잡아야 한다 → 그리퍼 방향을 재료 방향에 맞춘다 (--face-dir).
+    "pineapple": {"height": 25.0, "grasp_z": -60.0, "flat": True},   # 3.4 x 2.5, 확인 (그리퍼 58%)
+    "orange": {"height": 22.0, "grasp_z": -60.0, "flat": True},      # 3.6 x 2.2 반원, 확인 (59%)
+    "dragonfruit": {"height": 30.0, "grasp_z": -58.0, "flat": True}, # 3 x 3 정사각형, 확인 (59%)
+    "lemon": {"height": 32.0, "grasp_z": -58.0, "flat": True},       # 3.2 x 3.2 원판, 확인 (60%)
+    "kiwi": {"height": 30.0, "grasp_z": -58.0, "flat": True},        # 3.3 x 3 삼각형, 확인 (58%)
+    "starfruit": {"height": 35.0, "grasp_z": -58.0, "flat": True},   # 3.5 x 3.5 별, 확인 (60%)
 }
+# scan 자세의 기본 rz(-109.3)에서 손가락이 닫히는 방향 [로봇 좌표 deg, 180° 주기]. 2026-11-26 파인애플을 rz -109.3 으로 무늬 면을 잡아 확인.
+GRIP_AXIS_AT_DEFAULT = 90.0
 # 작업박스는 2번 팔 모양(J1 ≈ 171°)의 J1 한계(+175°) 바로 앞에 있어 +y 쪽이 닿지 않는다.
 # 거울 모양인 5번(J1 ≈ -5~16°)은 박스 전체·키트박스에 닿는다 (2026-11-26 역운동학 8가지 모양 계산).
 # scan_workbox_r 은 scan_workbox 와 TCP 가 같고 팔 모양만 5번이라 손-눈 보정을 그대로 쓴다.
@@ -133,11 +142,14 @@ def reachable(x: float, y: float, z: float, yaw: float) -> bool:
     raise Stop("역운동학 확인 중 FR5 연결 실패")
 
 
-def choose_yaw(x: float, y: float, grasp_z: float, default: float):
+def choose_yaw(x: float, y: float, grasp_z: float, default: float, flat: bool = False):
     """공 모양은 어느 방향으로 잡아도 되므로, 기본 rz 로 닿지 않으면 기본값에 가까운 순서로 15° 씩 바꿔 본다.
     (2026-11-26: 딸기 (650, 47.5) 는 rz -109 로는 베이스 관절 한계에 걸리고 -45~30° 에서 닿음)"""
     hover_z = B.FLOOR_Z + HOVER_CLEAR
-    cands = [default] + [default + s * d for d in range(15, 181, 15) for s in (1, -1)]
+    if flat:    # 납작한 재료는 손가락 방향이 정해져 있다. 180° 돌린 것만 같은 잡기다.
+        cands = [default, default + 180.0]
+    else:
+        cands = [default] + [default + s * d for d in range(15, 181, 15) for s in (1, -1)]
     for yaw in cands:
         yaw = (yaw + 180.0) % 360.0 - 180.0
         if reachable(x, y, hover_z, yaw) and reachable(x, y, grasp_z, yaw):
@@ -262,20 +274,29 @@ def main() -> None:
     ap.add_argument("fruit", choices=sorted(FRUITS))
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
     ap.add_argument("--look", action="store_true", help="집기 전에 관찰 자세에서 다시 찾는다 (실험)")
+    ap.add_argument("--face-dir", type=float,
+                    help="납작한 재료의 무늬 면이 바라보는 방향 [로봇 좌표 deg, 0=±x, 90=±y]. 손가락이 이 방향으로 닫힌다. "
+                         "지금은 재료를 이 방향으로 놓아 두고 알려 준다 (방향 인식은 다음 단계)")
+    ap.add_argument("--hover-only", action="store_true", help="재료 위 hover 에서 멈춘다 (방향·위치를 눈으로 확인할 때)")
     ap.add_argument("--allow-flip", action="store_true",
                     help=f"{SCAN_POSE} 로 갈 때 팔 모양을 바꾸는 큰 회전(J1 약 160°, 팔이 수직으로 섬)을 허락한다")
     ap.add_argument("--walls", action="store_true",
                     help="박스 벽으로도 카메라를 고친다 (박스가 밀리면 틀린다: 2026-11-26 실측 x 12 mm 더 나빠짐. 기본은 바닥만)")
     a = ap.parse_args()
     confirm = a.confirm_motion
+    flat = FRUITS[a.fruit].get("flat", False)
+    if flat and a.face_dir is None:
+        ap.error(f"{a.fruit} 는 납작한 재료라 --face-dir 이 필요합니다 (무늬 면이 바라보는 방향, 예: 90 = ±y).")
 
     settings = VisionSettings.from_env()
     refs = F.load_refs()
     box_ref = B.load_ref()
     yaw = TaughtPoses(settings.pose_file).tcp(SCAN_POSE)[1][2]
+    if flat:    # 손가락 닫힘 방향을 무늬 면의 법선에 맞춘다
+        yaw = (yaw + (a.face_dir - GRIP_AXIS_AT_DEFAULT) + 180.0) % 360.0 - 180.0
     logdir = F.results_dir() / time.strftime(f"pick_%Y%m%d_%H%M%S_{a.fruit}")
     logdir.mkdir(parents=True, exist_ok=True)
-    log = {"fruit": a.fruit, "confirm_motion": confirm, "grasp_z": FRUITS[a.fruit]["grasp_z"],
+    log = {"fruit": a.fruit, "confirm_motion": confirm, "face_dir": a.face_dir, "grasp_z": FRUITS[a.fruit]["grasp_z"],
            "top_z": top_z(a.fruit), "steps": [], "result": "running"}
 
     def save_log():
@@ -363,7 +384,7 @@ def main() -> None:
                 raise Stop(f"{MAX_LOOKS}번 다시 봐도 {TOL_MM} mm 안으로 수렴하지 않았습니다.")
 
         if not confirm:
-            gy = choose_yaw(xy[0], xy[1], FRUITS[a.fruit]["grasp_z"], yaw)
+            gy = choose_yaw(xy[0], xy[1], FRUITS[a.fruit]["grasp_z"], yaw, flat)
             print(f"  (계획만: 집기 xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {FRUITS[a.fruit]['grasp_z']}, "
                   f"그리퍼 rz {'닿지 않음' if gy is None else f'{gy:.1f}'}. 실제로는 --confirm-motion)")
             log["steps"].append({"step": "plan", "grasp": [*xy.round(1).tolist(), FRUITS[a.fruit]["grasp_z"]]})
@@ -372,13 +393,20 @@ def main() -> None:
 
         # 3. 집기
         gz = FRUITS[a.fruit]["grasp_z"]
-        grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw)
+        grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw, flat)
         if grip_yaw is None:
-            raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 그리퍼를 어느 방향으로 돌려도 지금 팔 모양으로 닿지 않습니다 (베이스 관절 한계).")
+            raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 " + ("이 재료 방향으로" if flat else "그리퍼를 어느 방향으로 돌려도")
+                       + " 지금 팔 모양으로 닿지 않습니다 (관절 한계).")
         print(f"[3] 집기: xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {gz}, 그리퍼 rz {grip_yaw:.1f}"
               + ("" if grip_yaw == yaw else f" (기본 {yaw:.1f} 로는 닿지 않음)"))
         yaw_arg = [f"--yaw={grip_yaw:.2f}"]
         run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}"] + yaw_arg, "재료 위 hover 로 이동", True)
+        if a.hover_only:
+            log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})
+            log["result"] = "hover_only"
+            print(f"hover 에서 멈춤. 이어서 잡으려면: tray_pick_tool grasp --x={xy[0]:.1f} --y={xy[1]:.1f} --grasp-z={gz} "
+                  f"--yaw={grip_yaw:.2f} --confirm-motion")
+            return
         out = run_tool(["tray_pick_tool", "grasp", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--grasp-z={gz}"] + yaw_arg,
                        "집기", True)
         log["steps"].append({"step": "grasp", "xy": xy.round(1).tolist(), "grasp_z": gz, "yaw": round(grip_yaw, 1)})
