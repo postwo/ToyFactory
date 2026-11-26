@@ -181,6 +181,22 @@ class TrayPickTool {
     return motion.MoveLinearTo(target, p_.vel);
   }
 
+  // 그리퍼 위치·상태를 값이 멈출 때까지 다시 읽는다. 닫은 직후 첫 조회는 갱신 전 값(목표 위치 0%)이 나올 수 있다
+  // (2026-11-26: 블루베리를 잡고 있는데 0% → 실제 75% 로 읽혀 놓친 것으로 잘못 판단). 100 ms 간격으로 같은 값이
+  // 두 번 이어 나오면 그 값을 쓰고, 1.5 초 안에 멈추지 않으면 마지막 값을 쓴다.
+  bool ReadSettled(fr5::GripperController& gripper, int& position, int& state) {
+    int last_pos = -1, last_state = -1;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    while (true) {
+      if (!gripper.ReadStatus(position, state)) return false;
+      if ((position == last_pos && state == last_state) || std::chrono::steady_clock::now() >= deadline) return true;
+      last_pos = position;
+      last_state = state;
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+
   bool Approach(fr5::MotionController& motion, fr5::GripperController& gripper) {
     fr5::TaughtPose now;
     if (!motion.ReadCurrent(now)) return false;
@@ -233,7 +249,7 @@ class TrayPickTool {
     std::cout << "그리퍼를 닫습니다.\n";
     gripper.MoveAndWait(0);  // 물체를 잡으면 상태 2 로 끝난다. 반환값 대신 상태를 직접 읽는다.
     int position = -1, state = -1;
-    if (!gripper.ReadStatus(position, state)) return false;
+    if (!ReadSettled(gripper, position, state)) return false;
     bool grasped = (state == 2);
     std::cout << "그리퍼 위치 " << position << "%, 동작 상태 " << state << " -> " << (grasped ? "물체 잡음" : "물체를 못 잡음") << "\n";
 
@@ -243,21 +259,23 @@ class TrayPickTool {
       DescPose lift = down;  // 잡은 채 조금(15 mm) 들어 본다. 미끄러지면 그리퍼 상태가 바뀌거나 더 닫힌다.
       lift.tran.z = down.tran.z + 15.0;
       if (!MoveTo(motion, lift, "15 mm 들어 보기")) return false;
-      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
       int pos2 = -1, state2 = -1;
-      if (!gripper.ReadStatus(pos2, state2)) return false;
+      if (!ReadSettled(gripper, pos2, state2)) return false;
       std::cout << "들어 올린 뒤 그리퍼 위치 " << pos2 << "%, 동작 상태 " << state2 << "\n";
       grasped = (state2 == 2 && std::abs(pos2 - position) <= 5);
       if (!grasped) std::cerr << "[실패] 들어 올리자 그리퍼 상태가 바뀌었습니다 (잡았다가 놓친 것으로 판단).\n";
     }
     if (!grasped) {
-      std::cerr << "[실패] 물체를 잡지 못했습니다. 그리퍼를 열고 올라갑니다.\n";
-      gripper.MoveAndWait(p_.open_pct);
+      // 끝까지(100%) 연다. --open 값은 재료보다 좁을 수 있어 그만큼만 열면 놓지 않는다
+      // (2026-11-26: 블루베리를 잡은 위치가 75% 라 70% 명령으로는 열리지 않음).
+      std::cerr << "[실패] 물체를 잡지 못했습니다. 그리퍼를 끝까지 열고 올라갑니다.\n";
+      gripper.MoveAndWait(100);
     }
     if (!MoveTo(motion, up, "hover 높이로 올라오기")) return false;
     if (grasped) {
       int pos3 = -1, state3 = -1;
-      if (!gripper.ReadStatus(pos3, state3)) return false;
+      if (!ReadSettled(gripper, pos3, state3)) return false;
       std::cout << "hover 도착 후 그리퍼 위치 " << pos3 << "%, 동작 상태 " << state3 << "\n";
       grasped = (state3 == 2 && std::abs(pos3 - position) <= 5);
       if (!grasped) std::cerr << "[실패] 올라오는 동안 놓쳤습니다.\n";
