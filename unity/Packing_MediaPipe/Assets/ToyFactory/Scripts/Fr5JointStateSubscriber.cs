@@ -8,6 +8,7 @@
 // 실물과 방향·영점이 다르면 관절별 부호(m_Signs)와 오프셋(m_OffsetsDeg)으로 맞춘다.
 using System.Collections.Generic;
 using RosMessageTypes.Sensor;
+using ToyFactory.Arm;
 using Unity.Robotics.ROSTCPConnector;
 using Unity.Robotics.UrdfImporter;
 using UnityEngine;
@@ -37,8 +38,7 @@ namespace ToyFactory.Robot
         ArticulationBody[] m_Joints;
         ROSConnection m_Ros;
         bool m_Subscribed;
-        float m_LastReceiveTime = -1f;
-        bool m_TimeoutWarned;
+        InputWatchdog m_Watchdog;
 
         /// <summary>마지막으로 받은 실물 각도(도, 보정 전). 받은 적 없으면 null</summary>
         public float[] LastActualDeg { get; private set; }
@@ -66,6 +66,7 @@ namespace ToyFactory.Robot
 
         void Start()
         {
+            m_Watchdog = new InputWatchdog(m_InputTimeoutSec);
             m_Ros = ROSConnection.GetOrCreateInstance();
             m_Ros.Subscribe<JointStateMsg>(m_JointStatesTopic, OnJointState);
             m_Subscribed = true;
@@ -82,13 +83,10 @@ namespace ToyFactory.Robot
 
         void Update()
         {
-            if (m_LastReceiveTime < 0f || m_TimeoutWarned)
-                return;
-            if (Time.time - m_LastReceiveTime > m_InputTimeoutSec)
+            if (m_Watchdog != null && m_Watchdog.JustTimedOut(Time.time))
             {
                 Debug.LogWarning($"[ToyFactory] {m_JointStatesTopic} 이 {m_InputTimeoutSec} 초째 들어오지 않습니다. " +
                                  "마지막 자세에 멈춥니다.", this);
-                m_TimeoutWarned = true;
             }
         }
 
@@ -113,8 +111,7 @@ namespace ToyFactory.Robot
             }
 
             LastActualDeg = actual;
-            m_LastReceiveTime = Time.time;
-            m_TimeoutWarned = false;
+            m_Watchdog.Received(Time.time);
         }
 
         float Sign(int index) => m_Signs != null && index < m_Signs.Length ? m_Signs[index] : 1f;
