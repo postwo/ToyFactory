@@ -48,6 +48,12 @@ HOLE_KERNEL_PX = 41         # 구멍 지름(약 20~30 px)보다 큰 원
 HOLE_EDGE_PX = 14           # 덩어리 가장자리에서 이만큼 안쪽만 본다
 HOLE_MIN_CONTRAST = 14      # 블랙햇 값(L 차이)이 이보다 커야 구멍 후보
 HOLE_AREA_PX = (60, 2500)   # 구멍 후보 넓이 범위
+# 붙어 있는 재료 나누기 (2026-11-26: 포도와 레몬이 맞닿아 한 덩어리 → 레몬으로 판단, 포도를 놓침).
+# 덩어리 윤곽이 오목하면(넓이 / 볼록 껍질 넓이 < SPLIT_SOLIDITY) 거리 변환의 봉우리마다 원을 두고, 픽셀을 가장 깊이 들어간 원에 준다.
+SPLIT_MIN_AREA_PX = 1800     # 1/2 영상 기준. 이보다 작은 덩어리는 나누지 않는다
+SPLIT_SOLIDITY = 0.88
+SPLIT_PEAK_GAP_PX = 21       # 봉우리 사이 최소 간격 (재료 지름 약 55 px 의 절반 이하)
+SPLIT_PEAK_RATIO = 0.45      # 봉우리 높이가 덩어리 최대 거리값의 이 비율 이상
 HOLE_MIN_ROUND = 0.45       # 둥근 정도 4πA/P² (원 = 1)
 HOLE_COLOR_DIST = 22.0      # 덩어리 모양을 채울 때 재료 색으로 보는 거리 (Lab, 밝기 가중 L_WEIGHT)
 L_WEIGHT = 0.3              # 밝기는 조명에 흔들려서 색(a, b)보다 덜 믿는다 (팀 fruit_colors.yaml 과 같음)
@@ -207,6 +213,49 @@ def ray_to_height(u: float, v: float, k: dict, n: np.ndarray, d: float, h_mm: fl
     return t * ray
 
 
+def split_touching(obj: np.ndarray):
+    """connectedComponentsWithStats 와 같은 반환값. 오목한(붙은 재료) 덩어리는 봉우리 원 기준으로 나눈다."""
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(obj)
+    out = np.zeros(labels.shape, np.int32)
+    nid = 0
+    for i in range(1, num):
+        m = (labels == i).astype(np.uint8)
+        area = int(stats[i, cv2.CC_STAT_AREA])
+        parts = [m]
+        if area >= SPLIT_MIN_AREA_PX:
+            cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            hull_area = cv2.contourArea(cv2.convexHull(max(cnts, key=cv2.contourArea)))
+            if hull_area > 0 and area / hull_area < SPLIT_SOLIDITY:
+                dt = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+                k = np.ones((SPLIT_PEAK_GAP_PX, SPLIT_PEAK_GAP_PX), np.uint8)
+                peaks = ((dt >= cv2.dilate(dt, k)) & (dt >= SPLIT_PEAK_RATIO * dt.max())).astype(np.uint8)
+                ys, xs = np.nonzero(peaks)
+                seeds = []                                  # 봉우리마다 (x, y, 반지름) 하나씩 (붙은 봉우리 픽셀은 하나로)
+                for x, y in sorted(zip(xs, ys), key=lambda p: -dt[p[1], p[0]]):
+                    if all(np.hypot(x - sx, y - sy) >= SPLIT_PEAK_GAP_PX for sx, sy, _ in seeds):
+                        seeds.append((x, y, float(dt[y, x])))
+                if len(seeds) >= 2:
+                    # 각 픽셀을 "봉우리 원 안쪽으로 가장 깊은" 재료에 준다: 점수 = 반지름 - 중심까지 거리 (크기가 다른 원도 맞게 나뉜다)
+                    my, mx = np.nonzero(m)
+                    score = np.stack([r - np.hypot(mx - sx, my - sy) for sx, sy, r in seeds])
+                    owner = np.argmax(score, axis=0)
+                    parts = []
+                    for j in range(len(seeds)):
+                        q = np.zeros_like(m)
+                        q[my[owner == j], mx[owner == j]] = 1
+                        parts.append(q)
+        for q in parts:
+            nid += 1
+            out[q > 0] = nid
+    stats_out = np.zeros((nid + 1, 5), np.int32)
+    cents_out = np.zeros((nid + 1, 2), float)
+    for j in range(1, nid + 1):
+        ys, xs = np.nonzero(out == j)
+        stats_out[j] = [xs.min(), ys.min(), xs.max() - xs.min() + 1, ys.max() - ys.min() + 1, len(xs)]
+        cents_out[j] = [xs.mean(), ys.mean()]
+    return nid + 1, out, stats_out, cents_out
+
+
 def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_rpy,
            refs: Dict[str, np.ndarray]) -> Tuple[List[Item], dict]:
     k = hand_eye.k
@@ -234,7 +283,7 @@ def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_r
     obj = ((height > MIN_HEIGHT_MM) & (height < MAX_HEIGHT_MM) & (hull > 0)).astype(np.uint8) * 255
     obj = cv2.morphologyEx(obj, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     obj = cv2.morphologyEx(obj, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-    num, labels, stats, cents = cv2.connectedComponentsWithStats(obj)
+    num, labels, stats, cents = split_touching(obj)
 
     lab_img = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(float)
     items: List[Item] = []

@@ -2,7 +2,8 @@
  "measured": {
   "date": "2026-11-25",
   "photo": "results/kitting/workbox_01.npz (scan_workbox, 카메라 자동 노출)",
-  "note": "grape 는 results/kitting/live_20261125_202704.npz 의 #4 (보라 공)에서 잼"
+  "note": "grape 는 results/kitting/live_20261125_202704.npz 의 #4 (보라 공)에서 잼",
+  "afternoon": "2026-11-26 15:05 results/kitting/pick_20261126_150456_watermelon/scan.npz (scan_workbox, 오후 조명). 오전 기준에서 밝기가 크게 떨어져 uncertain 이던 strawberry, blueberry, orange, dragonfruit, lemon 에 두 번째 기준값 추가"
  },
  "refs": {
   "orange": [
@@ -10,6 +11,11 @@
     142.5,
     146.0,
     165.0
+   ],
+   [
+    108.0,
+    153.0,
+    168.0
    ]
   ],
   "watermelon": [
@@ -38,6 +44,11 @@
     145.0,
     121.0,
     116.0
+   ],
+   [
+    98.0,
+    123.0,
+    112.0
    ]
   ],
   "strawberry": [
@@ -45,6 +56,11 @@
     141.0,
     144.0,
     137.0
+   ],
+   [
+    120.0,
+    148.0,
+    138.0
    ]
   ],
   "lemon": [
@@ -52,6 +68,11 @@
     181.0,
     124.0,
     145.0
+   ],
+   [
+    153.0,
+    126.0,
+    148.0
    ]
   ],
   "dragonfruit": [
@@ -59,6 +80,11 @@
     207.0,
     127.0,
     127.0
+   ],
+   [
+    165.0,
+    128.0,
+    132.0
    ]
   ],
   "pineapple": [
