@@ -61,8 +61,9 @@ FRUITS = {
     "kiwi": {"height": 30.0, "grasp_z": -58.0, "flat": True},        # 3.3 x 3 삼각형, 확인 (58%)
     "starfruit": {"height": 35.0, "grasp_z": -58.0, "flat": True},   # 3.5 x 3.5 별, 확인 (60%)
 }
-# scan 자세의 기본 rz(-109.3)에서 손가락이 닫히는 방향 [로봇 좌표 deg, 180° 주기]. 2026-11-26 파인애플을 rz -109.3 으로 무늬 면을 잡아 확인.
-GRIP_AXIS_AT_DEFAULT = 90.0
+# scan 자세의 기본 rz(-109.29)에서 손가락이 닫히는 방향 [로봇 좌표 deg, 180° 주기] = rz + 180.
+# 2026-11-26 근접 사진 6장의 무늬 면 법선 실측 68~71° 로 확인 (전에는 "대략 y"라 보고 90 으로 뒀다).
+GRIP_AXIS_AT_DEFAULT = -109.29 + 180.0
 # 작업박스는 2번 팔 모양(J1 ≈ 171°)의 J1 한계(+175°) 바로 앞에 있어 +y 쪽이 닿지 않는다.
 # 거울 모양인 5번(J1 ≈ -5~16°)은 박스 전체·키트박스에 닿는다 (2026-11-26 역운동학 8가지 모양 계산).
 # scan_workbox_r 은 scan_workbox 와 TCP 가 같고 팔 모양만 5번이라 손-눈 보정을 그대로 쓴다.
@@ -275,7 +276,7 @@ def main() -> None:
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
     ap.add_argument("--look", action="store_true", help="집기 전에 관찰 자세에서 다시 찾는다 (실험)")
     ap.add_argument("--face-dir", type=float,
-                    help="납작한 재료의 무늬 면이 바라보는 방향 [로봇 좌표 deg, 0=±x, 90=±y]. 손가락이 이 방향으로 닫힌다. "
+                    help="납작한 재료의 무늬 면이 바라보는 방향 [로봇 좌표 deg, 180° 주기]. 손가락이 이 방향으로 닫힌다. 기본 rz 그대로면 70.7. "
                          "지금은 재료를 이 방향으로 놓아 두고 알려 준다 (방향 인식은 다음 단계)")
     ap.add_argument("--hover-only", action="store_true", help="재료 위 hover 에서 멈춘다 (방향·위치를 눈으로 확인할 때)")
     ap.add_argument("--allow-flip", action="store_true",
