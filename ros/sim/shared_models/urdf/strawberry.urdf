@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<robot name="strawberry">
+  <link name="strawberry">
+    <inertial>
+      <origin xyz="0 0 0" rpy="1.57079633 -0 1.57079633"/>
+      <mass value="0.0161592"/>
+      <inertia ixx="2.83996e-06" ixy="0" ixz="0" iyy="2.77852e-06" iyz="0" izz="2.74834e-06"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://meshes/strawberry.dae"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.01075 0 0" rpy="0 -0 0"/>
+      <geometry><box size="0.0095 0.03 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.01075 0 0" rpy="0 -0 0"/>
+      <geometry><box size="0.0095 0.03 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 -0.0105 0" rpy="0 -0 0"/>
+      <geometry><box size="0.012 0.009 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0.0105 0" rpy="0 -0 0"/>
+      <geometry><box size="0.012 0.009 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.00509 0.00509 0" rpy="0 -0 0.7854"/>
+      <geometry><box size="0.0024 0.00498 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.00509 0.00509 0" rpy="0 -0 2.35619"/>
+      <geometry><box size="0.0024 0.00498 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.00509 -0.00509 0" rpy="0 0 -2.35619"/>
+      <geometry><box size="0.0024 0.00498 0.0323"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.00509 -0.00509 0" rpy="0 0 -0.7854"/>
+      <geometry><box size="0.0024 0.00498 0.0323"/></geometry>
+    </collision>
+  </link>
+</robot>

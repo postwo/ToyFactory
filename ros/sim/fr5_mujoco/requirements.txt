@@ -10,3 +10,5 @@ tensorboard==2.21.0
 # 카드·과일 인식과 그림 생성 (card_reader.py, fruit_pose.py, make_cards.py, make_pieces.py, make_report_graphs.py)
 opencv-contrib-python==5.0.0.93
 Pillow==9.0.1
+# Unity용 URDF 내보내기 (export_fruit_urdf.py, export_shared.py)
+pycollada==0.9.3

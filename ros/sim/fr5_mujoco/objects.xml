@@ -32,102 +32,163 @@
     <material name="orange_mat" texture="orange_tex" rgba="1 1 1 1" specular="0.15" shininess="0.2"/>
   </asset>
   <worldbody>
+    <geom name="cardboard" type="box" size="0.17 0.1375 0.0002" pos="0.41 -0.26 0.0002" rgba="0.66 0.50 0.32 1" contype="0" conaffinity="0"/>
+    <geom name="wall_left" type="box" size="0.00250 0.14250 0.015" pos="0.23750 -0.26000 0.015" rgba="0.94 0.94 0.95 1"/>
+    <geom name="wall_right" type="box" size="0.00250 0.14250 0.015" pos="0.58250 -0.26000 0.015" rgba="0.94 0.94 0.95 1"/>
+    <geom name="wall_front" type="box" size="0.17000 0.00250 0.015" pos="0.41000 -0.40000 0.015" rgba="0.94 0.94 0.95 1"/>
+    <geom name="wall_back" type="box" size="0.17000 0.00250 0.015" pos="0.41000 -0.12000 0.015" rgba="0.94 0.94 0.95 1"/>
+    <geom name="kit_floor" type="box" size="0.11250 0.02500 0.0025" pos="0.41 -0.068 0.0025" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_front" type="box" size="0.11250 0.00250 0.00800" pos="0.41000 -0.09050 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_back" type="box" size="0.11250 0.00250 0.00800" pos="0.41000 -0.04550 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_div0" type="box" size="0.00250 0.02000 0.00800" pos="0.33900 -0.06800 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_div1" type="box" size="0.00250 0.02000 0.00800" pos="0.38400 -0.06800 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_div2" type="box" size="0.00250 0.02000 0.00800" pos="0.42900 -0.06800 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_div3" type="box" size="0.00250 0.02000 0.00800" pos="0.47500 -0.06800 0.00800" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_end_green" type="box" size="0.00250 0.02500 0.02300" pos="0.30000 -0.06800 0.02300" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_end_green_tape" type="box" size="0.00250 0.02500 0.00200" pos="0.30000 -0.06800 0.04800" rgba="0.1 0.55 0.35 1"/>
+    <geom name="kit_end_red" type="box" size="0.00250 0.02500 0.02100" pos="0.52000 -0.06800 0.02100" rgba="0.93 0.92 0.95 1"/>
+    <geom name="kit_end_red_tape" type="box" size="0.00250 0.02500 0.00200" pos="0.52000 -0.06800 0.04400" rgba="0.85 0.12 0.15 1"/>
     <body name="skewer_stand0" pos="0.4 0.0 0">
-      <geom name="stand_base0" type="box" size="0.05 0.05 0.01" pos="0 0 0.01" rgba="0.4 0.4 0.42 1"/>
-      <geom name="skewer_handle0" type="cylinder" size="0.01 0.01" pos="0 0 0.0300" rgba="0.87 0.75 0.58 1"/>
-      <geom name="skewer_rod0" type="cylinder" size="0.005 0.098" pos="0 0 0.1380" rgba="0.87 0.75 0.58 1" friction="0.1 0.005 0.0001" priority="1"/>
-      <site name="skewer_base0" pos="0 0 0.0400" size="0.004" rgba="0 0 1 1"/>
-      <site name="skewer_tip0" pos="0 0 0.2360" size="0.004" rgba="1 0 0 1"/>
+      <geom name="skewer_handle0" type="cylinder" size="0.01 0.033" pos="0 0 0.0330" rgba="0.87 0.75 0.58 1"/>
+      <geom name="skewer_rod0" type="cylinder" size="0.005 0.0845" pos="0 0 0.1505" rgba="0.87 0.75 0.58 1" friction="0.1 0.005 0.0001" priority="1"/>
+      <site name="skewer_base0" pos="0 0 0.0660" size="0.004" rgba="0 0 1 1"/>
+      <site name="skewer_tip0" pos="0 0 0.2350" size="0.004" rgba="1 0 0 1"/>
     </body>
-    <body name="starfruit" pos="0.3 -0.25 0.01725">
+    <body name="skewer_stand1" pos="0.54 0.0 0">
+      <geom name="skewer_handle1" type="cylinder" size="0.01 0.033" pos="0 0 0.0330" rgba="0.87 0.75 0.58 1"/>
+      <geom name="skewer_rod1" type="cylinder" size="0.005 0.0845" pos="0 0 0.1505" rgba="0.87 0.75 0.58 1" friction="0.1 0.005 0.0001" priority="1"/>
+      <site name="skewer_base1" pos="0 0 0.0660" size="0.004" rgba="0 0 1 1"/>
+      <site name="skewer_tip1" pos="0 0 0.2350" size="0.004" rgba="1 0 0 1"/>
+    </body>
+    <body name="starfruit" pos="0.285 -0.22 0.01764">
       <freejoint name="starfruit_joint"/>
       <geom type="mesh" mesh="starfruit_mesh" material="starfruit_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00437 0.01250 0.01725" pos="-0.01047 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00437 0.01250 0.01725" pos="0.01027 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00325 0.01725" pos="-0.00010 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00325 0.01725" pos="-0.00010 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="starfruit_site" pos="-0.00010 0 -0.00160" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00438 0.01250 0.01764" pos="-0.01038 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00428 0.01250 0.01764" pos="0.01028 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01764" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01764" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01764" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01764" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01764" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01764" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="starfruit_site" pos="0.00000 0 -0.00170" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="blueberry" pos="0.38 -0.25 0.01327">
+    <body name="blueberry" pos="0.3475 -0.22 0.01336">
       <freejoint name="blueberry_joint"/>
       <geom type="mesh" mesh="blueberry_mesh" material="blueberry_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01620 0.01327" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01620 0.01327" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00510 0.01327" pos="0.00000 -0.01110 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00510 0.01327" pos="0.00000 0.01110 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="blueberry_site" pos="0.00000 0 0.00000" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01336" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00465 0.01500 0.01336" pos="0.01065 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01336" pos="0.00000 -0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01336" pos="0.00000 0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01336" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01336" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01336" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01336" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="blueberry_site" pos="0.00000 0 -0.00010" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="pineapple" pos="0.46 -0.25 0.01240">
+    <body name="pineapple" pos="0.41 -0.22 0.01250">
       <freejoint name="pineapple_joint"/>
       <geom type="mesh" mesh="pineapple_mesh" material="pineapple_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01300 0.01240" pos="-0.01104 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01300 0.01240" pos="0.01046 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01240" pos="-0.00029 -0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01240" pos="-0.00029 0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="pineapple_site" pos="-0.00029 0 -0.00833" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01250" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01250" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01250" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01250" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01250" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01250" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01250" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01250" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="pineapple_site" pos="0.00000 0 -0.00858" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="strawberry" pos="0.54 -0.25 0.01585">
+    <body name="strawberry" pos="0.4725 -0.22 0.01615">
       <freejoint name="strawberry_joint"/>
       <geom type="mesh" mesh="strawberry_mesh" material="strawberry_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01570 0.01585" pos="-0.01085 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01570 0.01585" pos="0.01065 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00485 0.01585" pos="-0.00010 -0.01085 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00485 0.01585" pos="-0.00010 0.01085 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="strawberry_site" pos="-0.00010 0 0.00010" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01615" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01615" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01615" pos="0.00000 -0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01615" pos="0.00000 0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01615" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01615" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01615" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01615" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="strawberry_site" pos="0.00000 0 -0.00010" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="lemon" pos="0.62 -0.25 0.01600">
+    <body name="lemon" pos="0.535 -0.22 0.01611">
       <freejoint name="lemon_joint"/>
       <geom type="mesh" mesh="lemon_mesh" material="lemon_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00470 0.01300 0.01600" pos="-0.01080 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00470 0.01300 0.01600" pos="0.01061 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01600" pos="-0.00010 -0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01600" pos="-0.00010 0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="lemon_site" pos="-0.00010 0 0.00010" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01611" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01611" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01611" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01611" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01611" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01611" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01611" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01611" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="lemon_site" pos="0.00000 0 0.00010" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="grape" pos="0.3 -0.33 0.01709">
+    <body name="grape" pos="0.285 -0.3 0.01655">
       <freejoint name="grape_joint"/>
       <geom type="mesh" mesh="grape_mesh" material="grape_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01470 0.01709" pos="-0.01097 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01470 0.01709" pos="0.01053 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00435 0.01709" pos="-0.00022 -0.01035 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00435 0.01709" pos="-0.00022 0.01035 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="grape_site" pos="-0.00022 0 0.00000" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01655" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01655" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01655" pos="0.00000 -0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01655" pos="0.00000 0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01655" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01655" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01655" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01655" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="grape_site" pos="0.00000 0 -0.00012" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="pink_strawberry" pos="0.38 -0.33 0.01618">
+    <body name="pink_strawberry" pos="0.3475 -0.3 0.01616">
       <freejoint name="pink_strawberry_joint"/>
       <geom type="mesh" mesh="pink_strawberry_mesh" material="pink_strawberry_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01620 0.01618" pos="-0.01085 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01620 0.01618" pos="0.01065 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00510 0.01618" pos="-0.00010 -0.01110 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00510 0.01618" pos="-0.00010 0.01110 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="pink_strawberry_site" pos="-0.00010 0 0.00094" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01616" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01500 0.01616" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01616" pos="0.00000 -0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00450 0.01616" pos="0.00000 0.01050 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01616" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01616" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01616" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01616" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="pink_strawberry_site" pos="0.00000 0 0.00096" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="kiwi" pos="0.46 -0.33 0.01458">
+    <body name="kiwi" pos="0.41 -0.3 0.01494">
       <freejoint name="kiwi_joint"/>
       <geom type="mesh" mesh="kiwi_mesh" material="kiwi_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01300 0.01458" pos="-0.01085 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01300 0.01458" pos="0.01065 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01458" pos="-0.00010 -0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01458" pos="-0.00010 0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="kiwi_site" pos="-0.00010 0 -0.01113" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01494" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01494" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01494" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01494" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01494" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01494" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01494" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01494" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="kiwi_site" pos="0.00000 0 -0.01156" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="cracker" pos="0.54 -0.33 0.01510">
+    <body name="cracker" pos="0.4725 -0.3 0.01495">
       <freejoint name="cracker_joint"/>
       <geom type="mesh" mesh="cracker_mesh" material="cracker_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00257 0.01300 0.01510" pos="-0.01183 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01300 0.01510" pos="0.00748 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01510" pos="-0.00327 -0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01510" pos="-0.00327 0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="cracker_site" pos="-0.00327 0 0.00000" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00395 0.01250 0.01495" pos="-0.00995 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00385 0.01250 0.01495" pos="0.00985 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01495" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01495" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01495" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01495" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01495" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01495" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="cracker_site" pos="0.00000 0 0.00000" size="0.003" rgba="0 1 0 1"/>
     </body>
-    <body name="orange" pos="0.62 -0.33 0.01110">
+    <body name="orange" pos="0.535 -0.3 0.01101">
       <freejoint name="orange_joint"/>
       <geom type="mesh" mesh="orange_mesh" material="orange_mat" contype="0" conaffinity="0" group="1" density="0"/>
-      <geom type="box" size="0.00475 0.01300 0.01110" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.00475 0.01300 0.01110" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01110" pos="0.00000 -0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <geom type="box" size="0.006 0.00350 0.01110" pos="0.00000 0.00950 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
-      <site name="orange_site" pos="0.00000 0 -0.00522" size="0.003" rgba="0 1 0 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01101" pos="-0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.00475 0.01250 0.01101" pos="0.01075 0 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01101" pos="0.00000 -0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.006 0.00325 0.01101" pos="0.00000 0.00925 0" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01101" pos="0.00509 0.00509 0" euler="0 0 0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01101" pos="-0.00509 0.00509 0" euler="0 0 2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01101" pos="-0.00509 -0.00509 0" euler="0 0 -2.35619" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <geom type="box" size="0.0012 0.00249 0.01101" pos="0.00509 -0.00509 0" euler="0 0 -0.78540" group="3" density="600" friction="1 0.01 0.001" solref="0.005 1"/>
+      <site name="orange_site" pos="0.00000 0 -0.00534" size="0.003" rgba="0 1 0 1"/>
     </body>
   </worldbody>
 </mujoco>

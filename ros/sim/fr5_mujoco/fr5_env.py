@@ -39,11 +39,11 @@ MAX_STEP = 0.02          # 한 스텝 최대 손끝 이동 (m)
 SUBSTEPS = 25            # 스텝당 물리 25번 (0.05s, 20Hz 제어)
 REWARD_SCALE = 0.01      # 성공 보너스가 최대 ~3500 이라 그대로 두면 가치함수가 학습 못 함(explained_variance≈0) → step() 이 돌려주는 보상에만 곱함
 GRIP_OPEN, GRIP_CLOSE = 0.0, 0.02
-SKEWERS = np.array([[0.40, 0.0]])                # 꼬챙이 받침대 (실물은 하나). 여러 개로 늘리면 코드가 그대로 따라간다. build_scene.py 의 SKEWERS 와 같아야 함
+SKEWERS = np.array([[0.40, 0.0], [0.54, 0.0]])   # 꼬챙이 받침대 2개 (간격 14cm 는 추정). 여러 개로 늘리면 코드가 그대로 따라간다. build_scene.py 의 SKEWERS 와 같아야 함
 SKEWER_XY = SKEWERS[0]                           # 옛 코드 호환용 (첫 번째 꼬챙이)
 N_SKEWERS = len(SKEWERS)
-ROD_BASE_Z = 0.04        # 막대가 시작되는 높이 (손잡이 윗면). 첫 모형이 여기에 앉는다
-ROD_TOP_Z = 0.236        # 꼬챙이 끝 높이 (실측: 바닥에서 236mm. 막대 길이 약 19.6cm, 과일 5개 높이 합 최대 약 16cm)
+ROD_BASE_Z = 0.066       # 막대가 시작되는 높이 (손잡이 윗면, 실측 6.6cm). 첫 모형이 여기에 앉는다
+ROD_TOP_Z = 0.235        # 꼬챙이 끝 높이 (실측: 전체 23.5cm = 손잡이 6.6 + 막대 16.9. 과일 5개 높이 합 최대 약 16.5cm)
 MAX_STACK = 5            # 꼬챙이 하나에 꽂히는 과일 수 (카드 한 줄)
 RELEASE_Z = ROD_TOP_Z - 0.035        # 손에 쥔 채 내려갈 수 있는 구멍 중심 최저 높이 (그리퍼 판이 막대 끝에 닿지 않는 한계). 여기서 놓는다
 # 학습용 카메라 인식 오차 (FR5SkewerEnv(perc_noise=...) 에 그대로 넘김). 가상 카메라 인식 시험의 오차(위치 평균 2mm·최대 7.8mm, 방향 평균 17도)를 덮는 값
@@ -60,9 +60,9 @@ PIECE_DAMPING = 0.6      # 모형 이동 감쇠 (N·s/m). 높은 곳에서 놓�
 WS_LOW, WS_HIGH = np.array([0.15, -0.45, 0.008]), np.array([0.75, 0.15, 0.45])  # 손끝 작업 공간
 READY_TCP = np.array([0.46, -0.29, 0.22])       # 시작 시 손끝 위치(모형들 위)
 READY_Q = np.array([-0.37, -1.66, -1.59, -1.45, 1.57, 0.09])  # IK 초기값 (팔꿈치가 위로 올라간 자세)
-# 무작위 배치: 모형들이 이 영역 안에서 서로 MIN_GAP 이상 떨어져 놓인다 (꼬챙이 받침대 y>-0.05 와 겹치지 않게 y 는 -0.12 까지)
-LAYOUT_X, LAYOUT_Y = (0.22, 0.60), (-0.40, -0.12)
-MIN_GAP = 0.08           # 모형 사이 최소 거리 (원래 고정 배치의 간격과 같음. 그리퍼가 옆 모형을 안 건드리게)
+# 무작위 배치: 틀(골판지 34 x 27.5cm, build_scene.py 의 BOARD_*) 안쪽 벽에서 4.5cm 이상 떨어진 영역. 손가락을 벌린 폭이 벽에 닿지 않게
+LAYOUT_X, LAYOUT_Y = (0.285, 0.535), (-0.3525, -0.1675)
+MIN_GAP = 0.065          # 모형 사이 최소 거리. 틀 안에 10개가 들어가고, 벌린 손가락(바깥 반폭 4.1cm)이 옆 모형(반폭 1.8cm)에 닿지 않는 값
 
 
 def _Rz(a):
@@ -615,7 +615,7 @@ def expert_action(env, phase=None):
         return np.array([*act, 1.0, float(np.clip(0.8 * (ROLL_YAW - yaw) / MAX_YAW_STEP, -1, 1)),
                          float(np.clip(0.8 * (ROLL_GOAL - roll) / MAX_ROLL_STEP, -1, 1))], np.float32)
     # 서 있는 과일: 운반 · 꿰기 · 놓기 (도구는 아래)
-    if dxy < 0.004 and site[2] <= RELEASE_Z:             # 충분히 내려와 정렬됐으면 놓는다 (이후엔 막대를 따라 내려앉음)
+    if dxy < 0.004 and site[2] <= max(RELEASE_Z, env.rest_z() + 0.003):   # 충분히 내려왔거나 쌓임에 닿았고 정렬됐으면 놓는다 (이후엔 막대를 따라 내려앉음)
         return np.array([*np.clip(err / MAX_STEP, -1, 1), 0.0, -1.0, 0.0, roll_back], np.float32)
     if dxy < 0.006 or (site[2] < ROD_TOP_Z + 0.015 and dxy < 0.012):
         slow = site[2] < ROD_TOP_Z + 0.04                 # 막대 끝이 구멍에 들어가는 구간은 천천히 (미끄러짐/끼임 방지)
