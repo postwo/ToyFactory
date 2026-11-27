@@ -8,7 +8,7 @@
 만드는 방법
   1) 사진의 알파(투명도) 윤곽 = 모형의 x-z 평면 단면. 사진 그대로 앞·뒷면 텍스처로 쓴다.
   2) y 방향 두께를 준다. flat = 납작하게 곧게 압출, dome = 가장자리로 갈수록 둥글게 부푼 구슬.
-  3) 단면 안쪽 가장 두꺼운 점에 위아래(z)로 관통하는 사각 꼬챙이 구멍(±H)을 뚫는다.
+  3) 위에서 본 정중앙(x=0, y=0)에 위아래(z)로 관통하는 원형 꼬챙이 구멍(반지름 H)을 뚫는다.
   4) 부호 있는 거리장(SDF)을 격자에 만들고 surface nets 로 메쉬화한다.
 """
 import glob
@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-H = 0.006         # 구멍 반폭 (12mm 사각, 실측)
+H = 0.006         # 구멍 반지름 (지름 12mm 원형, 실측)
 # 실물 크기 (가로 x 높이, m) — 판매 페이지 표기. 가로 = 사진의 폭, 높이 = 꼬챙이를 따라 쌓이는 방향
 DIMS = {
     "pink_strawberry": (0.034, 0.032), "strawberry": (0.033, 0.032), "blueberry": (0.032, 0.027),
@@ -32,19 +32,19 @@ DIMS = {
 VOXEL = 0.0008    # 격자 간격 (0.8mm)
 TEX = 512         # 텍스처 한 변 픽셀
 
-# 이름: (사진 파일, 종류, 반두께 m, 사진 회전 각도(도) 또는 "auto"). 반두께 = 실측 전체 두께/2 (dome 은 식이 0.8mm 를 더하므로 뺀 값)
-# 실측 두께(mm): 분홍딸기34 딸기33 블루베리34 크래커26 레몬26 포도31 오렌지26 파인애플26 키위26 별과일25
+# 이름: (사진 파일, 종류, 반두께 m, 사진 회전 각도(도) 또는 "auto")
+# 반두께 = 그리퍼가 집는 폭/2. 둥근 것(dome) 30mm, 그 외(flat) 25mm
 SPECS = {
     "starfruit":       ("starfruit.png",           "flat", 0.0125, 0),
-    "blueberry":       ("blueberry.png",      "dome", 0.0162, 0),
-    "pineapple":       ("pineapple.png",      "flat", 0.0130, 0),
-    "strawberry":      ("strawberry.png", "dome", 0.0157, 0),
-    "lemon":           ("lemon.png",          "flat", 0.0130, 0),
-    "grape":           ("grape.png",    "dome", 0.0147, 0),
-    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0162, 0),
-    "kiwi":            ("kiwi.png",           "flat", 0.0130, 0),
-    "cracker":         ("cracker.png",        "flat", 0.0130, 0),
-    "orange":          ("orange.png",         "flat", 0.0130, 0),
+    "blueberry":       ("blueberry.png",      "dome", 0.0150, 0),
+    "pineapple":       ("pineapple.png",      "flat", 0.0125, 0),
+    "strawberry":      ("strawberry.png", "dome", 0.0150, 0),
+    "lemon":           ("lemon.png",          "flat", 0.0125, 0),
+    "grape":           ("grape.png",    "dome", 0.0150, 0),
+    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0150, 0),
+    "kiwi":            ("kiwi.png",           "flat", 0.0125, 0),
+    "cracker":         ("cracker.png",        "flat", 0.0125, 0),
+    "orange":          ("orange.png",         "flat", 0.0125, 0),
 }
 
 
@@ -150,14 +150,17 @@ def orient_outward(verts, faces):
     return faces
 
 
-def build(name, spec, img):
+def build(name, spec, img, fix=(1.0, 1.0)):
     _, kind, thick, angle = spec
     rgb, mask = prepare(img, angle)
     hpx, wpx = mask.shape
-    dw, dh = DIMS[name]
-    px = (dw / wpx + dh / hpx) / 2                 # 픽셀 하나의 실제 크기(m): 가로·높이 표기에 평균으로 맞춤
+    dw, dh = DIMS[name][0] * fix[0], DIMS[name][1] * fix[1]   # fix: 메쉬화 과정의 오차 보정 배율
+    hpx = int(round(wpx * dh / dw))                # 사진 비율이 표기와 달라도 가로·높이가 모두 표기값이 되도록 세로를 늘이거나 줄임
+    mask = cv2.resize(mask, (wpx, hpx), interpolation=cv2.INTER_NEAREST)
+    rgb = cv2.resize(rgb, (wpx, hpx), interpolation=cv2.INTER_AREA)
+    px = dw / wpx                                  # 픽셀 하나의 실제 크기(m)
     sd = signed_dist(mask, px)
-    # 구멍 위치: 단면 안쪽에서 가장 깊은 점(가장 두꺼운 곳)
+    # 구멍 높이 기준점(site): 단면 안쪽에서 가장 깊은 점의 높이. 가로 위치는 항상 정중앙
     dpt = -sd
     hy, hx = np.unravel_index(np.argmax(cv2.GaussianBlur(dpt, (0, 0), 3)), dpt.shape)
     ox, oz = wpx / 2, hpx / 2                      # 몸체 원점 = 윤곽 상자의 중심
@@ -176,12 +179,12 @@ def build(name, spec, img):
         h = thick
     else:  # 가장자리에서 0, 가장 깊은 안쪽 점에서 최대 두께가 되는 구형 단면
         d = np.clip(-sd2 / dpt.max(), 0, 1)
-        h = thick * np.sqrt(1 - (1 - d) ** 2) + 0.0008
-    holex = (hx - ox) * px
+        h = (thick - 0.0008) * np.sqrt(1 - (1 - d) ** 2) + 0.0008
+    holex = 0.0
     # 구멍 주변은 표면이 얇아져 구멍이 밖으로 새지 않도록 최소 두께를 보장
-    h = np.maximum(h, np.where(np.abs(X - holex) < H + 0.002, H + 0.0015, 0))
+    h = np.maximum(h, np.sqrt(np.maximum((H + 0.0015) ** 2 - (X - holex) ** 2, 0)))
     body = np.maximum(sd2, np.abs(Y) - h)
-    hole = np.maximum(np.abs(X - holex) - H, np.abs(Y) - H)
+    hole = np.hypot(X - holex, Y) - H
     field = np.maximum(body, -hole)
     verts, faces = surface_nets(field, np.array([xs[0], ys[0], zs[0]]), VOXEL)
     faces = orient_outward(verts, faces)
@@ -200,9 +203,9 @@ def build(name, spec, img):
     row = mask[int(round(hy))]
     cols = np.nonzero(row)[0]
     return {
-        "half_w": float(wpx / 2 * px), "half_h": float(hpx / 2 * px), "half_t": thick,
+        "half_w": float(np.ptp(verts[:, 0]) / 2), "half_h": float(np.ptp(verts[:, 2]) / 2), "half_t": thick,
         "hole_x": float(holex), "hole_z": float((oz - hy) * px),
-        "ring_left": float((hx - cols.min()) * px), "ring_right": float((cols.max() - hx) * px),
+        "ring_left": float((ox - cols.min()) * px), "ring_right": float((cols.max() - ox) * px),
         "verts": len(verts), "faces": len(faces),
     }
 
@@ -216,7 +219,10 @@ def main():
     for name, spec in SPECS.items():
         if spec[0] not in imgs:
             sys.exit(f"{src} 에 {spec[0]} 가 없음")
-        info[name] = build(name, spec, imgs[spec[0]])
+        fix = np.ones(2)
+        for _ in range(3):                         # 만든 메쉬의 크기를 재서 표기값에 맞도록 다시 만든다
+            info[name] = build(name, spec, imgs[spec[0]], fix)
+            fix *= np.array(DIMS[name]) / (2 * np.array([info[name]["half_w"], info[name]["half_h"]]))
         i = info[name]
         print(f"{name:16s} 크기 {i['half_w']*2000:.1f}x{i['half_h']*2000:.1f}mm (목표 {DIMS[name][0]*1000:.0f}x{DIMS[name][1]*1000:.0f}) 정점 {i['verts']:6d} 삼각형 {i['faces']:6d}  구멍 위치 x={i['hole_x']*1000:+.1f}mm z={i['hole_z']*1000:+.1f}mm")
     with open(os.path.join(HERE, "pieces_info.json"), "w") as f:
