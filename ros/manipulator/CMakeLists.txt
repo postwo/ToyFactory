@@ -52,7 +52,7 @@ target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pt
 # 카메라가 필요한 packing_alignment_preview·packing_tool 은 빠진다.
 add_subdirectory(src/packing)
 
-foreach(tool gripper_tool pose_tool nudge_tool pick_tool)
+foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
   target_link_libraries(${tool} PRIVATE fr5_core)
