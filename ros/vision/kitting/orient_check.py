@@ -1,6 +1,14 @@
-"""[실험] 관찰 자세에서 무늬 면 방향을 재고, 그 방향으로 그리퍼를 돌려 재료 위 hover 까지만 간다 (내려가지 않음).
-사람이 손가락 방향을 확인한 뒤 tray_pick_tool grasp 로 잡는다. 90° 틀릴 수 있다 (flat_pose 참고).
-실행 (ros/vision, manipulator/.env 를 불러오고 ROS_DOMAIN_ID=87): python3 kitting/orient_check.py lemon 578.0 87.9 --confirm-motion"""
+"""[실험] 관찰 자세에서 무늬 면 방향을 재고, 잡을 방향(rz)으로 돌린 관찰 자세에서 한 번 더 본 뒤 멈춘다 (hover 로 가지 않음).
+2026-11-27: 방향이 90° 틀린 채 hover 까지 갔다가 올라와 다시 돌리는 일이 잦아, 사용자 제안으로 "돌린 자리에서 다시 확인" 단계를 넣었다.
+  1) 기본 rz 관찰 자세 → flat_pose 로 각도 → 잡을 rz
+  2) 잡을 rz 관찰 자세 (재료 중심으로 돌아감, 색으로 화면 가운데 다시 맞춤 ≤2번) → 사진 저장
+     방향이 맞으면 카메라 정면에 민무늬 면, 양옆에 무늬 면이 보인다. 앞 테두리 각도로 몇 도 비뚤어졌는지도 알려 준다.
+  3) 여기서 멈춘다. 사람이 확인하면 관찰 높이에서 바로 hover 로 (nudge_tool to) → 다시 물어본 뒤 grasp.
+  1)→2), 다시 맞추기, 2)→hover 는 위로 올라가지 않고 직선으로 옮기고 돌린다 (2026-11-27 사용자 요청).
+  틀렸으면 --rz=<rz±90> 로 1) 없이 2) 만 다시 한다.
+실행 (ros/vision, manipulator/.env 를 불러오고 ROS_DOMAIN_ID=87, PYTHONNOUSERSITE=1, FR5_POSE_FILE 빼고):
+  python3 kitting/orient_check.py orange 571.6 -54.3 --confirm-motion
+  python3 kitting/orient_check.py orange 571.6 -54.3 --rz=-20.5 --confirm-motion"""
 import sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -14,20 +22,76 @@ from settings import VisionSettings
 from pathlib import Path
 if "--confirm-motion" not in sys.argv:
     sys.exit("로봇이 움직입니다. 주변을 확인하고 --confirm-motion 을 붙여 실행하세요.")
+import two_view_collect as T
 name, x, y = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+rz_arg = next((float(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--rz=")), None)
+
+
+def move_low(tx: float, ty: float, tz: float, yaw: float, what: str) -> None:
+    """관찰 높이에서 바로 옮기고 돌린다 (직선 이동, 위로 올라갔다 내려오지 않음).
+    2026-11-27 사용자: 관찰 높이(TCP z 40 = 재료 윗면보다 약 77 mm 위)에서 돌려도 걸리는 것이 없다."""
+    if not P.reachable(tx, ty, tz, yaw):
+        sys.exit(f"{what}: ({tx:.1f}, {ty:.1f}, z {tz:.0f}) rz {yaw:.1f} 에 닿지 않습니다.")
+    P.run_tool(["nudge_tool", "to", f"--ax={tx:.1f}", f"--ay={ty:.1f}", f"--az={tz:.1f}", f"--arx={P.VERTICAL_RX}",
+                "--ary=0", f"--arz={yaw:.2f}", f"--min-z={P.B.FLOOR_Z + 2:.0f}", "--max-travel=200"], what, True)
 base = -109.29
 s = VisionSettings.from_env(); he = HandEye.load(s.handeye_path, width=1920)
 out = P.F.results_dir() / time.strftime("orient_check_%Y%m%d"); out.mkdir(parents=True, exist_ok=True)
-look = np.array([x, y]) - P.look_offset(he, base)
-P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={base}",
-            f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "관찰 자세", True)
-P.capture(name, out, settle_s=0.8)
-r = FP.analyze(str(out / f"{name}.npz"), name)
-if r is None or "normal" not in r:
-    print("방향을 못 쟀습니다:", r and r.get("segs")); sys.exit(1)
-ang = r["normal"]
-cands = [ang - 180.0, ang, ang - 360.0]
-rz = min(cands, key=lambda a: abs(a - base))
-print(f"무늬 면 방향 {ang:.1f}° (무늬 점수 {r['plain_pattern']:.2f}) → 그리퍼 rz {rz:.1f} (기본 {base} 대비 {rz - base:+.1f}°)")
-P.run_tool(["tray_pick_tool", "approach", f"--x={x}", f"--y={y}", f"--yaw={rz:.2f}"], "hover", True)
-print(f"hover: x {x} y {y} rz {rz:.2f}")
+if rz_arg is None:
+    look = np.array([x, y]) - P.look_offset(he, base)
+    P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={base}",
+                f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "관찰 자세", True)
+    P.capture(name, out, settle_s=0.8)
+    r = FP.analyze(str(out / f"{name}.npz"), name)
+    if r is None or "normal" not in r:
+        print("방향을 못 쟀습니다:", r and r.get("segs")); sys.exit(1)
+    ang = r["normal"]
+    cands = [ang - 180.0, ang, ang - 360.0]
+    rz = min(cands, key=lambda a: abs(a - base))
+    print(f"[1] 무늬 면 방향 {ang:.1f}° (무늬 점수 {r['plain_pattern']:.2f}) → 잡을 rz {rz:.1f} (기본 {base} 대비 {rz - base:+.1f}°)")
+else:
+    rz = rz_arg
+    print(f"[1] 건너뜀: 잡을 rz {rz:.1f} (--rz)")
+
+# 2. 잡을 rz 로 돌린 관찰 자세. 손-눈이 돌린 자세에서 어긋나므로(2026-11-27 최대 30 mm) 색으로 다시 맞춘다.
+refs = P.F.load_refs()
+zt = P.B.FLOOR_Z + P.FRUITS[name]["height"] / 2
+look = np.array([x, y]) - P.look_offset(he, rz)
+first = look.copy(); track = np.array([x, y])
+tag = f"{name}_check_{time.strftime('%H%M%S')}"
+for k in range(3):
+    if not P.reachable(look[0], look[1], P.LOOK_Z, rz):
+        sys.exit(f"관찰 자세 ({look[0]:.1f}, {look[1]:.1f}) rz {rz:.1f} 에 닿지 않습니다.")
+    print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
+    if P.read_tcp()[0][2] < P.LOOK_Z + 30:      # 이미 관찰 높이 → 그 높이에서 바로 옮기고 돌린다
+        move_low(look[0], look[1], P.LOOK_Z, rz, "확인 자세 (관찰 높이에서 바로)")
+    else:                                        # scan 자세 등 높은 곳에서 시작 (--rz)
+        P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={rz:.2f}",
+                    f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True)
+    color, depth, lxyz, lrpy = P.capture(tag, out, settle_s=1.5)
+    seen, cam = T.locate(color, he, lxyz, lrpy, name, track, refs)
+    if seen is None:
+        print("  재료를 화면에서 못 찾음 → 이 자리에서 멈춤"); break
+    track = cam.point_at_z(*seen["uv"], zt)[:2]
+    d = track - cam.point_at_z(*P.LOOK_PX, zt)[:2]
+    print(f"  보임 uv {seen['uv']}, 화면 목표 {P.LOOK_PX} 까지 {np.linalg.norm(d):.1f} mm")
+    if np.linalg.norm(d) < 8.0 or k == 2:
+        break
+    if np.linalg.norm(look + d - first) > T.MAX_DRIFT_MM:
+        print(f"  첫 자리에서 {T.MAX_DRIFT_MM:.0f} mm 넘게 벗어남 → 따라가지 않음"); break
+    look = look + d
+
+# 앞 테두리 각도: 방향이 맞든 90° 틀리든 앞 테두리는 손가락 닫힘 방향(rz+180)과 나란해야 한다 → 비뚤어진 각도만 알려 준다.
+# 맞는지(정면이 민무늬인지)는 아직 사람이 화면으로 본다.
+r2 = FP.analyze(str(out / f"{tag}.npz"), name)
+grip = (rz + 180.0) % 180.0
+if r2 and r2.get("segs"):
+    e = r2["segs"][0]["ang"]
+    off = (e - grip + 90.0) % 180.0 - 90.0
+    print(f"[3] 앞 테두리 {e:.1f}°, 손가락 닫힘 방향 {grip:.1f}° → 차이 {off:+.1f}°"
+          + ("" if abs(off) <= 5 else f"  (5° 넘음: rz {rz + off:.1f} 로 고치는 것을 검토)"))
+else:
+    print("[3] 앞 테두리를 못 찾음")
+print(f"확인 자세에서 멈춤. 사진: {out / (tag + '.npz')}")
+print(f"  정면이 민무늬 면(무늬 면은 양옆)이면 → hover (관찰 높이에서 바로): nudge_tool to --ax={x} --ay={y} --az={P.B.FLOOR_Z + P.HOVER_CLEAR:.0f} --arz={rz:.2f}")
+print(f"  정면이 무늬 면이면 → 90° 돌려 다시: --rz={rz + 90 if rz + 90 <= 180 else rz - 270:.1f} 또는 --rz={rz - 90:.1f}")
