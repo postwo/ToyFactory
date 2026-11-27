@@ -1,6 +1,6 @@
 # STATE 트러블슈팅 — LIMO 왕복 주행 중 우측 틀어짐과 후진 과다 (dev-learning1)
 
-- 작성: dev-learning1, 2026-11-23. 원인 분석과 코드 수정은 Claude Code(AI)와 함께 진행했다. 원인란의 "확인됨"은 실물 로봇 로그와 사람이 잰 값으로 확인한 것만 적는다.
+- 작성: dev-learning1, 2026-11-23. 원인란의 "확인됨"은 실물 로봇 로그와 사람이 잰 값으로 확인한 것만 적는다.
 - 범위: `limo_state_machine`의 마커 접근(도킹) 조향과 도킹 후 후진 복귀.
 - 관련 코드: `ros/src/limo_state_machine/src/state_machine_node.cpp`, `ros/src/limo_station/src/station_node.cpp`
 - 시험 조건: 실물 LIMO Pro, 직선 트랙(노란 테이프 두 줄, 약 1.1m), 끝에 ArUco 마커(`DICT_4X4_50`, ID 4). FR5 작업 범위에 들어오도록 LIMO를 레인 중앙이 아니라 **우측 라인 쪽에 붙여** 출발시킨다. 출발·후진 신호는 `/handover_event`, `/suction_status`를 `ros2 topic pub`으로 보냈다.
