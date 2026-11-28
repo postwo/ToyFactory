@@ -12,6 +12,8 @@ src/                      공통 라이브러리 fr5_core (도구가 공유한�
   pose_store.*            자세 CSV 읽기·쓰기 (로봇 통신 없음)
   motion_controller.*     상태 읽기, 자동 모드 전환, 관절 이동
   gripper_controller.*    그리퍼 점검·활성화·이동
+  skewer_plan.*           꼬치 꽂기 이동 지점 계산 (로봇 통신 없음)
+  skewer_recipe.*         과일별 자세·힘을 config/skewer_recipes.yaml 에서 읽기
   sdk_check.hpp           SDK 반환 코드 검사
 src/packing/              패킹(뚜껑 덮기) 판정과 스티커 추적 — src/packing/README.md
 tools/                    얇은 실행 파일 (명령 해석만 한다)
@@ -20,6 +22,7 @@ tools/                    얇은 실행 파일 (명령 해석만 한다)
   nudge_tool.cpp          미세 이동·절대 위치 이동, 박스 위 한 단계 하강
   pick_tool.cpp           과일 집기·운반·내려놓기
   packing_tool.cpp        패킹 기준 저장, 하강·촬영·밀림 판정
+  skewer_tool.cpp         잡은 과일을 꼬챙이에 넣고 놓기. 집기는 tray_pick_tool 을 실행해 맡긴다 (plan·check 후 단계별 실행)
 ```
 
 ## 빌드
@@ -27,7 +30,7 @@ tools/                    얇은 실행 파일 (명령 해석만 한다)
 SDK(`libfairino`: `include/`와 `lib/`가 든 폴더)는 저장소에 넣지 않는다. PC마다 아래 순서로 따로 설치한다.
 
 ```bash
-sudo apt install libboost-program-options-dev libopencv-dev
+sudo apt install libboost-program-options-dev libyaml-cpp-dev libopencv-dev
 cmake -S . -B build -DFAIRINO_SDK_DIR=<libfairino 폴더>
 cmake --build build
 ```

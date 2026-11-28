@@ -46,18 +46,6 @@ constexpr double kYRange[2] = {-250.0, 450.0};
 constexpr double kSkewerClearMm = 80.0;  // 꼬치 수평 거리가 이보다 가까우면 낮게 지나가지 않는다
 constexpr double kSkewerLowAbove = 60.0;   // 꼬치 끝 위 이 높이보다 낮으면 '낮게'
 
-double ToDouble(const fr5::CommandLine& cli, const std::string& name) {
-  const std::string& text = cli.GetString(name);
-  try {
-    size_t used = 0;
-    double v = std::stod(text, &used);
-    if (used != text.size()) throw std::invalid_argument(text);
-    return v;
-  } catch (const std::exception&) {
-    throw std::invalid_argument("--" + name + " 는 숫자여야 합니다: '" + text + "'");
-  }
-}
-
 struct Params {
   double x = 0, y = 0, yaw = 77, floor_z = -60, grasp_clear = 6, hover_clear = 90;
   int vel = 20, open_pct = 70;
@@ -165,10 +153,10 @@ class PickTool {
   // 잡은 과일을 지금 자리 바로 아래 바닥에 내려놓는다.
   int RunPlace() {
     Params p;
-    p.floor_z = ToDouble(cli_, "floor-z");
-    p.hover_clear = ToDouble(cli_, "hover-clear");
+    p.floor_z = cli_.GetDouble("floor-z");
+    p.hover_clear = cli_.GetDouble("hover-clear");
     p.vel = cli_.GetInt("vel");
-    const double place_clear = ToDouble(cli_, "place-clear");
+    const double place_clear = cli_.GetDouble("place-clear");
     const int release_vel = cli_.GetInt("release-vel");
     const int release_open = cli_.GetInt("release-open");
     const int vel_max = cli_.GetInt("vel-max");
@@ -222,7 +210,7 @@ class PickTool {
         break;
       }
       if (!cli_.GetString("x").empty() || !cli_.GetString("y").empty()) {
-        const double tx = ToDouble(cli_, "x"), ty = ToDouble(cli_, "y");
+        const double tx = cli_.GetDouble("x"), ty = cli_.GetDouble("y");
         if (std::hypot(now.tcp.tran.x - tx, now.tcp.tran.y - ty) > 3.0) {
           std::cerr << "[오류] 지금 자리(x " << now.tcp.tran.x << " y " << now.tcp.tran.y << ")가 --x, --y 와 3 mm 넘게 다릅니다. "
                     << "움직이지 않았습니다.\n";
@@ -268,12 +256,12 @@ class PickTool {
   }
 
   bool ReadParams() {
-    p_.x = ToDouble(cli_, "x");
-    p_.y = ToDouble(cli_, "y");
-    p_.yaw = ToDouble(cli_, "yaw");
-    p_.floor_z = ToDouble(cli_, "floor-z");
-    p_.grasp_clear = ToDouble(cli_, "grasp-clear");
-    p_.hover_clear = ToDouble(cli_, "hover-clear");
+    p_.x = cli_.GetDouble("x");
+    p_.y = cli_.GetDouble("y");
+    p_.yaw = cli_.GetDouble("yaw");
+    p_.floor_z = cli_.GetDouble("floor-z");
+    p_.grasp_clear = cli_.GetDouble("grasp-clear");
+    p_.hover_clear = cli_.GetDouble("hover-clear");
     p_.vel = cli_.GetInt("vel");
     p_.open_pct = cli_.GetInt("open");
     const int vel_max = cli_.GetInt("vel-max");
