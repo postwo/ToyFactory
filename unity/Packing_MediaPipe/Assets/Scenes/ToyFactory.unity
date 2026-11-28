@@ -14544,10 +14544,22 @@ MonoBehaviour:
   - -0.16843825637541426
   - 0.7527557389374433
   - 0.636439128301648
-  m_CameraInTcpMm: {x: 4.7226499, y: -74.883016, z: -53.293839}
+  m_CameraInTcpMm: {x: 4.72265, y: -74.88302, z: -53.29384}
   m_PoseSource: {fileID: 0}
   m_TcpPositionMm: {x: -708.155, y: -2.332, z: 283.85}
   m_TcpRotationDeg: {x: -147.43, y: -7.769, z: 77.354}
+  m_RemoveMissing: 1
+  m_MissLimit: 3
+  m_Camera:
+    fx: 604.488
+    fy: 603.229
+    cx: 428.122
+    cy: 254.21
+    width: 848
+    height: 480
+    marginPx: 80
+    minDepthMm: 150
+    maxDepthMm: 1200
   m_ShowTcpMarker: 1
   m_TcpMarkerSize: 0.02
 --- !u!4 &559927651
