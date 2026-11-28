@@ -1,0 +1,1 @@
+{"limo_base": [{"file": "limo_base_0.obj", "rgb": [1.0, 1.0, 1.0], "faces": 36864}, {"file": "limo_base_1.obj", "rgb": [0.1, 0.1, 0.1], "faces": 18267}, {"file": "limo_base_2.obj", "rgb": [1.0, 0.0, 0.0], "faces": 592}, {"file": "limo_base_3.obj", "rgb": [0.0, 0.7, 0.0], "faces": 200}], "limo_wheel": [{"file": "limo_wheel_0.obj", "rgb": [0.2, 0.2, 0.2], "faces": 7150}]}
