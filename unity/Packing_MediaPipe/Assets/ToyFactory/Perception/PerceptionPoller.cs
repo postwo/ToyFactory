@@ -11,6 +11,9 @@ namespace ToyFactory.Perception
         [Header("연결")]
         [SerializeField] BlockPlacer m_Placer;
 
+        [Tooltip("비우면 카드는 동기화하지 않는다")]
+        [SerializeField] CardPlacer m_Cards;
+
         [Tooltip("메인 서버 주소. 포트는 ros/src/glr_bringup/config/system.yaml 의 main_server.port")]
         [SerializeField] string m_Url = "http://127.0.0.1:8000/perception/latest";
 
@@ -22,6 +25,7 @@ namespace ToyFactory.Perception
         [SerializeField, Min(1)] int m_TimeoutSec = 2;
 
         PerceptionFeed m_Feed;
+        CardFeed m_CardFeed;
         Coroutine m_Loop;
         UnityWebRequest m_Request;
         string m_LastStatus;
@@ -38,6 +42,7 @@ namespace ToyFactory.Perception
             }
 
             m_Feed = new PerceptionFeed(m_Placer);
+            m_CardFeed = m_Cards != null ? new CardFeed(m_Cards) : null;
             m_LastStatus = null;
             m_Loop = StartCoroutine(Poll());
         }
@@ -60,9 +65,15 @@ namespace ToyFactory.Perception
                 yield return m_Request.SendWebRequest();
 
                 if (m_Request.result == UnityWebRequest.Result.Success)
-                    Report(m_Feed.Accept(m_Request.downloadHandler.text));
+                {
+                    string json = m_Request.downloadHandler.text;
+                    m_CardFeed?.Accept(json);
+                    Report(m_Feed.Accept(json));
+                }
                 else
+                {
                     Report($"서버 요청 실패: {m_Request.error}", true);
+                }
 
                 m_Request.Dispose();
                 m_Request = null;
