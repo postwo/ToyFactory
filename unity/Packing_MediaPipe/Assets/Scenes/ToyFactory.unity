@@ -25457,7 +25457,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.LimoDriver
   m_FollowOdometry: 1
-  m_OdometryTopic: /odom
+  m_OdometryTopic: /odometry/filtered
   m_CmdVelTopic: /cmd_vel
   m_InputTimeoutSec: 0.5
   m_WheelBaseM: 0.2
