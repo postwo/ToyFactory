@@ -79,7 +79,7 @@ ros2 topic pub --once /fr5/gripper_position std_msgs/msg/Float32 "{data: 100.0}"
 
 1. **Robotics → ROS Settings** 에서 Protocol 을 `ROS2`, IP 를 엔드포인트 PC 주소, 포트를 `10000` 으로 둔다.
 2. **ToyFactory → URDF 로봇 세우기** 를 실행한다 (뿌리 고정, 드라이브 설정, 키보드 조작기 끄기).
-   `SampleScene` 의 FR5 는 이미 설정돼 있다. 관절의 `Match Anchors` 는 켜지 않는다 (0도 기준이 바뀐다).
+   `ToyFactory` 씬의 FR5 는 이미 설정돼 있다. 관절의 `Match Anchors` 는 켜지 않는다 (0도 기준이 바뀐다).
 3. FR5 루트 오브젝트에 **Add Component → ToyFactory → FR5 Joint State Subscriber** 를 붙인다.
 4. Play. Console 에 관절을 못 찾았다는 오류가 없고, 실물 자세를 따라가면 된다.
 
