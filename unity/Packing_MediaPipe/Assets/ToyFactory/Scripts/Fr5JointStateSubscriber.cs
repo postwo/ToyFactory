@@ -43,6 +43,9 @@ namespace ToyFactory.Robot
         /// <summary>마지막으로 받은 실물 각도(도, 보정 전). 받은 적 없으면 null</summary>
         public float[] LastActualDeg { get; private set; }
 
+        /// <summary>마지막으로 받은 시각(Time.time)</summary>
+        public float LastReceivedTime { get; private set; }
+
         void Awake()
         {
             for (int i = 0; i < k_JointNames.Length; i++)
@@ -66,6 +69,8 @@ namespace ToyFactory.Robot
 
         void Start()
         {
+            // 씬 다시 불러오기를 끈 상태에서는 이전 Play 의 값이 남아 새 값처럼 보일 수 있다.
+            LastActualDeg = null;
             m_Watchdog = new InputWatchdog(m_InputTimeoutSec);
             m_Ros = ROSConnection.GetOrCreateInstance();
             m_Ros.Subscribe<JointStateMsg>(m_JointStatesTopic, OnJointState);
@@ -111,6 +116,7 @@ namespace ToyFactory.Robot
             }
 
             LastActualDeg = actual;
+            LastReceivedTime = Time.time;
             m_Watchdog.Received(Time.time);
         }
 
