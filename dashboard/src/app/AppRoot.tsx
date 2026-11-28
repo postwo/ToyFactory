@@ -1,5 +1,6 @@
-import { CameraControlProvider, EngineProvider, RobotCamerasProvider, VideoFeedProvider } from '../features/live';
+import { CameraControlProvider, RobotCamerasProvider, VideoFeedProvider } from '../features/live';
 import { LlmProvider } from '../features/llm';
+import { ProcessProvider } from '../features/process';
 import { PaletteProvider } from '../shared/theme/PaletteContext';
 import { App } from './App';
 import type { AppServices } from './AppServices';
@@ -8,7 +9,7 @@ import type { AppServices } from './AppServices';
 export function AppRoot({ services }: { readonly services: AppServices }) {
   return (
     <PaletteProvider value={services.palette}>
-      <EngineProvider value={services.engine}>
+      <ProcessProvider value={services.process}>
         <VideoFeedProvider value={services.unityVideo}>
           <CameraControlProvider value={services.unityCamera}>
             <RobotCamerasProvider value={services.robotCameras}>
@@ -18,7 +19,7 @@ export function AppRoot({ services }: { readonly services: AppServices }) {
             </RobotCamerasProvider>
           </CameraControlProvider>
         </VideoFeedProvider>
-      </EngineProvider>
+      </ProcessProvider>
     </PaletteProvider>
   );
 }

@@ -1,7 +1,18 @@
-.live-view { display: flex; flex-direction: column; gap: 12px; }
-.live-main { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 12px; align-items: stretch; }
-.live-lower { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+/* 위쪽 공정 영역과 같은 밝은 바탕을 쓴다 (다크 모드에서도 한 화면으로 보이게) */
+.live-view {
+  --sheet: #f4f3ee; --sunk: #dedcd4; --ink: #1b1b19; --ink-2: #41474b; --ink-3: #5e5c55; --rule: #cfcdc4; --rule-2: #a8a59b;
+  --go: #1d7a4c; --wait: #8a6100; --alert: #b4490a; --fault: #c4243a; --hold: #4a5866;
+  display: flex; flex-direction: column; gap: 12px; color: var(--ink);
+}
+.live-main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); gap: 12px; align-items: stretch; }
+.live-main > .sheet { display: flex; }
+.live-cameras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.live-cameras .camera-view { flex: none; height: 300px; min-height: 0; }
+.live-view.engineer .live-cameras .camera-view { height: 180px; }
 
 @media (max-width: 1100px) {
-  .live-main, .live-lower { grid-template-columns: minmax(0, 1fr); }
+  .live-main { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .live-cameras { grid-template-columns: minmax(0, 1fr); }
 }

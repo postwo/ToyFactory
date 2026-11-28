@@ -20,7 +20,7 @@ export function UnitySheet() {
     </span>
   );
   return (
-    <Sheet title="Unity 화면" meta={feed.topic} aside={tools}>
+    <Sheet title="Unity 디지털트윈" meta={feed.topic} aside={tools}>
       <UnityView />
     </Sheet>
   );

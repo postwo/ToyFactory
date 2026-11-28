@@ -1,0 +1,4 @@
+.tabs { display: flex; align-items: center; border-bottom: 1px solid var(--rule-2); }
+.tabs button { font: inherit; font-size: 13px; font-weight: 600; background: none; border: 0; color: var(--ink-3); padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.tabs button:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }

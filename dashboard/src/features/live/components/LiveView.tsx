@@ -1,33 +1,34 @@
-import { useLiveSnapshot } from './EngineContext';
-import { InstrumentStrip } from './InstrumentStrip';
+import type { ReactNode } from 'react';
+import { cx } from '../../../shared/lib/classNames';
 import { useRobotCameras } from './RobotCameraContext';
 import { RobotCameraSheet } from './RobotCameraSheet';
-import { StateBand } from './StateBand';
-import { StateLogSheet } from './StateLogSheet';
-import { SystemSheet } from './SystemSheet';
 import { UnitySheet } from './UnitySheet';
 import './LiveView.css';
 
-/** 실시간 관제 탭 */
-export function LiveView({ hidden }: { readonly hidden: boolean }) {
-  const snapshot = useLiveSnapshot();
+interface LiveViewProps {
+  readonly hidden: boolean;
+  readonly engineer: boolean;
+  /** Unity 화면 오른쪽에 둘 내용 */
+  readonly side: ReactNode;
+  /** 엔지니어 모드에서 아래에 이어 붙일 내용 */
+  readonly details: ReactNode;
+}
+
+/** 실시간 관제 본문: Unity 화면 · 오른쪽 칸 · 카메라 2개 · 엔지니어 패널 */
+export function LiveView({ hidden, engineer, side, details }: LiveViewProps) {
   const cameras = useRobotCameras();
   return (
-    <main className="live-view" hidden={hidden}>
-      <StateBand snapshot={snapshot} />
+    <main className={cx('live-view', engineer && 'engineer')} hidden={hidden}>
       <div className="live-main">
         <UnitySheet />
-        <div className="side">
-          {cameras.map((camera) => (
-            <RobotCameraSheet key={camera.id} camera={camera} />
-          ))}
-        </div>
+        <div className="side">{side}</div>
       </div>
-      <InstrumentStrip readings={snapshot.instruments} />
-      <div className="live-lower">
-        <StateLogSheet events={snapshot.events} />
-        <SystemSheet topics={snapshot.topics} priority={snapshot.priority} tone={snapshot.status.tone} detections={snapshot.detections} />
+      <div className="live-cameras">
+        {cameras.map((camera) => (
+          <RobotCameraSheet key={camera.id} camera={camera} />
+        ))}
       </div>
+      {engineer && details}
     </main>
   );
 }
