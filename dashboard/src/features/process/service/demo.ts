@@ -13,7 +13,13 @@ type Body = { readonly code: EventCode } & Readonly<Record<string, unknown>>;
 
 const codes = (...list: readonly EventCode[]): Body[] => list.map((code) => ({ code }));
 
-const KITTED = codes('OPERATOR_START', 'CARD_PARSED', 'KITTING_DONE', 'PACKING');
+// 과일은 로봇 카드 파일의 card_17_b 첫째 줄(손잡이 쪽부터)입니다.
+const LINE = ['blueberry', 'lemon', 'starfruit', 'grape', 'pineapple'] as const;
+const KITTED: Body[] = [
+  ...codes('OPERATOR_START', 'CARD_PARSED'),
+  ...LINE.map((fruit): Body => ({ code: 'ITEM_PACKED', fruit })),
+  ...codes('KITTING_DONE', 'PACKING'),
+];
 const DELIVERED = [...KITTED, ...codes('PACK_OK', 'LOADED', 'DRIVING')];
 const OPENED = [...DELIVERED, ...codes('ARRIVED', 'LID_OPEN')];
 const RETRY: Body[] = [{ code: 'PACK_CHECK_FAIL', gap_mm: 6.1 }, { code: 'PACK_RETRY', gap_mm: 6.1, retry: 1 }];
@@ -24,8 +30,8 @@ export const DEMO_SCENARIOS = {
   packRetry: [...KITTED, ...RETRY],
   packFail: [...KITTED, ...RETRY, { code: 'PACK_FAIL', gap_mm: 6.1, retry: 3 }],
   person: [...DELIVERED, { code: 'PERSON_STOP' }],
-  match: [...OPENED, { code: 'MATCH_FAIL', item_no: 3 }],
-  skewer: [...OPENED, ...codes('MATCH_OK', 'SKEWERING')],
+  match: [...OPENED, { code: 'MATCH_FAIL', fruit: 'starfruit', item_no: 3 }],
+  skewer: [...OPENED, ...codes('MATCH_OK', 'SKEWERING'), { code: 'ITEM_SKEWERED', fruit: 'blueberry' }],
   paused: [...KITTED, { code: 'OPERATOR_PAUSE' }],
   estop: [...KITTED, { code: 'ESTOP_BUTTON' }],
   done: [...OPENED, ...codes('MATCH_OK', 'SKEWERING', 'ALL_SKEWERED', 'DONE')],

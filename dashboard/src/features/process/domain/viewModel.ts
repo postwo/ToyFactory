@@ -149,7 +149,8 @@ function packFail(state: ProcessState): ProcessView {
 
 function matchFail(state: ProcessState): ProcessView {
   const no = state.measurements.itemNo;
-  const item = no === undefined ? '물품' : `${no}번 물품`;
+  // 과일 ID 가 오면 번호보다 먼저 씁니다.
+  const item = state.missingFruit ? `${state.missingFruit} 물품` : no === undefined ? '물품' : `${no}번 물품`;
   return {
     banner: {
       kind: 'fail', title: `9. 물품 인식 — ${item}을 찾지 못함`, code: 'MATCH_FAIL · 꼬챙이 꽂기 보류',

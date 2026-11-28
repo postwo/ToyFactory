@@ -74,3 +74,11 @@ describe('describeProcess', () => {
     expect(result.task.action).toBeNull();
   });
 });
+
+describe('불일치 문구', () => {
+  it('과일 ID 가 오면 번호 대신 쓴다', () => {
+    const result = view('OPERATOR_START', { time: 0, code: 'MATCH_FAIL', fruit: 'starfruit', itemNo: 3 });
+
+    expect(result.task.title).toBe('starfruit 물품을 확인해 주세요');
+  });
+});

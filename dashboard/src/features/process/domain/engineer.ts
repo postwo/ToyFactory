@@ -59,6 +59,7 @@ export const RECEPTION_TOPICS: readonly ReceptionTopic[] = [
 export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   OPERATOR_START: '작업 시작',
   CARD_PARSED: '카드 인식 완료',
+  ITEM_PACKED: '물품 담음',
   KITTING_DONE: '키팅 완료',
   PACKING: '패킹 검사 시작',
   PACK_CHECK_FAIL: '패킹 검사 실패',
@@ -72,6 +73,7 @@ export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   MATCH_FAIL: '물품 불일치',
   MATCH_OK: '물품 확인 통과',
   SKEWERING: '꼬챙이 꽂기 시작',
+  ITEM_SKEWERED: '물품 꽂음',
   ALL_SKEWERED: '꼬챙이 꽂기 완료',
   DONE: '전체 완료',
   PERSON_STOP: '사람 감지 정지',
@@ -95,9 +97,9 @@ function clockOfDay(ms: number): string {
 
 /** 받은 순서의 반대(최신 순)로 온 기록을 표의 줄로 바꿉니다. 이번 실행의 사건은 시작부터의 경과로 보여 줍니다. */
 export function logRows(history: readonly ProcessEvent[], startedAt: number | null): LogRow[] {
-  return history.map(({ time, code }) => ({
+  return history.map(({ time, code, fruit }) => ({
     time: startedAt !== null && time >= startedAt ? formatClock((time - startedAt) / 1000) : clockOfDay(time),
     code,
-    text: EVENT_TEXT[code],
+    text: fruit ? `${EVENT_TEXT[code]} · ${fruit}` : EVENT_TEXT[code],
   }));
 }

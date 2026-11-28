@@ -1,4 +1,4 @@
-import type { EventCode, Measurements, ProcessEvent, Round } from './events';
+import type { EventCode, FruitId, Measurements, ProcessEvent, Round } from './events';
 import type { StepNo } from './steps';
 
 /* 사건을 차례로 받아 지금 공정 상태를 만드는 순수 함수들. 시간은 항상 밖에서 받습니다. */
@@ -6,6 +6,9 @@ import type { StepNo } from './steps';
 export type ProcessMode = 'IDLE' | 'RUNNING' | 'PAUSED' | 'ESTOP' | 'DONE';
 
 export type ProcessIssue = 'PACK_RETRY' | 'PACK_FAIL' | 'MATCH_FAIL';
+
+/** 로봇이 알려 준 물품 하나의 진행. 받지 못한 물품은 항목이 없습니다. */
+export type ItemProgress = 'packed' | 'missing' | 'skewered';
 
 export interface ProcessState {
   readonly mode: ProcessMode;
@@ -18,15 +21,23 @@ export interface ProcessState {
   readonly issue: ProcessIssue | null;
   readonly personStop: boolean;
   readonly measurements: Measurements;
+  /** 두 라운드의 과일은 겹치지 않아 과일 ID 하나로 구분합니다. */
+  readonly items: Readonly<Partial<Record<FruitId, ItemProgress>>>;
+  /** 마지막 불일치의 과일. 알려 주지 않았으면 null */
+  readonly missingFruit: FruitId | null;
+  /** 물품 확인을 통과한 라운드 */
+  readonly matchedRounds: readonly Round[];
 }
 
 export const INITIAL_STATE: ProcessState = {
   mode: 'IDLE', step: null, round: 1, startedAt: null, endedAt: null, issue: null, personStop: false, measurements: {},
+  items: {}, missingFruit: null, matchedRounds: [],
 };
 
 /** 진행 사건을 받은 뒤의 단계 */
 const STEP_AFTER: Partial<Readonly<Record<EventCode, StepNo>>> = {
   CARD_PARSED: 3,
+  ITEM_PACKED: 3,
   KITTING_DONE: 4,
   PACKING: 4,
   PACK_CHECK_FAIL: 4,
@@ -40,6 +51,7 @@ const STEP_AFTER: Partial<Readonly<Record<EventCode, StepNo>>> = {
   MATCH_FAIL: 9,
   MATCH_OK: 10,
   SKEWERING: 10,
+  ITEM_SKEWERED: 10,
   ALL_SKEWERED: 11,
   DONE: 12,
 };
@@ -76,6 +88,26 @@ function merge(previous: Measurements, event: ProcessEvent): Measurements {
   return next.length ? { ...previous, ...Object.fromEntries(next) } : previous;
 }
 
+const ITEM_AFTER: Partial<Readonly<Record<EventCode, ItemProgress>>> = {
+  ITEM_PACKED: 'packed',
+  MATCH_FAIL: 'missing',
+  ITEM_SKEWERED: 'skewered',
+};
+
+type ItemState = Pick<ProcessState, 'items' | 'missingFruit' | 'matchedRounds'>;
+
+function itemsAfter(state: ProcessState, event: ProcessEvent, round: Round): ItemState {
+  const { missingFruit, matchedRounds } = state;
+  if (event.code === 'MATCH_OK') {
+    // 확인을 통과했으면 '없음' 표시는 더 이상 맞지 않습니다.
+    const items = Object.fromEntries(Object.entries(state.items).filter(([, progress]) => progress !== 'missing'));
+    return { items, missingFruit: null, matchedRounds: matchedRounds.includes(round) ? matchedRounds : [...matchedRounds, round] };
+  }
+  const progress = ITEM_AFTER[event.code];
+  const items = progress && event.fruit ? { ...state.items, [event.fruit]: progress } : state.items;
+  return { items, missingFruit: event.code === 'MATCH_FAIL' ? event.fruit ?? null : missingFruit, matchedRounds };
+}
+
 /** 라운드 번호가 오면 그대로 쓰고, 없으면 반납 단계 뒤에 앞 단계가 오는 것으로 판단합니다. */
 function roundAfter(state: ProcessState, event: ProcessEvent, step: StepNo | null): Round {
   if (event.round) return event.round;
@@ -97,6 +129,7 @@ function progress(state: ProcessState, event: ProcessEvent): ProcessState {
     issue: issueAfter(state.issue, event.code),
     personStop: !done && personStopAfter(state.personStop, event.code),
     measurements: merge(kept, event),
+    ...itemsAfter(state, event, round),
   };
 }
 

@@ -37,3 +37,16 @@ describe('parseStateEvent', () => {
     expect(parseStateEvent(input, 0)).toBeNull();
   });
 });
+
+describe('parseStateEvent 의 과일', () => {
+  it('과일 ID 를 읽는다', () => {
+    expect(parseStateEvent(message({ code: 'ITEM_PACKED', fruit: 'kiwi' }), 0)?.fruit).toBe('kiwi');
+  });
+
+  it.each([['banana'], ['Kiwi'], [3], [null]])('모르는 값 %j 은 버리고 사건은 살린다', (fruit) => {
+    const event = parseStateEvent(message({ code: 'ITEM_SKEWERED', fruit }), 0);
+
+    expect(event?.code).toBe('ITEM_SKEWERED');
+    expect(event?.fruit).toBeUndefined();
+  });
+});

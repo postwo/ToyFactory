@@ -1,8 +1,9 @@
-import { EVENT_CODES, type EventCode, type ProcessEvent, type Round } from './events';
+import { EVENT_CODES, FRUIT_IDS, type EventCode, type FruitId, type ProcessEvent, type Round } from './events';
 
 /*
  * std_msgs/String 의 data 에 담긴 JSON 을 읽습니다.
  *   {"code": "PACK_RETRY", "round": 1, "retry": 1, "gap_mm": 6.1}
+ *   {"code": "ITEM_SKEWERED", "round": 1, "fruit": "kiwi"}
  * code 대신 계획안의 cause_code 로 와도 받습니다.
  */
 
@@ -20,6 +21,9 @@ const positiveInteger = (value: unknown): number | undefined => {
 };
 
 const roundOf = (value: unknown): Round | undefined => (value === 1 || value === 2 ? value : undefined);
+
+const fruitOf = (value: unknown): FruitId | undefined =>
+  (FRUIT_IDS as readonly unknown[]).includes(value) ? (value as FruitId) : undefined;
 
 function parseJson(text: string): Fields | null {
   try {
@@ -41,6 +45,7 @@ export function parseStateEvent(message: unknown, receivedAt: number): ProcessEv
     time: receivedAt,
     code,
     round: roundOf(body.round),
+    fruit: fruitOf(body.fruit),
     gapMm: finite(body.gap_mm),
     tiltDeg: finite(body.tilt_deg),
     stopErrorM: finite(body.stop_error_m),

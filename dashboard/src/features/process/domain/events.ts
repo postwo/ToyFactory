@@ -4,16 +4,23 @@
  */
 
 export const EVENT_CODES = [
-  'OPERATOR_START', 'CARD_PARSED', 'KITTING_DONE',
+  'OPERATOR_START', 'CARD_PARSED', 'ITEM_PACKED', 'KITTING_DONE',
   'PACKING', 'PACK_CHECK_FAIL', 'PACK_RETRY', 'PACK_FAIL', 'PACK_OK',
   'LOADED', 'DRIVING', 'ARRIVED', 'LID_OPEN',
-  'MATCH_FAIL', 'MATCH_OK', 'SKEWERING', 'ALL_SKEWERED', 'DONE',
+  'MATCH_FAIL', 'MATCH_OK', 'SKEWERING', 'ITEM_SKEWERED', 'ALL_SKEWERED', 'DONE',
   'PERSON_STOP', 'PERSON_CLEARED', 'OPERATOR_PAUSE', 'OPERATOR_RESUME', 'ESTOP_BUTTON',
 ] as const;
 
 export type EventCode = (typeof EVENT_CODES)[number];
 
 export type Round = 1 | 2;
+
+/** 로봇과 함께 쓰는 과일 ID (ros/src/glr_bringup/config/system.yaml 의 workflow.fruits) */
+export const FRUIT_IDS = [
+  'strawberry', 'watermelon', 'blueberry', 'dragonfruit', 'lemon', 'grape', 'orange', 'pineapple', 'kiwi', 'starfruit',
+] as const;
+
+export type FruitId = (typeof FRUIT_IDS)[number];
 
 /** 사건과 함께 오는 측정값. 없는 값은 비웁니다. */
 export interface Measurements {
@@ -30,6 +37,8 @@ export interface ProcessEvent extends Measurements {
   readonly time: number;
   readonly code: EventCode;
   readonly round?: Round;
+  /** 물품 하나에 관한 사건(담음·꽂음·불일치)의 대상 */
+  readonly fruit?: FruitId;
 }
 
 /**

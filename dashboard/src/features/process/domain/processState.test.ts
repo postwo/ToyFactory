@@ -133,3 +133,39 @@ describe('elapsedSeconds', () => {
     expect(elapsedSeconds(reduceProcess(started, event(code, { time: 3000 })), 99000)).toBe(2);
   });
 });
+
+describe('물품 진행', () => {
+  const feed = (...events: ReadonlyArray<[EventCode, Partial<ProcessEvent>?]>) =>
+    events.reduce((state, [code, extra]) => reduceProcess(state, event(code, extra)), run(['OPERATOR_START']));
+
+  it('담음과 꽂음을 과일별로 남긴다', () => {
+    const state = feed(['ITEM_PACKED', { fruit: 'kiwi' }], ['ITEM_PACKED', { fruit: 'lemon' }], ['ITEM_SKEWERED', { fruit: 'kiwi' }]);
+
+    expect(state.items).toEqual({ kiwi: 'skewered', lemon: 'packed' });
+    expect(state.step).toBe(10);
+  });
+
+  it('과일을 알려 주지 않으면 어느 칸도 추측하지 않는다', () => {
+    expect(feed(['ITEM_PACKED'], ['MATCH_FAIL']).items).toEqual({});
+  });
+
+  it('불일치한 과일을 표시하고, 통과하면 지우고 라운드를 기록한다', () => {
+    const failed = feed(['MATCH_FAIL', { fruit: 'grape' }]);
+    expect(failed).toMatchObject({ items: { grape: 'missing' }, missingFruit: 'grape', matchedRounds: [] });
+
+    const passed = reduceProcess(failed, event('MATCH_OK'));
+    expect(passed).toMatchObject({ items: {}, missingFruit: null, matchedRounds: [1] });
+  });
+
+  it('2라운드에도 앞 라운드의 기록을 지우지 않는다', () => {
+    const state = feed(['ITEM_SKEWERED', { fruit: 'kiwi' }], ['ALL_SKEWERED'], ['ITEM_PACKED', { fruit: 'lemon' }]);
+
+    expect(state).toMatchObject({ round: 2, step: 3, items: { kiwi: 'skewered', lemon: 'packed' } });
+  });
+
+  it('새로 시작하면 비운다', () => {
+    const done = feed(['ITEM_PACKED', { fruit: 'kiwi' }], ['DONE']);
+
+    expect(run(['OPERATOR_START'], done).items).toEqual({});
+  });
+});
