@@ -12,7 +12,14 @@ describe('loadConfig', () => {
 
   it('.env.example 만으로 설정을 읽을 수 있다', () => {
     expect(config.limoCamera.topic).toBe('/limo/camera/image_raw/compressed');
-    expect(config.fr5Camera.topic).toBe('/sim/fr5/wrist_camera/image_raw/compressed');
+    expect(config.fr5Camera.topic).toBe('/perception/debug_image/compressed');
+  });
+
+  it('공정 관제 설정이 없는 예전 .env 도 기본값으로 읽는다', () => {
+    const old = Object.fromEntries(entries.filter(([key]) =>
+      !/STATE_EVENT|OPERATOR_COMMAND|ODOMETRY|JOINT_STATES|COMMAND_TIMEOUT|MAIN_SERVER/.test(key!)));
+
+    expect(loadConfig(new EnvReader(old)).process).toEqual(config.process);
   });
 
   it('로봇 카메라는 토픽만 다르고 나머지는 전체 보기 영상과 같다', () => {
