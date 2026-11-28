@@ -103,7 +103,7 @@ class PerceptionPipeline:
             final_id = FRUIT_ID[dec.fruit] if dec.fruit else FRUIT_ID[yb.name]
             d = Detected(final_id, (cx, cy), (x1 - x0) * (y1 - y0), d_mm, self.tcp.relative(p_cam),
                          confidence=yb.conf, yolo_class=FRUIT_ID[yb.name], color_class=FRUIT_ID[verdict.color_class],
-                         status=dec.status)
+                         status=dec.status, extra={'box': (x0, y0, x1, y1), 'color_ok': verdict.agrees})
             # 구멍은 박스 주변 조각에서만 찾는다 (전체 1080p 에서 하면 느리다)
             pad = int(0.1 * max(x1 - x0, y1 - y0))
             ox, oy = max(0, x0 - pad), max(0, y0 - pad)

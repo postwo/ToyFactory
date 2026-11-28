@@ -88,7 +88,7 @@ def stack_order_on_rod(env, k=0):
     found = []
     for n in env.pieces:
         s = env.site(n)
-        if np.linalg.norm(s[:2] - SKEWERS[k]) < 0.006 and s[2] > 0.04:
+        if np.linalg.norm(s[:2] - env.axis_xy(s[2], k)) < 0.006 and s[2] > 0.04:
             found.append((float(env.data.xpos[env.body_id[n]][2]), n))      # 몸체 중심 높이로 순서를 정한다 (뒤집혀 꽂힌 과일은 구멍 높이가 달라지므로)
     return [n for _, n in sorted(found)]
 
@@ -141,7 +141,7 @@ def run_sequence(lines, positions=None, model=None, seed=None, view=False, noise
                 steps += env.t
                 if info.get("is_success"):
                     break
-                if env.on_rod_correctly() or np.linalg.norm(env.site()[:2] - env.skewer_xy) < 0.02:
+                if env.on_rod_correctly() or np.linalg.norm(env.site()[:2] - env.axis_xy(env.site()[2])) < 0.02:
                     break                                   # 막대에 끼었거나 걸쳐 있으면 재시도로 풀 수 없다 (막대 위 과일을 건드릴 수 있음)
             results.append((piece, bool(info.get("is_success")), attempt))
             if not results[-1][1]:

@@ -5,6 +5,7 @@ CONVENTIONS.md 5.2절에 따라 장비마다 다른 값(토픽, 경로)은 소�
 
   FR5_COLOR_TOPIC          컬러 영상 토픽
   FR5_DEPTH_TOPIC          컬러에 정렬된 깊이 영상 토픽
+  FR5_COMPRESSED           1 이면 압축 토픽(<토픽>/compressed, /compressedDepth)으로 받는다. 카메라가 다른 PC 에 있을 때 쓴다
   FR5_VISION_RESULTS_DIR   측정 CSV와 사진을 저장하는 폴더
   FR5_COLOR_WIDTH/HEIGHT   컬러 영상 기대 해상도 (기본 1920x1080, 사진 수집 때 다르면 저장 거부)
   FR5_ROI_SIZE             거리·노이즈를 재는 정사각형 ROI 한 변 [px]
@@ -17,6 +18,13 @@ CONVENTIONS.md 5.2절에 따라 장비마다 다른 값(토픽, 경로)은 소�
   FR5_FLOOR_Z              바닥 높이 [mm] (C++ 도구와 같은 변수. 과일 위치 거름망의 기준)
   FR5_MAX_FRUIT_TOP        바닥에서 이만큼보다 높은 곳의 덩어리는 과일이 아니라고 본다 [mm]
   FR5_YOLO_DIR             YOLO 사진·라벨 폴더
+  GLR_YOLO_MODEL           YOLO 가중치 파일 (카메라 서버와 같은 변수)
+  FR5_YOLO_CONF            YOLO 신뢰도 기준
+  FR5_LOCATE_DEPTH_FRAMES  locate_yolo --once 가 중앙값에 쓰는 깊이 장수
+  FR5_LOCATE_LIVE_FRAMES   locate_yolo 실시간 화면이 쓰는 깊이 장수
+  FR5_CARD_NEED            card_to_skewer: 같은 카드가 이만큼 확정되면 결과로 쓴다
+  FR5_CARD_TIMEOUT_S       card_to_skewer: 이 안에 못 정하면 실패 [초]
+  FR5_SKEWER_RECIPES       과일별 꼬치 자세 YAML (C++ skewer_tool 과 같은 변수)
 """
 import os
 from dataclasses import dataclass
@@ -49,6 +57,7 @@ def _env_float(name: str, default: float) -> float:
 class VisionSettings:
     color_topic: str = "/camera/camera/color/image_raw"
     depth_topic: str = "/camera/camera/aligned_depth_to_color/image_raw"
+    compressed: bool = False
     results_dir: Path = _HERE / "results"
     color_width: int = 1920
     color_height: int = 1080
@@ -62,6 +71,13 @@ class VisionSettings:
     floor_z: float = -60.0          # 손가락 끝을 바닥에 대 보고 잰 값
     max_fruit_top: float = 70.0
     yolo_dir: Path = _HERE / "yolo_dataset"
+    yolo_weights: Path = _HERE / "runs" / "fruit10_v2" / "weights" / "best.pt"
+    yolo_conf: float = 0.4
+    locate_depth_frames: int = 15
+    locate_live_frames: int = 5
+    card_need: int = 3
+    card_timeout_s: float = 15.0
+    skewer_recipes: Path = _HERE.parent / "manipulator" / "config" / "skewer_recipes.yaml"
 
     @classmethod
     def from_env(cls) -> "VisionSettings":
@@ -69,6 +85,7 @@ class VisionSettings:
         return cls(
             color_topic=os.environ.get("FR5_COLOR_TOPIC") or d.color_topic,
             depth_topic=os.environ.get("FR5_DEPTH_TOPIC") or d.depth_topic,
+            compressed=bool(_env_int("FR5_COMPRESSED", int(d.compressed))),
             results_dir=Path(os.environ.get("FR5_VISION_RESULTS_DIR") or d.results_dir),
             color_width=_env_int("FR5_COLOR_WIDTH", d.color_width),
             color_height=_env_int("FR5_COLOR_HEIGHT", d.color_height),
@@ -82,6 +99,13 @@ class VisionSettings:
             floor_z=_env_float("FR5_FLOOR_Z", d.floor_z),
             max_fruit_top=_env_float("FR5_MAX_FRUIT_TOP", d.max_fruit_top),
             yolo_dir=Path(os.environ.get("FR5_YOLO_DIR") or d.yolo_dir),
+            yolo_weights=Path(os.environ.get("GLR_YOLO_MODEL") or d.yolo_weights),
+            yolo_conf=_env_float("FR5_YOLO_CONF", d.yolo_conf),
+            locate_depth_frames=_env_int("FR5_LOCATE_DEPTH_FRAMES", d.locate_depth_frames),
+            locate_live_frames=_env_int("FR5_LOCATE_LIVE_FRAMES", d.locate_live_frames),
+            card_need=_env_int("FR5_CARD_NEED", d.card_need),
+            card_timeout_s=_env_float("FR5_CARD_TIMEOUT_S", d.card_timeout_s),
+            skewer_recipes=Path(os.environ.get("FR5_SKEWER_RECIPES") or d.skewer_recipes),
         )
 
     @property

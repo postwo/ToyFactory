@@ -34,6 +34,7 @@ class EnvOverrides:
         'GLR_AI_SERVER_URL': (('network', 'ai_server_url'), str),
         'GLR_API_HOST': (('main_server', 'host'), str),
         'GLR_API_PORT': (('main_server', 'port'), int),
+        'GLR_MAIN_SERVER_URL': (('main_server', 'url'), str),
     }
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:

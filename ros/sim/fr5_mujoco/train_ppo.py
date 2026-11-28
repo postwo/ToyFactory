@@ -15,7 +15,7 @@
   --no-noise: 카메라 인식 오차 노이즈 없이 학습 (기본은 노이즈를 섞는다. fr5_env.py 의 DEFAULT_PERC_NOISE:
               목표 과일의 인식 위치 0~5mm·방향 ±20도 오차, 에피소드의 30%는 집은 뒤에도 위치 오차가 남음.
               정책 관측과 전문가만 어긋난 값을 보고, 보상과 성공 판정은 정답 기준)
-환경: 매 에피소드 모형 10개가 영역 안에 무작위로 놓인다 (fr5_env.py 의 layout="random").
+환경: LIMO 키트박스의 과일을 하나씩 집고, 5개를 다 쓰면 새로 채운다 (fr5_env.py 의 layout="kit").
 확인: tensorboard --logdir runs
   rollout/success_rate = 탐색 노이즈를 섞은 학습 중 성공률,  eval/success_rate = 결정론적 정책의 진짜 성공률
   최고 성공률 모델은 checkpoints_rand/best_model.zip 에 저장된다.

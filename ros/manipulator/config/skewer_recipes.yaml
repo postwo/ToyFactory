@@ -1,0 +1,27 @@
+# 과일별 꼬치 꽂기 자세 (skewer_tool). 자세 이름은 taught_poses.csv 의 것.
+# 여기에 없는 과일·꼬챙이 조합은 실행하지 않는다 (손으로 성공해 가르친 것만 올린다).
+# LIMO 가 정차 위치를 바꾸면 grasp 자세는 다시 가르쳐야 한다. 꼬챙이 받침은 고정.
+# 집기는 팀의 tray_pick_tool 을 그대로 실행한다. 아래는 그 도구에 넘기는 키트박스 값.
+kit:
+  x_min: -500.0          # 집는 x, y 가 이 범위 밖이면 tray_pick_tool 이 움직이지 않는다 [mm]
+  x_max: -455.0
+  y_min: -700.0
+  y_max: -490.0
+  floor_margin: 6.0      # tray_pick_tool 의 바닥 z = 집는 z - 이 값. 실측한 바닥이 아니라 '더 내려가지 않기' 위한 값
+fruits:
+  blueberry:                       # 2026-11-28: 집기·들기 성공, 1번 삽입 성공
+    grasp: grasp_blueberry_kitbox
+    force: 30
+    entry:
+      1: skewer1_entry_blueberry
+  grape:                           # 2026-11-28: 집기·들기 성공, 1번 삽입 성공. 초록 테이프 벽 쪽 파지 방향
+    grasp: grasp_greentape_kitbox
+    force: 30
+    entry:
+      1: skewer1_entry_grape
+  orange:                          # 2026-11-28: 2번 삽입 성공. 1번은 진입 자세만 가르침 (놓기 미확인)
+    grasp: grasp_orange_kitbox
+    force: 30
+    entry:
+      1: skewer1_entry
+      2: skewer2_entry

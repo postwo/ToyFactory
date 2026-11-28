@@ -72,6 +72,21 @@ bool GripperController::ReadStatus(int& position, int& done_state) {
   return true;
 }
 
+// 2026-11-26: 블루베리를 잡고 있는데 0% → 실제 75% 로 읽혀 놓친 것으로 잘못 판단한 적이 있다.
+// 100 ms 간격으로 같은 값이 두 번 이어 나오면 그 값을 쓰고, 1.5 초 안에 멈추지 않으면 마지막 값을 쓴다.
+bool GripperController::ReadSettled(int& position, int& done_state) {
+  int last_pos = -1, last_state = -1;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  while (true) {
+    if (!ReadStatus(position, done_state)) return false;
+    if ((position == last_pos && done_state == last_state) || std::chrono::steady_clock::now() >= deadline) return true;
+    last_pos = position;
+    last_state = done_state;
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+}
+
 // 비블로킹(1)으로 이동 명령을 보내고 완료될 때까지 조회한다. 목표 도달(1)이나 물체 잡음(2)이면 true.
 bool GripperController::MoveAndWait(int position) {
   if (!InRange(position, 0, 100) || !InRange(options_.vel_percent, 1, 100) ||

@@ -5,7 +5,7 @@
   정책이 "인식값이 약간 틀린 상황"에서의 동작을 배운다. --no-noise 면 정답 값만 쓴다.
 - 일부 구간은 전문가 행동에 노이즈를 섞어 실행하되, 저장하는 정답 행동은 노이즈 없는 전문가 행동이다.
   (정책이 조금 어긋난 상태에서 되돌아오는 법도 배우게 하려는 것)
-- 성공한 에피소드만 저장한다. 보상으로 구한 할인 누적 보상(returns)도 같이 저장해 가치함수 사전학습에 쓴다.
+- 성공했고 키트박스·꼬챙이 등에 한 번도 닿지 않은 에피소드만 저장한다. 보상으로 구한 할인 누적 보상(returns)도 같이 저장해 가치함수 사전학습에 쓴다.
 """
 import sys
 from multiprocessing import Pool
@@ -40,7 +40,7 @@ def rollout(args):
     for i in reversed(range(len(R))):
         g = R[i] + GAMMA * g
         ret[i] = g
-    return info.get("is_success", False), np.array(O, np.float32), np.array(A, np.float32), ret
+    return info.get("is_success", False) and not info.get("touched", False), np.array(O, np.float32), np.array(A, np.float32), ret
 
 
 if __name__ == "__main__":

@@ -34,6 +34,8 @@ class CommandLine {
   const std::string& GetString(const std::string& name) const;
   // 정수가 아니면 std::invalid_argument 를 던진다.
   int GetInt(const std::string& name) const;
+  // 숫자가 아니면 std::invalid_argument 를 던진다.
+  double GetDouble(const std::string& name) const;
 
  private:
   struct ValueSpec {

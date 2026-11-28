@@ -1,6 +1,7 @@
 """ros/vision 핵심 클래스 시험 (카메라·로봇 없이, 합성 사진·가짜 객체)."""
 import dataclasses
 import sys
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from camera_session import CameraSession  # noqa: E402
+from depth_analysis import median_depth  # noqa: E402
 from detect_fruits import ScanDetector  # noqa: E402
 from fruit_locator import FruitLocator  # noqa: E402
 from handeye import HandEye  # noqa: E402
@@ -172,3 +174,31 @@ def test_camera_session_does_not_shutdown_rclpy_it_did_not_start():
     with CameraSession(VisionSettings(), _FakeStream, rclpy):
         pass
     assert calls == []
+
+
+def test_median_depth_ignores_zero_and_matches_nanmedian():
+    rng = np.random.default_rng(0)
+    frames = [rng.integers(0, 6, (20, 30)).astype(np.uint16) * 100 for _ in range(6)]  # 0 이 많이 섞인다
+    for count in (1, 5, 6):
+        stack = np.stack(frames[:count]).astype(float)
+        stack[stack == 0] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            expected = np.nan_to_num(np.nanmedian(stack, axis=0)).astype(np.uint16)
+        assert np.array_equal(median_depth(frames[:count]), expected)
+
+
+def test_locate_settings_come_from_env(monkeypatch):
+    monkeypatch.setenv("GLR_YOLO_MODEL", "x.pt")
+    monkeypatch.setenv("FR5_YOLO_CONF", "0.7")
+    monkeypatch.setenv("FR5_LOCATE_LIVE_FRAMES", "3")
+    s = VisionSettings.from_env()
+    assert (str(s.yolo_weights), s.yolo_conf, s.locate_live_frames, s.locate_depth_frames) == ("x.pt", 0.7, 3, 15)
+
+
+def test_card_order_stops_at_first_fruit_without_taught_pose():
+    from card_to_skewer import split_ready
+    recipes = {"grape": {"entry": {1: "a"}}, "orange": {"entry": {1: "b", 2: "c"}}}
+    assert split_ready(["grape", "lemon", "orange"], recipes, 1) == (["grape"], ["lemon"])
+    assert split_ready(["orange", "grape"], recipes, 2) == (["orange"], ["grape"])
+    assert split_ready(["orange", "grape"], recipes, 1) == (["orange", "grape"], [])

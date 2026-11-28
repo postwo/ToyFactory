@@ -21,12 +21,13 @@ BEST_EFFORT = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 
 
 class LimoLink:
-    def __init__(self, runner: DomainRunner, store: StatusStore) -> None:
+    def __init__(self, runner: DomainRunner, store: StatusStore, topics: dict[str, str]) -> None:
         self.runner = runner
+        self.topics = topics
         self.store = store
-        runner.subscribe(String, '/limo_state', lambda m: store.on_limo_state(m.data))
-        runner.subscribe(StationMarker, '/station', self._on_station, BEST_EFFORT)
-        runner.subscribe(LimoStatus, '/limo_status',
+        runner.subscribe(String, topics['limo_state'], lambda m: store.on_limo_state(m.data))
+        runner.subscribe(StationMarker, topics['station'], self._on_station, BEST_EFFORT)
+        runner.subscribe(LimoStatus, topics['limo_status'],
                          lambda m: store.on_limo_status(m.battery_voltage, m.error_code),
                          BEST_EFFORT)
 
@@ -40,15 +41,15 @@ class LimoLink:
     def command(self, action: str) -> None:
         r = self.runner
         if action == 'depart':
-            r.publish(HandoverEvent, '/handover_event',
+            r.publish(HandoverEvent, self.topics['handover_event'],
                       HandoverEvent(stamp=self._now(), event=HandoverEvent.HANDED_OVER))
         elif action == 'return':
-            r.publish(SuctionStatus, '/suction_status',
+            r.publish(SuctionStatus, self.topics['suction_status'],
                       SuctionStatus(stamp=self._now(), request_id='main_server',
                                     status=SuctionStatus.DONE, step='HOME',
                                     pick_error_m=float('nan')))
         elif action == 'stop':
-            r.publish(Bool, '/start_drive', Bool(data=False))
+            r.publish(Bool, self.topics['start_drive'], Bool(data=False))
         else:
             raise ValueError(f'알 수 없는 LIMO 명령: {action}')
         log.info('LIMO 명령 전송: %s', action)

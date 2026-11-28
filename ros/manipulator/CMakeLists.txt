@@ -35,6 +35,8 @@ message(STATUS "libfairino: ${FAIRINO_REAL}")
 
 # 명령줄·환경 변수 해석에 Boost.Program_options 를 쓴다 (sudo apt install libboost-program-options-dev).
 find_package(Boost REQUIRED COMPONENTS program_options)
+# 과일별 자세 파일을 yaml-cpp 로 읽는다 (sudo apt install libyaml-cpp-dev).
+find_package(yaml-cpp REQUIRED)
 
 # 공통 라이브러리: 연결, 명령줄, 자세 저장, 이동, 그리퍼. 도구는 이 위에 얹는 얇은 실행 파일이다.
 add_library(fr5_core STATIC
@@ -43,16 +45,18 @@ add_library(fr5_core STATIC
   src/taught_pose.cpp
   src/pose_store.cpp
   src/motion_controller.cpp
-  src/gripper_controller.cpp)
+  src/gripper_controller.cpp
+  src/skewer_plan.cpp
+  src/skewer_recipe.cpp)
 target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
-target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pthread)
+target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options yaml-cpp pthread)
 
 # 패킹 판정 라이브러리와 스티커 추적기. BUILD_PACKING_PREVIEW=OFF 면 OpenCV 없이 빌드되고,
 # 카메라가 필요한 packing_alignment_preview·packing_tool 은 빠진다.
 add_subdirectory(src/packing)
 
-foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool)
+foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool skewer_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
   target_link_libraries(${tool} PRIVATE fr5_core)

@@ -77,12 +77,26 @@
 | 원인 | **확인됨.** 출발지 IP 제한 규칙만 저장하고 `ufw enable` 을 하지 않았다. 기본 정책으로 바로 켜면 DDS UDP 가 막힐 수 있어 미뤘다(막히는지는 미확인). |
 | 해결 | 미해결. 사내망 UDP 허용 규칙을 먼저 넣고, LIMO·FR5 를 켠 상태에서 방화벽을 켜 통신을 확인한다. |
 
-## TS-INFRA-09 Unity `.gitattributes` 의 매크로가 적용되지 않음
+## TS-INFRA-10 LIMO 를 켰는데 서버 PC 에서 토픽이 하나도 안 보임
 
 | 항목 | 내용 |
 | --- | --- |
-| 심각도 / 상태 | MINOR / OPEN |
-| 증상 | `git fetch`·`pull` 때 `[attr]lfs ... not allowed: unity/Packing_MediaPipe/.gitattributes:10` 경고가 나온다(`unity-json`, `unity-yaml` 도 같다). |
-| 원인 | **확인됨.** `[attr]` 매크로는 최상위 `.gitattributes` 에서만 정의할 수 있는데 하위 폴더에 있다. `git check-attr` 로 `SampleScene.unity` 의 `filter`·`eol`·`merge` 가 `unspecified` 인 것을 확인했다. |
-| 해결 | 미해결. 매크로 정의를 저장소 최상위로 옮기는 방법이 있으나, LFS 적용 여부가 바뀌므로 팀 확인이 필요하다. |
-| 남은 한계 | 이미 커밋된 파일에 어떤 영향이 있었는지는 확인하지 않았다. |
+| 심각도 / 상태 | MINOR / RESOLVED |
+| 증상 | 11-27 LIMO 는 ping 에 응답했지만 PC 2 에서 도메인 0 을 조회하면 LIMO 토픽이 하나도 없었다. |
+| 원인 | **확인됨.** LIMO `.bashrc` 에 `ROS_LOCALHOST_ONLY=1` 이 있어 ROS 통신이 LIMO 안에서만 됐다. 도메인 번호는 0 으로 설정과 같았다. |
+| 해결 | `ROS_LOCALHOST_ONLY=0` 으로 고정하면 해결된다. 11-27 에는 LIMO 에서 `export ROS_LOCALHOST_ONLY=0` 한 터미널에서 `ros2 launch limo_bringup real_launch.py` 를 실행해 해결했다. 계속 유지하려면 이 `export` 를 LIMO 실행 스크립트에 넣거나 `.bashrc` 값을 `0` 으로 바꾼다. |
+| 해결 판단 근거 | PC 2 에서 LIMO 토픽 목록이 보였고, `/camera/color/image_raw/compressed` 를 도메인 0 에서 약 29.8 Hz 로 받았다. |
+| 남은 한계 | 영구 고정(실행 스크립트 또는 `.bashrc`)은 아직 적용해 확인하지 않았다. 고정하지 않으면 다시 접속할 때 `1` 로 돌아간다. `0` 이면 같은 네트워크의 다른 PC 도 LIMO 에 명령할 수 있고, `.bashrc` 를 바꾸면 모든 터미널에 적용되므로 팀과 상의한다. |
+| 재발 방지 | LIMO 가 안 보이면 도메인보다 먼저 `echo ${ROS_LOCALHOST_ONLY:-0}` 을 확인한다. |
+
+## TS-INFRA-11 실물 D435 영상이 서버 도메인(1)에 안 보임
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MINOR / RESOLVED |
+| 증상 | 11-27 다른 PC 에서 D435 를 실행 중인데 PC 2 의 도메인 1 에는 카메라 토픽이 없었다. |
+| 원인 | **확인됨.** 카메라 PC 가 도메인 87 로 실행 중이었다. PC 2 에서 도메인 87 을 조회하자 카메라 토픽이 보였다. |
+| 해결 | 카메라 PC 는 그대로 두고 `~/toyfactory_run/domain_bridge.yaml` 에 `/camera/camera/color/image_raw/compressed`(87) → `/fr5/real/camera/image_raw/compressed`(1) 중계를 추가했다. |
+| 해결 판단 근거 | PC 2 도메인 1 에서 20초 수신: 29.3 Hz, 장당 약 301 KB, 약 70 Mbps. 받은 한 장이 손목 카메라 화면인 것을 확인했다. 대시보드 화면 표시는 확인하지 않았다. |
+| 남은 한계 | 1920x1080 이라 데이터양이 크고, 팀원이 쓰는 카메라를 구독하게 돼 같은 날 이 항목은 주석 처리했다. 영상이 필요하면 주석을 풀고 `domain_bridge` 를 다시 띄운다. |
+
