@@ -24,7 +24,7 @@ namespace ToyFactory.Robot
         [Header("ROS")]
         [Tooltip("실물 LIMO가 발행한 오도메트리로 씬의 위치와 방향을 갱신한다.")]
         [SerializeField] bool m_FollowOdometry;
-        [SerializeField] string m_OdometryTopic = "/odom";
+        [SerializeField] string m_OdometryTopic = RosTopics.FilteredOdometry;
 
         [Tooltip("구독할 속도 명령 토픽. 계획안 부록 A 의 /cmd_vel")]
         [SerializeField] string m_CmdVelTopic = RosTopics.CmdVel;

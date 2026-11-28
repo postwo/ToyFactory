@@ -8,6 +8,12 @@ namespace ToyFactory.Robot
         /// <summary>LIMO 속도 명령. 상태 머신(PC 2) → LIMO, 20 Hz</summary>
         public const string CmdVel = "/cmd_vel";
 
+        /// <summary>
+        /// LIMO 실물 위치(EKF: 바퀴 + IMU). LIMO → Unity.
+        /// 바퀴만 쓰는 /odom 은 왕복할수록 방향이 크게 틀어진다.
+        /// </summary>
+        public const string FilteredOdometry = "/odometry/filtered";
+
         /// <summary>LIMO 앞 카메라 압축 영상. Unity → 라인 검출·ArUco·YOLO 노드</summary>
         public const string LimoCameraCompressed = "/limo/camera/image_raw/compressed";
 
