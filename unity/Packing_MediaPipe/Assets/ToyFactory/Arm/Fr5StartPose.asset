@@ -13,9 +13,9 @@ MonoBehaviour:
   m_Name: Fr5StartPose
   m_EditorClassIdentifier: ToyFactory.Arm::ToyFactory.Arm.ArmPose
   m_JointsDeg:
-  - -169
-  - -95
-  - -91
-  - -84
-  - 90
-  - 5
+  - 150.486
+  - -67.168
+  - 109.056
+  - -142.593
+  - -89.703
+  - -35.726
