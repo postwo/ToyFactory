@@ -42,7 +42,7 @@ def run_episode(args):
         act = expert_action(env) if model is None else model.predict(obs, deterministic=deterministic)[0]
         obs, _, term, trunc, info = env.step(act)
         s = env.site()
-        dxy = float(np.linalg.norm(s[:2] - env.skewer_xy))
+        dxy = float(np.linalg.norm(s[:2] - env.axis_xy(s[2])))
         min_dxy = min(min_dxy, dxy)
         ever_grasp |= info["grasped"]
         lift = s[2] - z0

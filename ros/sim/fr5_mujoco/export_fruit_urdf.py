@@ -145,7 +145,7 @@ def main():
         "1. 이 폴더를 통째로 Unity 프로젝트의 `Assets/` 아래에 복사한다.\n"
         "2. Project 창에서 `<이름>.urdf` 를 오른쪽 클릭 → `Import Robot from Selected URDF file` (Axis: Z Axis).\n"
         "3. 물체로 쓸 때는 가져온 뒤 루트의 Rigidbody / ArticulationBody 설정을 확인한다.\n\n"
-        "`skewers.urdf` 는 꼬챙이 받침대 2개 (원점은 첫 받침대 바닥, 두 번째는 x 로 떨어져 있다).\n\n"
+        "`skewers.urdf` 는 꼬챙이 받침대 2개 (원점은 첫 받침대 바닥, 두 번째는 y 로 떨어져 있다).\n\n"
         "단위 m, Z축이 위, 원점은 과일 중심, 구멍은 Z축 방향 지름 12mm. `export_fruit_urdf.py` 로 만든 파일이라 직접 고치지 않는다.\n")
     print(f"URDF {len(SPECS)}개 → {os.path.normpath(OUT)}")
 
