@@ -13,7 +13,6 @@
 import os
 import sys
 import time
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -28,7 +27,6 @@ ensure_camera_server_on_path()
 from glr_camera_server.fruit_color import FruitCatalog, default_config  # noqa: E402
 from glr_camera_server.yolo_detector import YoloDetector  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
 WINDOW = "YOLO + 색 검증 (q 종료, s 저장)"
 STATUS_COLOR = {"ok": (0, 200, 0), "warn": (0, 215, 255), "corrected": (255, 200, 0), "uncertain": (0, 0, 255)}  # BGR
 FONT_CANDIDATES = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -40,6 +38,13 @@ def find_font(size: int) -> ImageFont.FreeTypeFont:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     raise FileNotFoundError("한글 글꼴을 못 찾았다: " + ", ".join(FONT_CANDIDATES))
+
+
+def draw_labeled_box(d: ImageDraw.ImageDraw, box, rgb, text: str, font) -> None:
+    """검출 상자와 그 위의 이름표."""
+    x0, y0 = box[0], box[1]
+    d.rectangle(tuple(box), outline=rgb, width=4)
+    d.text((x0 + 4, max(0, y0 - 40)), text, fill=rgb, font=font, stroke_width=3, stroke_fill=(0, 0, 0))
 
 
 class LiveDetectionView:
@@ -61,18 +66,17 @@ class LiveDetectionView:
         for yb, verdict, dec in results:
             color = STATUS_COLOR[dec.status]
             rgb = (color[2], color[1], color[0])
-            x0, y0, x1, y1 = yb.box
-            d.rectangle(yb.box, outline=rgb, width=4)
             text = f"{dec.fruit or '?'} {yb.conf:.2f}"
             if not verdict.agrees:
                 text += f" / 색:{verdict.color_class}"
-            d.text((x0 + 4, max(0, y0 - 40)), text, fill=rgb, font=self.font, stroke_width=3, stroke_fill=(0, 0, 0))
+            draw_labeled_box(d, yb.box, rgb, text, self.font)
         return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 
 
 def main() -> None:
-    model = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GLR_YOLO_MODEL") or str(HERE / "runs" / "fruit10_v2" / "weights" / "best.pt")
-    conf = float(os.environ.get("FR5_YOLO_CONF", "0.4"))
+    settings = VisionSettings.from_env()
+    model = sys.argv[1] if len(sys.argv) > 1 else str(settings.yolo_weights)
+    conf = settings.yolo_conf
     cfg = default_config()
     view = LiveDetectionView(YoloDetector(model, conf), cfg.verifier(), cfg.policy(), find_font(34))
     settings = VisionSettings.from_env()
