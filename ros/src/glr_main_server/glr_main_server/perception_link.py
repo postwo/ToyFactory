@@ -34,6 +34,11 @@ def box_pose_to_dict(m: BoxPose) -> dict:
             'orientation_xyzw': [p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w]}
 
 
+def card_order_to_dict(m: CardOrder) -> dict:
+    # card_id 는 어느 카드인지 화면(Unity)에 보여 줄 때 쓴다. 주문 생성은 fruits 만 쓴다.
+    return {'card_id': m.card_id, 'fruits': list(m.fruits), 'confidence': round(float(m.confidence), 3)}
+
+
 class PerceptionLink:
     def __init__(self, runner: DomainRunner, store: StatusStore, topics: dict[str, str]) -> None:
         c = store.perception
@@ -45,5 +50,4 @@ class PerceptionLink:
                          lambda m: c.update('lid_state', {'state': LID_NAMES.get(m.state, 'UNKNOWN'),
                                                           'confidence': round(float(m.confidence), 3)}, _t(m.stamp)))
         runner.subscribe(CardOrder, topics['card_order'],
-                         lambda m: c.update('card_order', {'fruits': list(m.fruits),
-                                                           'confidence': round(float(m.confidence), 3)}, _t(m.stamp)))
+                         lambda m: c.update('card_order', card_order_to_dict(m), _t(m.stamp)))

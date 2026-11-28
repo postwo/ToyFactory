@@ -1,0 +1,118 @@
+{
+  "max_age_s": 0.3,
+  "detections_fps": 10.0,
+  "streams": {
+    "detections": {
+      "data": {
+        "frame_id": "camera_color_optical_frame",
+        "tcp_relative": true,
+        "detections": [
+          {
+            "class": "strawberry",
+            "confidence": 0.94,
+            "relative_position_m": [
+              0.090131,
+              0.04162,
+              0.307952
+            ],
+            "hole_axis": null,
+            "hole_visible": true,
+            "color_status": "ok",
+            "yolo_class": "strawberry",
+            "color_class": "strawberry",
+            "hole_position_m": [
+              0.090131,
+              0.04162,
+              0.307952
+            ]
+          },
+          {
+            "class": "blueberry",
+            "confidence": 0.91,
+            "relative_position_m": [
+              0.010998,
+              0.052395,
+              0.315247
+            ],
+            "hole_axis": null,
+            "hole_visible": true,
+            "color_status": "ok",
+            "yolo_class": "blueberry",
+            "color_class": "blueberry",
+            "hole_position_m": [
+              0.010998,
+              0.052395,
+              0.315247
+            ]
+          },
+          {
+            "class": "orange",
+            "confidence": 0.89,
+            "relative_position_m": [
+              -0.068186,
+              0.06291,
+              0.321682
+            ],
+            "hole_axis": null,
+            "hole_visible": false,
+            "color_status": "ok",
+            "yolo_class": "orange",
+            "color_class": "orange",
+            "hole_position_m": null
+          },
+          {
+            "class": "lemon",
+            "confidence": 0.87,
+            "relative_position_m": [
+              0.040169,
+              -0.048831,
+              0.338325
+            ],
+            "hole_axis": null,
+            "hole_visible": false,
+            "color_status": "ok",
+            "yolo_class": "lemon",
+            "color_class": "lemon",
+            "hole_position_m": null
+          },
+          {
+            "class": "kiwi",
+            "confidence": 0.55,
+            "relative_position_m": [
+              -0.049082,
+              -0.037863,
+              0.342709
+            ],
+            "hole_axis": null,
+            "hole_visible": false,
+            "color_status": "uncertain",
+            "yolo_class": "kiwi",
+            "color_class": "kiwi",
+            "hole_position_m": null
+          }
+        ]
+      },
+      "age_s": 0.05,
+      "stale": false,
+      "stamp": 1795750000.0
+    },
+    "box_pose": {
+      "data": null,
+      "age_s": null,
+      "stale": true,
+      "stamp": null
+    },
+    "lid_state": {
+      "data": null,
+      "age_s": null,
+      "stale": true,
+      "stamp": null
+    },
+    "card_order": {
+      "data": null,
+      "age_s": null,
+      "stale": true,
+      "stamp": null
+    }
+  }
+}

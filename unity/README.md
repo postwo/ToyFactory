@@ -13,7 +13,7 @@ Unity 6 (6000.6.0f1) · URP 프로젝트입니다. 실물 없이 주행·인식�
 | `Assets/ToyFactory/URDF/fr5/` | FR5 매니퓰레이터 URDF (SolidWorks 내보내기 + STL) |
 | `Assets/ToyFactory/URDF/limo/` | LIMO URDF (경량화한 AgileX 시각 메시) |
 | `Assets/ToyFactory/Textures/Markers/` | ArUco 마커 텍스처 (ID 1·2·4) |
-| `Assets/Scenes/SampleScene.unity` | 작업대·FR5·주행 라인을 배치한 기본 씬 |
+| `Assets/Scenes/ToyFactory.unity` | 작업대·FR5·주행 라인을 배치한 기본 씬 |
 
 ## 메뉴 한눈에 보기
 
@@ -133,7 +133,7 @@ Rigidbody와 마찰이 있는 볼록 MeshCollider가 있습니다.
 ## LIMO 주행 확인
 
 `LimoDriver`가 `/cmd_vel` (geometry_msgs/Twist)을 받아 **아커만 조향**으로 움직입니다.
-`SampleScene`에서는 물리 주행을 사용합니다. 기본 도형으로 만든 LIMO에 적용하려면 편집 모드에서
+`ToyFactory` 씬에서는 물리 주행을 사용합니다. 기본 도형으로 만든 LIMO에 적용하려면 편집 모드에서
 **ToyFactory → 선택한 LIMO 물리 주행 켜기**를 실행합니다. 재생하면 차체에 Rigidbody,
 바퀴 네 개에 WheelCollider가 생깁니다. 앞바퀴는 조향하고 네 바퀴 모두에 토크를 적용합니다.
 주행 경로는 상판 콜라이더 위에 배치합니다. 바퀴가 상판에서 벗어나면 중력의 영향을 받습니다.
