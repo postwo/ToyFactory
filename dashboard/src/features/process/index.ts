@@ -2,5 +2,5 @@
 export { ProcessProvider, useProcessServices } from './components/ProcessContext';
 export { ProcessHeader } from './components/ProcessHeader';
 export { EngineerPanels } from './components/EngineerPanels';
-export { OrderPlaceholder } from './components/OrderPlaceholder';
+export { OrderSide } from './components/OrderSide';
 export { createProcessServices, type ProcessServices } from './service/createProcessServices';

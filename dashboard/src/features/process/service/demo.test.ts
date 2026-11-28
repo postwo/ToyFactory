@@ -9,7 +9,7 @@ import type { SafetyServer } from './MainServerClient';
 
 const CONFIG: ProcessConfig = {
   stateTopic: '/state_event', commandTopic: '/operator_command', odometryTopic: '/odom', jointStatesTopic: '/joints',
-  commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
+  cardTopic: '/card', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
 };
 
 function setup(search: string) {
@@ -54,6 +54,29 @@ describe('데모 상황', () => {
     const { state } = setup(`?demo=${name}`);
 
     expect([describeProcess(state()).banner.kind, state().step]).toEqual(EXPECTED[name]);
+  });
+});
+
+describe('데모의 주문 카드', () => {
+  const card = (search: string) => setup(search);
+
+  it('대기 데모에는 카드가 없다', () => {
+    expect(card('?demo=idle').services.card.cardId.getSnapshot()).toBeNull();
+  });
+
+  it('진행 데모에는 카드가 온다', () => {
+    expect(card('?demo=packFail').services.card.cardId.getSnapshot()).toBe('card_17_b');
+  });
+
+  it('리셋하면 카드를 지우고, 다시 시작하면 새로 받는다', async () => {
+    const { services, timers } = card('?demo=estop');
+
+    await services.safety.reset();
+    expect(services.card.cardId.getSnapshot()).toBeNull();
+
+    services.commander.send('START');
+    timers.pending.forEach(({ task, ms }) => ms === 500 && task());
+    expect(services.card.cardId.getSnapshot()).toBe('card_17_b');
   });
 });
 

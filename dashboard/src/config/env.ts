@@ -105,6 +105,8 @@ export interface UnityCameraConfig {
 export interface ProcessConfig {
   readonly stateTopic: string;
   readonly commandTopic: string;
+  /** 인식한 주문 카드 (glr_interfaces/CardOrder) */
+  readonly cardTopic: string;
   /** 정지 확인에 쓰는 로봇 값 */
   readonly odometryTopic: string;
   readonly jointStatesTopic: string;
@@ -170,6 +172,7 @@ function loadProcess(env: EnvReader): ProcessConfig {
   return {
     stateTopic: env.optionalString('VITE_STATE_EVENT_TOPIC', '/state_event'),
     commandTopic: env.optionalString('VITE_OPERATOR_COMMAND_TOPIC', '/operator_command'),
+    cardTopic: env.optionalString('VITE_CARD_ORDER_TOPIC', '/perception/card_order'),
     odometryTopic: env.optionalString('VITE_ODOMETRY_TOPIC', '/odometry/filtered'),
     jointStatesTopic: env.optionalString('VITE_FR5_JOINT_STATES_TOPIC', '/fr5/joint_states'),
     commandTimeoutMs: env.optionalNumber('VITE_COMMAND_TIMEOUT_MS', 5000),

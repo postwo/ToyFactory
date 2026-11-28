@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RosbridgeClient } from '../../../shared/rosbridge';
 import { FakeChannel, FakeTimers } from '../../../shared/rosbridge/testDoubles';
+import { CardStore } from './CardStore';
 import { MainServerClient, type EstopResult, type SafetyServer } from './MainServerClient';
 import { MotionMonitor } from './MotionMonitor';
 import { OperatorCommander } from './OperatorCommander';
@@ -52,6 +53,58 @@ describe('ProcessStore', () => {
     store.stop();
 
     expect(channel.sent).toContainEqual({ op: 'unsubscribe', topic: '/state_event' });
+  });
+});
+
+describe('CardStore', () => {
+  function watch() {
+    const base = setup();
+    const cards = new CardStore(base.client, '/card', base.store);
+    cards.start();
+    const show = (id: string) => base.channel.publish('/card', { card_id: id });
+    return { ...base, cards, show, id: () => cards.cardId.getSnapshot() };
+  }
+
+  it('카드 이름을 받아 보관하고 메시지 형식을 알려 구독한다', () => {
+    const { channel, show, id } = watch();
+
+    show('card_16_a');
+
+    expect(id()).toBe('card_16_a');
+    expect(channel.sent).toContainEqual({ op: 'subscribe', topic: '/card', type: 'glr_interfaces/CardOrder' });
+  });
+
+  it('첫 시작 전에 받은 카드는 시작해도 남는다', () => {
+    const { show, event, id } = watch();
+    show('card_16_a');
+
+    event('OPERATOR_START');
+
+    expect(id()).toBe('card_16_a');
+  });
+
+  it('다음 주문이 시작되면 지난 카드를 지운다', () => {
+    const { show, event, clock, id } = watch();
+    event('OPERATOR_START');
+    show('card_16_a');
+    event('DONE');
+    expect(id()).toBe('card_16_a');
+
+    clock.time = 9000;
+    event('OPERATOR_START');
+
+    expect(id()).toBeNull();
+  });
+
+  it('대기로 돌아가면 지운다', () => {
+    const { show, event, store, id } = watch();
+    event('OPERATOR_START');
+    show('card_16_a');
+    event('DONE');
+
+    store.collected();
+
+    expect(id()).toBeNull();
   });
 });
 

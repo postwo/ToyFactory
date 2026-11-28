@@ -20,9 +20,12 @@ const KITTED: Body[] = [
   ...LINE.map((fruit): Body => ({ code: 'ITEM_PACKED', fruit })),
   ...codes('KITTING_DONE', 'PACKING'),
 ];
-const DELIVERED = [...KITTED, ...codes('PACK_OK', 'LOADED', 'DRIVING')];
-const OPENED = [...DELIVERED, ...codes('ARRIVED', 'LID_OPEN')];
+const DELIVERED: Body[] = [...KITTED, { code: 'PACK_OK', gap_mm: 3.2, tilt_deg: 1.1 }, ...codes('LOADED', 'DRIVING')];
+const OPENED: Body[] = [...DELIVERED, { code: 'ARRIVED', stop_error_m: 0.03 }, { code: 'LID_OPEN' }];
 const RETRY: Body[] = [{ code: 'PACK_CHECK_FAIL', gap_mm: 6.1 }, { code: 'PACK_RETRY', gap_mm: 6.1, retry: 1 }];
+
+/** 데모에서 인식한 것으로 보내는 카드 */
+export const DEMO_CARD = 'card_17_b';
 
 export const DEMO_SCENARIOS = {
   idle: [],
@@ -65,7 +68,7 @@ export class DemoRobot implements TopicSource, TopicSink {
   private readonly handlers = new Map<TopicHandler, string>();
 
   constructor(
-    private readonly topics: { readonly state: string; readonly command: string },
+    private readonly topics: { readonly state: string; readonly command: string; readonly card: string },
     private readonly timers: Timers = browserTimers,
   ) {}
 
@@ -81,19 +84,30 @@ export class DemoRobot implements TopicSource, TopicSink {
   publish(topic: string, message: unknown): boolean {
     const command = (message as { data?: string }).data as OperatorCommand;
     if (topic === this.topics.command && command in REPLIES) {
-      this.timers.after(DemoRobot.REPLY_MS, () => REPLIES[command].forEach((code) => this.emit({ code })));
+      this.timers.after(DemoRobot.REPLY_MS, () => {
+        REPLIES[command].forEach((code) => this.emit({ code }));
+        if (command === 'START') this.showCard();
+      });
     }
     return true;
   }
 
   play(name: DemoName): void {
     DEMO_SCENARIOS[name].forEach((body) => this.emit(body));
+    if (name !== 'idle') this.showCard();
+  }
+
+  private showCard(): void {
+    this.send(this.topics.card, { card_id: DEMO_CARD });
   }
 
   private emit(body: Body): void {
-    const message = { data: JSON.stringify(body) };
+    this.send(this.topics.state, { data: JSON.stringify(body) });
+  }
+
+  private send(to: string, message: unknown): void {
     this.handlers.forEach((topic, handler) => {
-      if (topic === this.topics.state) handler(message);
+      if (topic === to) handler(message);
     });
   }
 }

@@ -17,7 +17,7 @@ describe('loadConfig', () => {
 
   it('공정 관제 설정이 없는 예전 .env 도 기본값으로 읽는다', () => {
     const old = Object.fromEntries(entries.filter(([key]) =>
-      !/STATE_EVENT|OPERATOR_COMMAND|ODOMETRY|JOINT_STATES|COMMAND_TIMEOUT|MAIN_SERVER/.test(key!)));
+      !/STATE_EVENT|OPERATOR_COMMAND|CARD_ORDER|ODOMETRY|JOINT_STATES|COMMAND_TIMEOUT|MAIN_SERVER/.test(key!)));
 
     expect(loadConfig(new EnvReader(old)).process).toEqual(config.process);
   });

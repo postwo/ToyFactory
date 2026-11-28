@@ -21,6 +21,8 @@ export interface ProcessState {
   readonly issue: ProcessIssue | null;
   readonly personStop: boolean;
   readonly measurements: Measurements;
+  /** 이번 라운드의 패킹 검사를 통과했으면 true */
+  readonly packPassed: boolean;
   /** 두 라운드의 과일은 겹치지 않아 과일 ID 하나로 구분합니다. */
   readonly items: Readonly<Partial<Record<FruitId, ItemProgress>>>;
   /** 마지막 불일치의 과일. 알려 주지 않았으면 null */
@@ -31,7 +33,7 @@ export interface ProcessState {
 
 export const INITIAL_STATE: ProcessState = {
   mode: 'IDLE', step: null, round: 1, startedAt: null, endedAt: null, issue: null, personStop: false, measurements: {},
-  items: {}, missingFruit: null, matchedRounds: [],
+  packPassed: false, items: {}, missingFruit: null, matchedRounds: [],
 };
 
 /** 진행 사건을 받은 뒤의 단계 */
@@ -85,7 +87,14 @@ function personStopAfter(previous: boolean, code: EventCode): boolean {
 function merge(previous: Measurements, event: ProcessEvent): Measurements {
   const { gapMm, tiltDeg, stopErrorM, retry, itemNo } = event;
   const next = Object.entries({ gapMm, tiltDeg, stopErrorM, retry, itemNo }).filter(([, value]) => value !== undefined);
-  return next.length ? { ...previous, ...Object.fromEntries(next) } : previous;
+  // 통과한 뒤에 실패했던 때의 틈·기울기가 남으면 통과 값처럼 보입니다.
+  const base: Measurements = event.code === 'PACK_OK' ? { ...previous, gapMm: undefined, tiltDeg: undefined } : previous;
+  return next.length ? { ...base, ...Object.fromEntries(next) } : base;
+}
+
+function packPassedAfter(previous: boolean, code: EventCode): boolean {
+  if (code === 'PACK_OK') return true;
+  return code === 'PACK_CHECK_FAIL' || code === 'PACK_RETRY' || code === 'PACK_FAIL' ? false : previous;
 }
 
 const ITEM_AFTER: Partial<Readonly<Record<EventCode, ItemProgress>>> = {
@@ -129,6 +138,7 @@ function progress(state: ProcessState, event: ProcessEvent): ProcessState {
     issue: issueAfter(state.issue, event.code),
     personStop: !done && personStopAfter(state.personStop, event.code),
     measurements: merge(kept, event),
+    packPassed: packPassedAfter(round === state.round && state.packPassed, event.code),
     ...itemsAfter(state, event, round),
   };
 }

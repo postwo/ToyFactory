@@ -1,6 +1,7 @@
 import type { ProcessConfig } from '../../../config/env';
 import { systemClock, type Clock } from '../../../shared/lib/clock';
 import { browserTimers, type Timers, type TopicSink, type TopicSource } from '../../../shared/rosbridge';
+import { CardStore } from './CardStore';
 import { DemoRobot, demoName, DemoSafetyServer, type DemoName } from './demo';
 import { MainServerClient, type SafetyServer } from './MainServerClient';
 import { MotionMonitor } from './MotionMonitor';
@@ -15,6 +16,7 @@ export interface ProcessServices {
   readonly commander: OperatorCommander;
   readonly safety: SafetyController;
   readonly motion: MotionMonitor;
+  readonly card: CardStore;
   /** 경과 시간을 그릴 때도 같은 시계를 씁니다. */
   readonly clock: Clock;
   start(): void;
@@ -37,7 +39,7 @@ export function createProcessServices({
   config, rosbridge, search, server, clock = systemClock, timers = browserTimers,
 }: ProcessDependencies): ProcessServices {
   const demo = demoName(search);
-  const robot = demo === null ? null : new DemoRobot({ state: config.stateTopic, command: config.commandTopic }, timers);
+  const robot = demo === null ? null : new DemoRobot({ state: config.stateTopic, command: config.commandTopic, card: config.cardTopic }, timers);
   const transport = robot ?? rosbridge;
   const realServer = server ?? new MainServerClient(config.mainServerPath, config.requestTimeoutMs);
 
@@ -47,21 +49,26 @@ export function createProcessServices({
   // 정지 확인은 데모에서도 실제 로봇의 값을 봅니다.
   const motion = new MotionMonitor(rosbridge, { odometry: config.odometryTopic, joints: config.jointStatesTopic }, clock, timers);
 
+  const card = new CardStore(transport, config.cardTopic, store);
+
   return {
     demo,
     store,
     commander,
     safety,
     motion,
+    card,
     clock,
     start() {
       store.start();
+      card.start();
       motion.start();
       if (demo === null) void safety.sync();
       else robot?.play(demo);
     },
     dispose() {
       store.stop();
+      card.stop();
       motion.stop();
       commander.dispose();
     },

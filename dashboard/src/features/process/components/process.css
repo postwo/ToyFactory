@@ -107,3 +107,23 @@
 .process.p-engineer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .p-engineer > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 @media (max-width: 900px) { .process.p-engineer { grid-template-columns: minmax(0, 1fr); } }
+
+/* 주문 카드 */
+.p-no { margin-left: 4px; padding: 1px 7px; font-family: var(--mono); background: var(--p-ink); color: #f4f3ee; }
+.p-line { display: flex; flex-direction: column; gap: 6px; }
+.p-line h4 { margin: 4px 0 0; font-size: 12px; }
+.p-line ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.p-line li { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 1px; border: 1px solid #2c5a86; background: #e4ebf2; }
+.p-line em { font-family: var(--mono); font-style: normal; font-size: 10px; color: var(--p-ink-2); }
+.p-line li span { font-size: 10px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.p-line li b { font-size: 11px; }
+.p-line li.status-none { border-color: var(--p-sunk); background: transparent; }
+.p-line li.status-none > :not(b) { opacity: .4; }
+.p-line li.status-skewered { background: #c9d8e8; border-width: 2px; }
+.p-line li.status-missing { border: 2px solid var(--p-fail); background: #f6d7cc; color: #7a1f0a; }
+
+/* 품질 게이트 결과 */
+.p-rows.p-gates li > span { flex: 1; }
+.p-rows b.result-pass { background: #dcebdd; color: #1f4f28; }
+.p-rows b.result-retry { background: #f3e3bf; color: #5a3d00; }
+.p-rows b.result-fail { background: #f6d7cc; color: #7a1f0a; }

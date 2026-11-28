@@ -2,11 +2,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { EventCode } from '../domain/events';
 import { INITIAL_STATE, reduceProcess } from '../domain/processState';
+import { findCard } from '../domain/cards';
 import { activeRule, logRows, PRIORITY_RULES } from '../domain/engineer';
+import { FRUIT_IDS } from '../domain/events';
+import { qualityGates } from '../domain/gates';
+import { orderLines } from '../domain/orderView';
 import { stepCells } from '../domain/stepBar';
 import { describeProcess } from '../domain/viewModel';
+import { CARD_CATALOG } from '../service/cardCatalog';
 import { ControlButtons, type ControlButtonsProps } from './ControlButtons';
 import { EventLogPanel, PriorityPanel, ReceptionPanel } from './EngineerPanels';
+import { FruitIcon } from './FruitIcon';
+import { GatePanel } from './GatePanel';
+import { OrderPanel } from './OrderPanel';
 import { noticesFor, type NoticeInput } from './notices';
 import { StateBanner } from './StateBanner';
 import { StepBar } from './StepBar';
@@ -151,6 +159,44 @@ describe('noticesFor', () => {
 describe('elapsedText', () => {
   it('대기는 0, 시작을 못 본 실행은 —', () => {
     expect([elapsedText(null, true), elapsedText(null, false), elapsedText(222.6, false)]).toEqual(['00:00.0', '—', '03:42.6']);
+  });
+});
+
+describe('주문 카드 · 품질 게이트', () => {
+  const card = findCard(CARD_CATALOG, 'card_17_b')!;
+
+  it('카드 번호와 과일 ID 열 칸을 그린다', () => {
+    const html = renderToStaticMarkup(
+      <OrderPanel cardId={card.id} card={card} lines={orderLines(stateAfter('OPERATOR_START'), card)} />,
+    );
+
+    expect(html).toContain('No. 17');
+    expect(html.match(/<li/g)).toHaveLength(10);
+    FRUIT_IDS.forEach((fruit) => expect(html).toContain(`<span>${fruit}</span>`));
+  });
+
+  it.each([
+    [null, '기다리는 중'], ['card_99_a', '카드 정의에 없는 카드: card_99_a'],
+  ])('카드가 %j 이면 칸 대신 이유를 알려 준다', (cardId, text) => {
+    const html = renderToStaticMarkup(<OrderPanel cardId={cardId} card={null} lines={[]} />);
+
+    expect(html).toContain(text);
+    expect(html).toContain('No. —');
+    expect(html).not.toContain('<li');
+  });
+
+  it('과일 10종의 아이콘이 서로 다르다', () => {
+    const icons = FRUIT_IDS.map((fruit) => renderToStaticMarkup(<FruitIcon fruit={fruit} />));
+
+    expect(new Set(icons).size).toBe(FRUIT_IDS.length);
+  });
+
+  it('품질 게이트 네 줄과 결과 칩', () => {
+    const html = renderToStaticMarkup(<GatePanel gates={qualityGates(stateAfter('OPERATOR_START', 'PACK_FAIL'))} />);
+
+    expect(html.match(/<li/g)).toHaveLength(4);
+    expect(html).toContain('result-fail');
+    expect(html).toContain('실패 3/3');
   });
 });
 
