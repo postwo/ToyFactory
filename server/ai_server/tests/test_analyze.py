@@ -155,8 +155,10 @@ def test_claude_code_gets_same_prompt_without_tools_or_api_key(make_client, monk
 
 
 def test_same_scenario_claude_code_once_per_30min(make_client):
+    # 한도 기능 시험. 설정 기본값은 지금 0(제한 없음)이라 이 시험에서만 30분으로 둔다
     clock = Clock()
-    client, _, claude = make_client([result(conf=0.1)] * 3, clock=clock)
+    client, _, claude = make_client([result(conf=0.1)] * 3, clock=clock,
+                                    cfg_patch={"claude_code": {"scenario_cooldown_s": 1800}})
     first = client.post("/analyze", json=body(run_id="r1"), headers=AUTH).json()
     second = client.post("/analyze", json=body(run_id="r2"), headers=AUTH).json()
     other = client.post("/analyze", json=body(scenario="S5", run_id="r3"), headers=AUTH).json()
@@ -171,6 +173,13 @@ def test_same_scenario_claude_code_once_per_30min(make_client):
     # 응답 목록이 비어 Ollama 는 500 → 실패, 30분 지나 Claude Code 다시 호출
     assert client2_resp.json()["source"] == "claude_code"
     assert len(claude.calls) == 3
+
+
+def test_zero_cooldown_means_no_limit(make_client):
+    # 2026-11-29 사용자: Claude Code 호출 한도는 나중에 정한다 → 설정 0 = 제한 없음
+    client, _, claude = make_client([result(conf=0.1)] * 3, cfg_patch={"claude_code": {"scenario_cooldown_s": 0}})
+    sources = [client.post("/analyze", json=body(run_id=f"r{i}"), headers=AUTH).json()["source"] for i in range(3)]
+    assert sources == ["claude_code"] * 3 and len(claude.calls) == 3
 
 
 def test_repeated_same_cause_escalates(make_client):

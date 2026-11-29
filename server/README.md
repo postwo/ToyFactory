@@ -52,7 +52,7 @@ analysis/ (로그 → 요약 → 프롬프트) ──POST /analyze──▶ AI �
 
 - **넘김 조건**: Ollama 실패(연결·시간 초과·형식)나 건너뜀, 1순위 원인 UNKNOWN, 근거 부족, 확신도 0.6 미만, 같은 시나리오가 같은 원인으로 2회 연속 실패.
 - **Claude Code**: 프롬프트만 표준 입력으로 받는다. 도구·MCP·설정 파일 없이 빈 임시 폴더에서 돌아 파일을 읽지 않는다. `ANTHROPIC_API_KEY` 를 지우고 실행해 구독으로만 쓴다.
-- **호출 한도**: 같은 시나리오는 30분에 한 번만 넘긴다. 실패한 호출도 한 번으로 센다. 기록은 `server/logs/ai_server_state.json` 에 남아 재시작해도 지킨다 (git 제외).
+- **호출 한도**: 같은 시나리오를 다시 넘기기까지 기다릴 시간 `claude_code.scenario_cooldown_s` (지금 0 = 제한 없음, 예전 기본값 1800 = 30분). 한도가 있을 때는 실패한 호출도 한 번으로 센다. 기록은 `server/logs/ai_server_state.json` 에 남아 재시작해도 지킨다 (git 제외).
 - 분석이 어떻게 실패해도 결과를 돌려주며 시나리오 판정은 바꾸지 않는다. 응답의 `source`(`ollama`·`claude_code`·`rules`), `escalation_reasons`, `attempts` 로 어느 단계가 왜 답했는지 본다.
 - LLM 호출은 한 번에 하나씩 처리한다. 대기가 `queue.max_waiting` 을 넘으면 429.
 

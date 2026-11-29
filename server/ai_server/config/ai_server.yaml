@@ -41,6 +41,6 @@ claude_code:
   command: "claude"
   model: ""                # 비우면 Claude Code 기본 모델
   timeout_s: 300
-  scenario_cooldown_s: 1800    # 같은 시나리오는 30분에 한 번만 넘긴다
+  scenario_cooldown_s: 0       # 같은 시나리오를 다시 넘기기까지 기다릴 초. 0 = 제한 없음 (2026-11-29 사용자: 나중에 정함. 예전 값 1800 = 30분)
 
 skip_ollama_while_robot_busy: false   # 로봇 동작 중 GPU 경쟁을 피하려면 true
