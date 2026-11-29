@@ -48,6 +48,8 @@ export interface LlmState {
 }
 
 const POLL_MS = 3000;
+/** AI 서버 켜짐·꺼짐을 다시 확인하는 간격 */
+const HEALTH_POLL_MS = 10_000;
 /** 질문과 함께 보내는 앞 대화 글자 수 한도. Ollama 는 컨텍스트(num_ctx)가 작아 짧게, Claude 는 AI 서버 한도(12000) 안에서 */
 const OLLAMA_CONTEXT_CHARS = 6000;
 const CLAUDE_CONTEXT_CHARS = 7000;
@@ -60,6 +62,7 @@ const MESSAGES = {
   storedFailed: (why: string) => `AI 서버에서 분석 결과를 읽지 못했습니다 (${why}). server/ai_server 를 띄웠는지, .env 의 VITE_AI_SERVER_TOKEN 이 GLR_AI_TOKEN 과 같은지 확인하세요.`,
   noToken: 'VITE_AI_SERVER_TOKEN 이 비어 있어 저장된 분석 결과를 읽을 수 없습니다. .env 에 GLR_AI_TOKEN 과 같은 값을 넣고 대시보드를 다시 띄우세요.',
   noModel: (model: string, names: readonly string[]) => `Ollama 에 모델 ${model} 이 없습니다. 받아 둔 모델: ${names.join(', ') || '없음'}. 모델 칸을 고치고 다시 연결 확인을 누르세요.`,
+  aiServerDown: 'AI 서버가 꺼져 있습니다. AI 서버가 켜져 있을 때만 Ollama·Claude Code 를 씁니다. 이 PC 에서 AI 서버(server/ai_server)를 켜면 10 초 안에 다시 연결됩니다.',
   disconnected: '연결되지 않았습니다. 브라우저 보안 정책 때문에 다른 주소로 요청이 막혔을 수 있습니다. Ollama PC 는 OLLAMA_HOST=0.0.0.0, OLLAMA_ORIGINS=* 로 띄우고, 이 PC 에서 AI 서버(server/ai_server)를 실행하세요.',
 } as const;
 
@@ -107,6 +110,7 @@ export class LlmService {
     });
     if (config.analysis.demoMode) this.seedFromRecordedRuns([0, 1]);
     else void this.connect();
+    this.startHealthWatch();
   }
 
   /**
@@ -157,12 +161,60 @@ export class LlmService {
   }
 
   /** 입력 칸의 지금 값으로 다시 확인합니다 (Ollama 주소·모델, AI 서버 주소). */
+  /**
+   * AI 서버가 꺼져 있으면 Ollama·Claude Code 도 쓰지 않는다 (2026-11-29 사용자 요청: AI 서버가 켜져 있을 때만 연결).
+   * 상태 줄을 '사용 안 함' 으로 바꾼다.
+   */
+  private markAiServerDown(): void {
+    this.patch({
+      ollamaStatus: { tone: 'fault', text: 'Ollama 사용 안 함 (AI 서버 꺼짐)' },
+      bridgeStatus: { tone: 'fault', text: 'Claude Code 사용 안 함 (AI 서버 꺼짐)' },
+      aiStatus: { tone: 'fault', text: 'AI 서버 연결 안 됨' },
+      connectionMessage: MESSAGES.aiServerDown,
+    });
+  }
+
+  /** 보내기 전에 AI 서버가 켜져 있는지 확인한다. 꺼져 있으면 대화에 알리고 false (시연 모드는 늘 true). */
+  private async requireAiServer(index: number): Promise<boolean> {
+    if (this.settings.demo) return true;
+    try {
+      await this.aiServer.health();
+      return true;
+    } catch {
+      this.markAiServerDown();
+      this.append(index, { kind: 'notice', tone: 'fault', title: 'AI 서버가 꺼져 있습니다',
+        text: 'AI 서버가 켜져 있을 때만 Ollama·Claude Code 에 보냅니다. AI 서버를 켜고 "연결 확인" 을 누르세요.' });
+      return false;
+    }
+  }
+
+  /** 주기적으로 AI 서버만 확인하고, 켜짐·꺼짐이 바뀌면 전체 상태를 다시 확인한다. */
+  private startHealthWatch(): void {
+    setInterval(() => {
+      if (this.settings.demo) return;
+      const wasUp = this.state.aiStatus.tone === 'go';
+      this.aiServer.health().then(
+        () => { if (!wasUp) void this.probe(); },
+        () => { if (wasUp || this.state.ollamaStatus.tone === 'go' || this.state.bridgeStatus.tone === 'go') this.markAiServerDown(); },
+      );
+    }, HEALTH_POLL_MS);
+  }
+
   async probe(): Promise<void> {
     this.patch({
       ollamaStatus: { tone: 'wait', text: 'Ollama 확인 중' },
       bridgeStatus: { tone: 'wait', text: 'Claude Code 확인 중' },
       aiStatus: { tone: 'wait', text: 'AI 서버 확인 중' },
     });
+    // AI 서버부터: 꺼져 있으면 Ollama 는 확인하지 않고 둘 다 '사용 안 함'
+    if (!this.settings.demo) {
+      try {
+        await this.aiServer.health();
+      } catch {
+        this.markAiServerDown();
+        return;
+      }
+    }
     const [models, ai] = await Promise.allSettled([this.ollama.listModels(), this.aiServer.health()]);
     const model = this.ollama.model;
     const hasModel = models.status === 'fulfilled' && models.value.includes(model);
@@ -193,6 +245,7 @@ export class LlmService {
       await this.rerun(false);
       return;
     }
+    if (!(await this.requireAiServer(index))) return;
     this.replaceThread(index, []);
     this.append(index, Messages.summarySent(run.summaryText.length, model, this.ollama.numCtx));
 
@@ -232,6 +285,7 @@ export class LlmService {
     const question = text.trim();
     const index = this.state.current, run = this.records[index];
     if (!question || !run) return;
+    if (!(await this.requireAiServer(index))) return;
     const to: Backend = this.state.route === 'auto' ? (run.session ? 'claude' : 'ollama') : this.state.route;
     // 두 탭이 같은 대화를 이어서 보게: 지금까지의 질문·답변을 함께 보낸다 (Claude 는 못 본 것만)
     const turns = turnsOf(this.state.threads[index] ?? []);
