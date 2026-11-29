@@ -33,7 +33,8 @@ ORANGE_ASPECT_SPLIT = 0.93      # 가로/세로: 이보다 크면 무늬 면 정
 ORANGE_EDGE_SPLIT_MM = 26.0     # 앞 아래 테두리: 이보다 길면 무늬 면 정면
 STAR_PLAIN_MIN_PTS = 130        # 민무늬 정면: 테두리 조각 1개 + 점 이만큼 이상
 STAR_PATTERN_MAX_PTS = 110      # 무늬 정면: 조각 2개 이상이거나 점 이만큼 이하
-LOOK_PX = (960.0, 780.0)        # 확인 자세에서 재료가 오는 화면 자리 (pick_item.LOOK_PX)
+LOOK_PX = (960.0, 780.0)
+RULE_ITEMS = ("orange", "starfruit")   # 판단 기준이 있는 재료. 나머지 납작한 재료는 아직 unknown        # 확인 자세에서 재료가 오는 화면 자리 (pick_item.LOOK_PX)
 
 
 def blob_aspect(color: np.ndarray, name: str) -> float | None:

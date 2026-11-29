@@ -106,6 +106,14 @@ class Stop(Exception):
 
 
 # ---------------------------------------------------------------- 팔 (C++ 도구 호출)
+def ik_refused(out: str) -> bool:
+    """도구가 역운동학 해가 없어 움직이지 않고 거절했는지. 정확한 거절 문구만 본다
+    (nudge_tool 은 성공할 때도 "역운동학 해: 있음" 을 찍으므로 "역운동학 해" 만 보면 비상정지 같은 실패도 여기에 걸린다).
+    motion_controller: "목표 위치에 역운동학 해가 없습니다 ... 움직이지 않았습니다"
+    tray_pick_tool:    "목표 위에 수직 자세로 닿지 않습니다 (역운동학 해 없음). 움직이지 않았습니다." """
+    return ("역운동학 해가 없습니다" in out or "역운동학 해 없음" in out) and "움직이지 않았습니다" in out
+
+
 def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
     """C++ 도구 실행. step 은 실행 로그의 단계 이름이다 (C++ 도구가 GLR_STEP 으로 받아 이동·그리퍼 기록에 붙인다)."""
     cmd = [str(TOOLS / args[0])] + args[1:] + (["--confirm-motion"] if confirm else [])
@@ -128,10 +136,14 @@ def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
     if r.returncode != 0:
         # 도구가 스스로 거절한 경우(역운동학 해 없음 등)는 C++ 이동 기록에 남지 않으므로 여기서 남긴다.
         errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
-        runlog.event(step or "move", result="fail", cause_code="TOOL_FAILED",
+        # 이동 도구는 움직이기 전에 역운동학을 확인하고 닿지 않으면 움직이지 않고 거절한다 → 원인 코드 UNREACHABLE.
+        # (그래서 Python 에서 미리 reachable() 로 확인하지 않는다. 확인 한 번이 FR5 접속 약 4 초. 2026-11-29)
+        code = "UNREACHABLE" if ik_refused(out) else "TOOL_FAILED"
+        runlog.event(step or "move", result="fail", cause_code=code,
                      detail={"cmd": " ".join([args[0]] + args[1:]), "what": what, "exit_code": r.returncode,
-                             "errors": errors})
-        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})", "TOOL_FAILED")
+                             "errors": errors, "moved": code != "UNREACHABLE"})
+        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
+                   code)
     return out
 
 
@@ -187,11 +199,12 @@ def choose_yaw(x: float, y: float, grasp_z: float, default: float, flat: bool = 
     return None
 
 
-def capture(tag: str, logdir: Path, settle_s: float = 1.0):
-    """팔이 멈춘 뒤 들어온 프레임만 쓴다 (멈추고 settle_s 기다린 뒤 깊이 15장 중앙값)."""
+def capture(tag: str, logdir: Path, settle_s: float = 1.0, frames: int = 15):
+    """팔이 멈춘 뒤 들어온 프레임만 쓴다 (멈추고 settle_s 기다린 뒤 깊이 frames 장 중앙값).
+    깊이를 쓰지 않는 곳(키트박스 칸 찾기)은 frames 를 줄인다 (6 fps 라 15 장이면 약 3 초)."""
     time.sleep(settle_s)
     xyz, rpy = read_tcp()
-    color, depth = F.grab(15)
+    color, depth = F.grab(frames)
     # source_wh: 카메라가 보낸 원래 크기. color/depth 는 1920x1080 으로 키운 것일 수 있다 (find_items.to_working_size).
     np.savez_compressed(logdir / f"{tag}.npz", color=color, depth=depth, tcp_xyz=xyz, tcp_rpy=rpy,
                         source_wh=np.array(F.LAST_SOURCE_WH))
@@ -229,9 +242,10 @@ def accept_unsure(rank, fruit: str) -> bool:
 def scan_find(color, depth, he: HandEye, xyz, rpy, fruit: str, refs):
     items, _ = F.detect(color, depth, he, xyz, rpy, refs)
     cam = B.CameraPose.from_handeye(he, xyz, rpy)
-    found = []
+    found, ranks = [], []
     for it in items:
         rank = color_rank(it.lab, refs)
+        ranks.append(dict(rank))
         name, status = it.fruit, it.status
         if status != "ok" and accept_unsure(rank, fruit):
             name, status = fruit, "unsure"
@@ -246,6 +260,20 @@ def scan_find(color, depth, he: HandEye, xyz, rpy, fruit: str, refs):
         found.append({"fruit": name, "status": status, "color_dist": round(rank[0][1], 1), "best": rank[0][0],
                       "second": rank[1][0], "second_dist": round(rank[1][1], 1),
                       "hole": it.hole_visible, "uv": [round(float(v), 1) for v in uv], "xy": xy.round(1).tolist()})
+    # 작업박스에는 같은 재료가 하나씩만 있다. 목표가 확실(ok)하게 안 잡혔으면 덩어리와 재료를 1:1 로 짝짓고
+    # (색 거리 합이 가장 작게, 헝가리안), 목표에 짝지어진 덩어리가 거리 UNSURE_MAX_DIST 안이면 목표로 본다.
+    # 2026-11-29: 스타푸르트가 "키위 9.1 / 스타푸르트 9.6", 다른 사진에서 "스타푸르트 8.9 / 키위 9.7",
+    # 레몬이 "레몬 8.8 / 스타푸르트 9.0" 으로 빠졌다. 진짜 키위는 따로 확실하게 잡혀 있었다.
+    if found and not any(f["fruit"] == fruit and f["status"] == "ok" for f in found):
+        from scipy.optimize import linear_sum_assignment
+        names = sorted(refs)
+        cost = np.array([[min(ranks[i].get(n, 1e3), 1e3) for n in names] for i in range(len(found))])
+        rows, cols = linear_sum_assignment(np.where(cost <= UNSURE_MAX_DIST, cost, 1e3))
+        for i, j in zip(rows, cols):
+            f = found[i]
+            if names[j] == fruit and cost[i, j] <= UNSURE_MAX_DIST and f["status"] not in ("ok", "unsure"):
+                f.update(fruit=fruit, status="unsure", assigned_dist=round(float(cost[i, j]), 1),
+                         why="재료는 하나씩: 덩어리-재료 1:1 짝짓기에서 목표로 배정")
     return found
 
 
@@ -452,15 +480,24 @@ def main() -> None:
                                  "target_xy": (xy + off).round(1).tolist(), "why": "FR5_TRAY_PICK_OFFSET (손목 카메라 위치 보정)"})
             xy = xy + off
         gz = FRUITS[a.fruit]["grasp_z"]
-        grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw, flat)
-        if grip_yaw is None:
-            raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 " + ("이 재료 방향으로" if flat else "그리퍼를 어느 방향으로 돌려도")
-                       + " 지금 팔 모양으로 닿지 않습니다 (관절 한계).", "UNREACHABLE")
-        print(f"[3] 집기: xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {gz}, 그리퍼 rz {grip_yaw:.1f}"
-              + ("" if grip_yaw == yaw else f" (기본 {yaw:.1f} 로는 닿지 않음)"))
+        # 기본 rz 로 바로 간다. tray_pick_tool approach 가 hover·잡는 높이의 역운동학을 먼저 보고 닿지 않으면 움직이지 않는다.
+        # 그때만 choose_yaw 로 다른 방향을 찾는다 (미리 찾으면 확인마다 FR5 접속 약 4 초).
+        grip_yaw = yaw
+        print(f"[3] 집기: xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {gz}, 그리퍼 rz {grip_yaw:.1f}")
+        try:
+            run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--yaw={grip_yaw:.2f}"],
+                     "재료 위 hover 로 이동", True, "approach")
+        except Stop as e:
+            if e.code != "UNREACHABLE":
+                raise
+            grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw, flat)
+            if grip_yaw is None:
+                raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 " + ("이 재료 방향으로" if flat else "그리퍼를 어느 방향으로 돌려도")
+                           + " 지금 팔 모양으로 닿지 않습니다 (관절 한계).", "UNREACHABLE")
+            print(f"  기본 rz {yaw:.1f} 로는 닿지 않아 rz {grip_yaw:.1f} 로 갑니다")
+            run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--yaw={grip_yaw:.2f}"],
+                     "재료 위 hover 로 이동", True, "approach")
         yaw_arg = [f"--yaw={grip_yaw:.2f}"]
-        run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}"] + yaw_arg, "재료 위 hover 로 이동", True,
-                 "approach")
         if a.hover_only:
             log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})
             log["result"] = "hover_only"

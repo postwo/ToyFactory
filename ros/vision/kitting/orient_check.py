@@ -39,10 +39,12 @@ def stop(msg: str, code: str):
 def move_low(tx: float, ty: float, tz: float, yaw: float, what: str) -> None:
     """관찰 높이에서 바로 옮기고 돌린다 (직선 이동, 위로 올라갔다 내려오지 않음).
     2026-11-27 사용자: 관찰 높이(TCP z 40 = 재료 윗면보다 약 77 mm 위)에서 돌려도 걸리는 것이 없다."""
-    if not P.reachable(tx, ty, tz, yaw):
-        stop(f"{what}: ({tx:.1f}, {ty:.1f}, z {tz:.0f}) rz {yaw:.1f} 에 닿지 않습니다.", "UNREACHABLE")
-    P.run_tool(["nudge_tool", "to", f"--ax={tx:.1f}", f"--ay={ty:.1f}", f"--az={tz:.1f}", f"--arx={P.VERTICAL_RX}",
-                "--ary=0", f"--arz={yaw:.2f}", f"--min-z={P.B.FLOOR_Z + 2:.0f}", "--max-travel=200"], what, True, "orient")
+    # 닿는지는 nudge_tool 이 움직이기 전에 보고, 닿지 않으면 움직이지 않는다 (미리 확인하지 않음: 확인마다 FR5 접속 약 4 초)
+    try:
+        P.run_tool(["nudge_tool", "to", f"--ax={tx:.1f}", f"--ay={ty:.1f}", f"--az={tz:.1f}", f"--arx={P.VERTICAL_RX}",
+                    "--ary=0", f"--arz={yaw:.2f}", f"--min-z={P.B.FLOOR_Z + 2:.0f}", "--max-travel=200"], what, True, "orient")
+    except P.Stop as e:
+        sys.exit(f"{what}: {e}")
 base = -109.29
 s = VisionSettings.from_env(); he = HandEye.load(s.handeye_path, width=1920)
 out = P.F.results_dir() / time.strftime("orient_check_%Y%m%d"); out.mkdir(parents=True, exist_ok=True)
@@ -76,14 +78,15 @@ look = np.array([x, y]) - P.look_offset(he, rz)
 first = look.copy(); track = np.array([x, y])
 tag = f"{name}_check_{time.strftime('%H%M%S')}"
 for k in range(3):
-    if not P.reachable(look[0], look[1], P.LOOK_Z, rz):
-        stop(f"관찰 자세 ({look[0]:.1f}, {look[1]:.1f}) rz {rz:.1f} 에 닿지 않습니다.", "UNREACHABLE")
     print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
     if P.read_tcp()[0][2] < P.LOOK_Z + 30:      # 이미 관찰 높이 → 그 높이에서 바로 옮기고 돌린다
         move_low(look[0], look[1], P.LOOK_Z, rz, "확인 자세 (관찰 높이에서 바로)")
     else:                                        # scan 자세 등 높은 곳에서 시작 (--rz)
-        P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={rz:.2f}",
-                    f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True, "orient")
+        try:
+            P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={rz:.2f}",
+                        f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True, "orient")
+        except P.Stop as e:
+            sys.exit(f"확인 자세: {e}")
     color, depth, lxyz, lrpy = P.capture(tag, out, settle_s=1.5)
     seen, cam = T.locate(color, he, lxyz, lrpy, name, track, refs)
     if seen is None:
