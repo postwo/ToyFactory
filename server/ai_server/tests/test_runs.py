@@ -33,6 +33,19 @@ def client(tmp_path, monkeypatch):
               fr5=True, fix="# 기록")
     write_run(tmp_path, "limo_run", {"scenario": "S1"}, {"source": "claude_code", "escalated": True})
     (tmp_path / "no_result").mkdir()
+    # 분석 전 실행: 프롬프트·요약·상태·증거 사진만 있다 (analysis.auto_analyze 가 AI 서버가 꺼져 있을 때 남김)
+    pending = tmp_path / "pending_run"
+    (pending / "prompts").mkdir(parents=True)
+    (pending / "results").mkdir()
+    (pending / "evidence").mkdir()
+    (pending / "fr5_log").mkdir()
+    (pending / "prompts" / "cause_prompt.txt").write_text("너는 FR5 ...")
+    (pending / "results" / "summary.json").write_text(json.dumps(
+        {"robot": "fr5", "task": "kitting", "outcome": {"status": "fail", "stopped_by": "MOTION_STOPPED"}}))
+    (pending / "results" / "status.json").write_text(json.dumps(
+        {"state": "pending", "reason": "AI 서버 연결 안 됨", "needs_review": False}))
+    (pending / "evidence" / "01_orient_orange.jpg").write_bytes(b"\xff\xd8")
+    (pending / "evidence" / "evidence.json").write_text(json.dumps([{"file": "01_orient_orange.jpg", "caption": "orient"}]))
     cfg = load_config()
     cfg["runs"] = {"dir": str(tmp_path)}
     return TestClient(create_app(cfg))
@@ -42,11 +55,22 @@ def test_list_runs(client):
     r = client.get("/runs", headers=AUTH)
     assert r.status_code == 200
     runs = {x["name"]: x for x in r.json()["runs"]}
-    assert set(runs) == {"fr5_run", "limo_run"}
+    assert set(runs) == {"fr5_run", "limo_run", "pending_run"}
     fr5 = runs["fr5_run"]
     assert fr5["robot"] == "fr5" and fr5["outcome"] == "aborted" and fr5["has_fix"] is True
     assert fr5["top_cause"] == {"cause_code": "GRIP_TOO_SHALLOW", "confidence": 0.9}
     assert runs["limo_run"]["robot"] == "limo" and runs["limo_run"]["escalated"] is True
+    assert fr5["state"] == "done" and fr5["has_prompt"] is False          # 상태 파일이 없는 예전 실행
+    p = runs["pending_run"]
+    assert p["state"] == "pending" and p["state_reason"] == "AI 서버 연결 안 됨" and p["analyzed_at"] is None
+    assert p["outcome"] == "fail" and p["has_prompt"] is True and p["evidence_count"] == 1 and p["top_cause"] is None
+
+
+def test_get_pending_run_returns_prompt_and_evidence(client):
+    body = client.get("/runs/pending_run", headers=AUTH).json()
+    assert body["analysis"] is None and body["prompt"] == "너는 FR5 ..."
+    assert body["status"]["state"] == "pending"
+    assert body["evidence"] == [{"file": "01_orient_orange.jpg", "caption": "orient"}]
 
 
 def test_get_run_includes_fix(client):

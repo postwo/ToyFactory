@@ -106,12 +106,22 @@ export interface StoredRunItem {
   readonly escalated: boolean;
   readonly top_cause?: { readonly cause_code: string; readonly confidence: number } | null;
   readonly has_fix: boolean;
-  readonly analyzed_at: string;
+  /** 분석 전이면 null */
+  readonly analyzed_at: string | null;
+  /** results/status.json (analysis/auto_analyze.py): prompt_ready | pending | analyzing | done | failed | stale */
+  readonly state?: string;
+  readonly state_reason?: string | null;
+  readonly needs_review?: boolean;
+  readonly review_reason?: string | null;
+  readonly has_prompt?: boolean;
+  readonly evidence_count?: number;
+  readonly updated_at?: string | null;
 }
 
 export interface StoredRunDetail extends StoredRunItem {
   readonly summary: Readonly<Record<string, unknown>>;
-  readonly analysis: StoredAnalysis;
+  /** 분석 전(프롬프트만 있거나 분석 대기)이면 null */
+  readonly analysis: StoredAnalysis | null;
   /** analysis/fix.py 의 코드 수정 기록 (results/fix.md) */
   readonly fix_md: string | null;
 }

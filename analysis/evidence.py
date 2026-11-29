@@ -100,7 +100,7 @@ def collect(run_dir: Path, vision: list[dict], focus_item: str | None = None, st
     chosen = select(vision, step, focus_item)[:MAX_IMAGES]
     out_dir = run_dir / "evidence"
     if out_dir.exists():       # 다시 분석할 때 예전 사진이 섞이지 않게
-        for old in out_dir.glob("*.jpg"):
+        for old in [*out_dir.glob("*.jpg"), *out_dir.glob("evidence.json")]:
             old.unlink()
     out = []
     for v in chosen:
@@ -113,4 +113,8 @@ def collect(run_dir: Path, vision: list[dict], focus_item: str | None = None, st
         dst = out_dir / f"{len(out) + 1:02d}_{v.get('kind', 'photo')}_{v.get('item') or 'none'}.jpg"
         if _to_jpg(src, dst):
             out.append({"path": str(dst.resolve()), "caption": _caption(v)})
+    if out_dir.exists():   # 사진 설명 (AI 서버가 분석 결과 없이도 대시보드에 보여 준다)
+        import json
+        (out_dir / "evidence.json").write_text(json.dumps([{"file": Path(e["path"]).name, "caption": e["caption"]}
+                                                           for e in out], ensure_ascii=False, indent=1), encoding="utf-8")
     return out

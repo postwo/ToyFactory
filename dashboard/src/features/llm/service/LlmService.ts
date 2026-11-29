@@ -319,7 +319,9 @@ export class LlmService {
       const stored = run.data.stored;
       if (!stored) return;
       const thread: NewThreadMessage[] = [
-        { kind: 'system', text: `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}` },
+        { kind: 'system', text: stored.analyzed_at
+          ? `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}`
+          : `아직 분석하지 않은 실행 · ${run.runDir} · 상태 ${stored.state ?? '?'}` },
         { kind: 'stored', detail: stored },
       ];
       if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });

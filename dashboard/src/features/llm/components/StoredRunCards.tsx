@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Bar, KeyValue, Markdown, StatusBadge, toneClass, type Tone } from '../../../shared/ui';
 import { rankedCauses, sourceLabel, type RankedCause } from '../model/storedRuns';
-import type { StoredRunDetail } from '../model/types';
+import type { StoredAnalysis, StoredRunDetail } from '../model/types';
 
 const CONFIDENCE_MARK = 0.6;
 const STEP_LABEL: Readonly<Record<string, string>> = {
@@ -93,9 +93,12 @@ function CauseLine({ cause }: { readonly cause: RankedCause }) {
   );
 }
 
+const EMPTY_ANALYSIS = { overall_assessment: '아직 분석하지 않았습니다.' } as StoredAnalysis;
+
 /** 저장된 실행 한 건: 실행 정보 카드 + 분석 결과 카드 */
 export function StoredRunCards({ detail }: { readonly detail: StoredRunDetail }) {
-  const { analysis } = detail;
+  // 분석 전 실행(프롬프트만 있음)은 분석 결과가 없다. 화면은 4단계에서 프롬프트·상태를 보여 주도록 바꾼다.
+  const analysis = detail.analysis ?? EMPTY_ANALYSIS;
   const byClaude = analysis.source === 'claude_code';
   const ollamaMs = analysis.attempts?.find((a) => a.stage === 'ollama')?.latency_ms;
   return (
