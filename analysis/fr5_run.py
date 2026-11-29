@@ -14,7 +14,7 @@
     python3 -m analysis.fr5_run start kitting              # 실행 시작
     python3 -m analysis.fr5_run note "레몬 무늬면이 정면" --item lemon   # 사람이 본 것을 남긴다
     python3 -m analysis.fr5_run note "벽 충돌 경로였음" --cause PATH_COLLISION --corrects EXTERNAL_CONTROL  # 앞 메모 정정
-    python3 -m analysis.fr5_run note "무늬 면을 잡으려 해서 멈춤" --kind estop_reason --run 20261129_114811_lyn-dual_kitting  # 끝난 실행
+    python3 -m analysis.fr5_run note "민무늬 면을 잡으려 해서 멈춤" --kind estop_reason --run 20261129_114811_lyn-dual_kitting  # 끝난 실행
     python3 -m analysis.fr5_run end done                   # 끝 (done: 계획대로 끝남). 닫으면 프롬프트 자동 생성,
                                                            # AI 서버가 켜져 있으면 분석까지 (analysis/auto_analyze.py)
     python3 -m analysis.fr5_run end fail --cause GRASP_EMPTY --reason "키위를 두 번 놓침"

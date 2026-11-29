@@ -72,7 +72,7 @@
 - KITBOX_SLOT_UNDETECTED: 키트박스 칸 위치를 카메라로 못 찾아 사람이 맞춤
 - KITBOX_FIT_DRIFT: 키트박스 칸 찾기 결과가 박스가 그대로인데도 몇 mm 흔들려 칸 위치가 틀림
 - COLOR_CONFUSION: 색이 비슷한 다른 재료와 헷갈려 찾던 재료를 못 찾거나 다른 재료를 고름
-- FACE_MISJUDGED: 납작한 재료의 정면 판단이 틀려 민무늬 면이 아닌 무늬 면을 잡으려 함
+- FACE_MISJUDGED: 납작한 재료의 정면 판단이 틀려 손가락이 무늬 면이 아니라 민무늬 면을 잡으려 함 (확인 자세에서 카메라 정면에 무늬 면이 보이는 방향)
 - CARD_NOT_RECOGNIZED: 카드 인식 실패 (가림, 다른 카드가 함께 보임, 흐림)
 - LIMO_NOT_RETURNED: 기다리는 동안 빈 키트박스가 돌아오지 않음
 - NONE: 이상 없음

@@ -14,7 +14,7 @@
         공 모양: pick_item.py <재료> --confirm-motion (scan → 카메라 보정 → hover → 잡고 hover 높이)
         납작한 재료: pick_item.py 계획만으로 위치 → orient_check.py 로 rz 와 rz±90 두 확인 자세를 찍고
                      face_check 로 정면이 민무늬 면인지 본다. 정확히 한 쪽만 민무늬일 때 그 rz 로 잡는다 (아니면 멈춤).
-                     (2026-11-29: 앞 테두리 각도만 믿고 무늬 면을 잡으러 내려가 사용자가 비상정지 → 면 판단 추가)
+                     (2026-11-29: 앞 테두리 각도만 믿고 정면에 무늬 면이 보이는 채(= 민무늬 면을 잡는 방향) 내려가 사용자가 비상정지 → 면 판단 추가)
                      앞 테두리가 5° 넘게 비뚤면 한 번 다시 → 관찰 높이에서 바로 hover → tray_pick_tool grasp
      c. 옮기기: scan_workbox_r → scan_kitbox_r (2026-11-28 에 확인한 경로)
      d. 놓기: 칸 위 z 150 → 놓는 높이(place_item.place_z) 까지 내림 → 그리퍼 100 % 열기 → z 150 → scan_kitbox_r
@@ -646,9 +646,9 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
 def ask_stop_reason() -> None:
     """이동 중 멈춤(비상정지)이면 누른 사람에게 이유를 받아 실행 로그에 사람 메모로 남긴다.
     분석(요약기·LLM)은 사람 메모를 가장 강한 근거로 쓴다. 비상정지의 원인은 로그만으로는 알 수 없다
-    (2026-11-29: 오렌지 무늬 면을 잡으려 해서 멈춘 것을 Ollama 가 카메라 보정 문제로 확신했다)."""
+    (2026-11-29: 오렌지 민무늬 면을 잡으려 해서 멈춘 것을 Ollama 가 카메라 보정 문제로 확신했다)."""
     run = FR5_CURRENT()
-    print("\n[비상정지] 이동 중에 멈췄습니다. 왜 멈추셨나요? (예: 무늬 면을 잡으려 함, 칸 벽에 부딪힐 것 같음)")
+    print("\n[비상정지] 이동 중에 멈췄습니다. 왜 멈추셨나요? (예: 민무늬 면을 잡으려 함, 칸 벽에 부딪힐 것 같음)")
     if sys.stdin.isatty():
         try:
             text = input("  이유 (Enter 로 건너뜀): ").strip()

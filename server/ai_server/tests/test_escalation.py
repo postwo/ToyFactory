@@ -40,5 +40,5 @@ def test_estop_without_human_reason_needs_review_but_does_not_escalate():
     reasons = escalation_reasons(_analysis("TRAY_CAMERA_OFFSET", 0.95), None, [], confidence_below=0.6, repeat_n=2, summary=s)
     assert reasons == []                                   # Claude 는 사람이 요청할 때만
     assert review_reason(s, reasons, "ollama")             # 대신 확인 필요
-    s["outcome"]["motion_stopped_midway"]["estop_reason_by_human"] = "무늬 면을 잡으려 해서"
+    s["outcome"]["motion_stopped_midway"]["estop_reason_by_human"] = "민무늬 면을 잡으려 해서"
     assert review_reason(s, [], "ollama") is None
