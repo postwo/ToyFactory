@@ -6,9 +6,11 @@
 }
 .live-main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); gap: 12px; align-items: stretch; }
 .live-main > .sheet { display: flex; }
-.live-cameras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.live-cameras .camera-view { flex: none; height: 300px; min-height: 0; }
-.live-view.engineer .live-cameras .camera-view { height: 180px; }
+/* 왼쪽 FR5 는 16:9, 오른쪽 LIMO 는 4:3 영상이라 폭을 4:3 으로 나누면 두 화면의 높이가 같아집니다. */
+.live-cameras { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 12px; }
+/* 칸을 영상과 같은 비율로 두면 여백도 잘림도 없습니다. 칸 안쪽 여백 때문에 남는 몇 px 만 채워 자릅니다. */
+.live-cameras .camera-view { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+.live-cameras > :nth-child(2) .camera-view { aspect-ratio: 4 / 3; }
 
 @media (max-width: 1100px) {
   .live-main { grid-template-columns: minmax(0, 1fr); }
