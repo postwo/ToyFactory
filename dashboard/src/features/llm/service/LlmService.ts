@@ -15,7 +15,7 @@ import { Messages } from '../model/messages';
 import { APPROVAL_MESSAGE } from '../model/prompts';
 import { RunRecord, type RunView } from '../model/RunRecord';
 import { toFailedRun } from '../model/storedRuns';
-import type { AnalysisResult, Backend, FailedRun, NewThreadMessage, Route, ThreadMessage } from '../model/types';
+import type { AnalysisResult, Backend, FailedRun, NewThreadMessage, Route, StoredRunDetail, ThreadMessage } from '../model/types';
 
 export interface LlmSettings {
   readonly ollamaHost: string;
@@ -46,10 +46,13 @@ export interface LlmState {
   readonly connectionMessage: string;
 }
 
+const POLL_MS = 3000;
+const RERUN_TIMEOUT_MS = 10 * 60 * 1000;
+
 const MESSAGES = {
   demoHint: '시연 모드에서는 저장된 예시 응답을 재생합니다. 실제로 연결하려면 이 페이지를 PC 2에서 열고 시연 모드를 끄세요.',
   connected: 'Ollama 와 AI 서버가 연결되었습니다. 주소나 모델을 바꾸면 다시 연결 확인을 누르세요. Claude Code 탭 질문은 AI 서버가 읽기 전용으로 처리합니다(수정 요청에는 계획만 답함).',
-  storedLoaded: (n: number) => `AI 서버에서 저장된 분석 결과 ${n}건을 읽었습니다. 분석을 다시 하려면 터미널에서 python3 -m analysis.analyze runs/<실행> 을 실행한 뒤 "결과 새로 읽기"를 누르세요.`,
+  storedLoaded: (n: number) => `AI 서버에서 저장된 실행 ${n}건을 읽었습니다. 분석 전 실행은 프롬프트를 보여 주고, "이 실행 다시 분석" 또는 "Claude로 분석" 으로 분석합니다.`,
   storedFailed: (why: string) => `AI 서버에서 분석 결과를 읽지 못했습니다 (${why}). server/ai_server 를 띄웠는지, .env 의 VITE_AI_SERVER_TOKEN 이 GLR_AI_TOKEN 과 같은지 확인하세요.`,
   noToken: 'VITE_AI_SERVER_TOKEN 이 비어 있어 저장된 분석 결과를 읽을 수 없습니다. .env 에 GLR_AI_TOKEN 과 같은 값을 넣고 대시보드를 다시 띄우세요.',
   noModel: (model: string, names: readonly string[]) => `Ollama 에 모델 ${model} 이 없습니다. 받아 둔 모델: ${names.join(', ') || '없음'}. 모델 칸을 고치고 다시 연결 확인을 누르세요.`,
@@ -70,6 +73,8 @@ export class LlmService {
   private readonly ollama: OllamaClient;
   private readonly bridge: BridgeClient;
   private readonly aiServer: AiServerClient;
+  /** 지금 끝나기를 기다리는 실행 이름 (같은 실행을 두 번 보지 않게) */
+  private readonly watching = new Set<string>();
   private readonly demoBackend = new DemoBackend();
   private readonly liveBackend: LiveBackend;
 
@@ -123,6 +128,7 @@ export class LlmService {
       if (this.settings.demo) return;   // 읽는 동안 시연 모드로 바꿨으면 버린다
       this.resetRuns(details.map((d) => new RunRecord(toFailedRun(d))), { tone: 'go', text: `AI 서버 결과 ${details.length}건` },
         MESSAGES.storedLoaded(details.length));
+      details.filter((d) => d.state === 'analyzing').forEach((d) => void this.watch(d.name));   // 분석 중이면 이어서 본다
     } catch (e) {
       if (this.settings.demo) return;
       this.resetRuns([], { tone: 'fault', text: 'AI 서버 연결 안 됨' }, MESSAGES.storedFailed(HttpClient.describe(e)));
@@ -168,7 +174,7 @@ export class LlmService {
     const index = this.state.current, run = this.records[index], model = this.settings.model;
     if (!run) return;
     if (run.isStored) {
-      this.append(index, { kind: 'system', text: `저장된 실행은 터미널에서 다시 분석합니다: python3 -m analysis.analyze ${run.runDir} → "결과 새로 읽기"` });
+      await this.rerun(false);
       return;
     }
     this.replaceThread(index, []);
@@ -306,6 +312,91 @@ export class LlmService {
     this.patch({ escalations, runs: this.records.map((r) => r.toView()) });
   }
 
+  /** 증거 사진 (AI 서버에서 토큰을 붙여 받아 blob: 주소로). 다 쓰면 URL.revokeObjectURL. */
+  evidenceImageUrl(run: string, file: string): Promise<string> {
+    return this.aiServer.evidenceImageUrl(run, file);
+  }
+
+  /**
+   * 저장된 실행을 AI 서버에서 다시 분석합니다 (POST /runs/<실행>/analyze, 백그라운드).
+   * claude=false: 평소 규칙 (Ollama → 넘김 조건이면 Claude Code). claude=true: 사람이 요청한 Claude Code 분석.
+   * 끝날 때까지 POLL_MS 마다 상태를 보고, 끝나면 그 실행의 카드를 새 결과로 바꿉니다.
+   */
+  async rerun(claude: boolean): Promise<void> {
+    const index = this.state.current, run = this.records[index];
+    if (!run?.isStored) return;
+    const name = run.data.dir;
+    const who = claude ? 'Claude Code' : 'Ollama (넘김 조건이면 Claude Code)';
+    try {
+      await this.aiServer.analyzeRun(name, claude);
+    } catch (e) {
+      this.append(index, { kind: 'system', text: `다시 분석을 시작하지 못했습니다: ${HttpClient.describe(e)}` });
+      return;
+    }
+    // 카드도 "분석 중" 으로 바꿔 버튼을 막는다 (그다음 안내를 붙인다)
+    this.replaceRecord(name, { ...run.data.stored!, state: 'analyzing', state_reason: `${who} 분석 중` }, true);
+    this.append(index, { kind: 'system', text: `${who} 로 다시 분석 중입니다 (로그를 다시 읽어 프롬프트·증거 사진도 새로 만듭니다).` });
+    await this.watch(name);
+  }
+
+  /**
+   * 분석 중인 실행을 끝날 때까지 POLL_MS 마다 확인하고, 끝나면 카드를 새 결과로 바꿉니다.
+   * 목록을 다시 읽을 때(새로고침 포함) 분석 중인 실행도 이것으로 이어서 봅니다
+   * (2026-11-29: 분석 중에 목록을 다시 읽자 확인이 끊겨 끝난 뒤에도 "분석 중" 으로 남았다).
+   */
+  private async watch(name: string): Promise<void> {
+    if (this.watching.has(name)) return;
+    this.watching.add(name);
+    try {
+      const deadline = Date.now() + RERUN_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        if (this.settings.demo || !this.records.some((r) => r.data.dir === name)) return;   // 목록에서 사라짐
+        let detail;
+        try {
+          detail = await this.aiServer.getRun(name);
+        } catch {
+          continue;   // 잠깐 연결이 안 되면 다음 확인에서 다시
+        }
+        if (detail.state === 'analyzing') continue;
+        this.replaceRecord(name, detail, true);
+        return;
+      }
+      const at = this.records.findIndex((r) => r.data.dir === name);
+      if (at >= 0) this.append(at, { kind: 'system', text: '10분이 지나도 분석이 끝나지 않았습니다. "결과 새로 읽기" 로 나중에 확인하세요.' });
+    } finally {
+      this.watching.delete(name);
+    }
+  }
+
+  /** 이름이 같은 실행의 저장 결과를 바꿉니다. withThread 면 그 실행의 대화도 새 결과로 다시 채웁니다. */
+  private replaceRecord(name: string, detail: StoredRunDetail, withThread = false): void {
+    const at = this.records.findIndex((r) => r.data.dir === name);
+    if (at < 0) return;
+    this.records[at] = new RunRecord(toFailedRun(detail));
+    const runs = this.records.map((r) => r.toView());
+    if (!withThread) {
+      this.patch({ runs });
+      return;
+    }
+    const thread = this.storedThread(this.records[at]);
+    if (detail.state !== 'analyzing') thread.push({ kind: 'system', text: `다시 분석 끝 · 상태 ${detail.state ?? '?'}` });
+    this.patch({ runs, threads: { ...this.state.threads, [at]: thread.map((m) => this.withId(m)) } });
+  }
+
+  private storedThread(run: RunRecord): NewThreadMessage[] {
+    const stored = run.data.stored;
+    if (!stored) return [];
+    const thread: NewThreadMessage[] = [
+      { kind: 'system', text: stored.analyzed_at
+        ? `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}`
+        : `아직 분석하지 않은 실행 · ${run.runDir} · 상태 ${stored.state ?? '?'}` },
+      { kind: 'stored', detail: stored },
+    ];
+    if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });
+    return thread;
+  }
+
   private showDemoRuns(): void {
     this.resetRuns(this.demoRuns.map((run) => new RunRecord(run)), { tone: 'hold', text: 'AI 서버 확인 전' }, MESSAGES.demoHint);
     this.seedFromRecordedRuns([0, 1]);
@@ -316,16 +407,7 @@ export class LlmService {
     this.records = records;
     const threads: Record<number, readonly ThreadMessage[]> = {};
     records.forEach((run, index) => {
-      const stored = run.data.stored;
-      if (!stored) return;
-      const thread: NewThreadMessage[] = [
-        { kind: 'system', text: stored.analyzed_at
-          ? `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}`
-          : `아직 분석하지 않은 실행 · ${run.runDir} · 상태 ${stored.state ?? '?'}` },
-        { kind: 'stored', detail: stored },
-      ];
-      if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });
-      threads[index] = thread.map((m) => this.withId(m));
+      if (run.isStored) threads[index] = this.storedThread(run).map((m) => this.withId(m));
     });
     this.patch({ runs: records.map((r) => r.toView()), current: 0, threads, escalations: 0, aiStatus, connectionMessage });
   }

@@ -39,3 +39,5 @@ pre.json { margin: 0; max-height: 260px; overflow: auto; background: var(--paper
 @media (max-width: 1100px) {
   .llmgrid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.run-badges { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }

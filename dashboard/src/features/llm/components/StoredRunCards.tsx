@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Bar, KeyValue, Markdown, StatusBadge, toneClass, type Tone } from '../../../shared/ui';
 import { rankedCauses, sourceLabel, type RankedCause } from '../model/storedRuns';
 import type { StoredAnalysis, StoredRunDetail } from '../model/types';
+import { useLlm } from './LlmContext';
 
 const CONFIDENCE_MARK = 0.6;
 const STEP_LABEL: Readonly<Record<string, string>> = {
@@ -34,6 +35,8 @@ function Fr5Facts({ summary }: { readonly summary: Obj }) {
         <KeyValue label="넣은 개수" value={`${num(outcome?.items_placed)} / ${num(outcome?.items_planned)}`} />
         {outcome?.stopped_by ? <KeyValue label="멈춘 증상" value={text(outcome.stopped_by)} /> : null}
       </div>
+      <StopPoint stop={obj(outcome?.motion_stopped_midway)} />
+      {outcome?.reason ? <Section title="끝낼 때 남긴 이유"><p>{text(outcome.reason)}</p></Section> : null}
       <Section title="팔 실패 단계">
         {failures.length ? (
           <ul>
@@ -74,6 +77,117 @@ function Fr5Facts({ summary }: { readonly summary: Obj }) {
   );
 }
 
+/** 이동 중 멈춤(비상정지): 어느 단계·재료에서 멈췄고 누른 사람이 남긴 이유 */
+function StopPoint({ stop }: { readonly stop: Obj | null }) {
+  if (!stop) return null;
+  const reason = stop.estop_reason_by_human;
+  return (
+    <Section title="이동 중 멈춤 (비상정지)">
+      <p>
+        {STEP_LABEL[text(stop.step)] ?? text(stop.step)} 단계 · 재료 {text(stop.item)} · SDK {text(stop.sdk_code)}
+      </p>
+      {reason
+        ? <p><b>누른 사람이 남긴 이유</b> {text(reason)}</p>
+        : <p className="muted">누른 사람이 남긴 이유가 없습니다. 아래 증거 사진을 보고 원인을 확인하세요.</p>}
+    </Section>
+  );
+}
+
+/** 실행 상태(results/status.json)와 확인 필요 표시 */
+function StateStrip({ detail }: { readonly detail: StoredRunDetail }) {
+  const state = detail.state ?? (detail.analysis ? 'done' : 'prompt_ready');
+  const label: Readonly<Record<string, [Tone, string]>> = {
+    prompt_ready: ['hold', '분석 전 (프롬프트만 있음)'], pending: ['hold', '분석 대기'], analyzing: ['wait', '분석 중'],
+    failed: ['fault', '분석 실패'], stale: ['wait', '다시 분석 필요'], done: ['go', '분석 완료'],
+  };
+  const [tone, name] = label[state] ?? ['hold', state];
+  return (
+    <>
+      {state !== 'done' && (
+        <div className={cx('esc', toneClass(tone))}><b>{name}</b><span>{detail.state_reason ?? ''}</span></div>
+      )}
+      {detail.needs_review && (
+        <div className={cx('esc', toneClass('alert'))}>
+          <b>확인 필요</b><span>{detail.review_reason ?? 'LLM 결과를 그대로 믿지 말고 증거 사진을 보고 확인하세요.'}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 증거 사진: 멈춘 단계의 손목 카메라 사진. 누르면 크게 본다. AI 서버에서 토큰을 붙여 받는다. */
+function EvidenceGallery({ detail }: { readonly detail: StoredRunDetail }) {
+  const llm = useLlm();
+  const files = detail.evidence ?? [];
+  const [urls, setUrls] = useState<Readonly<Record<string, string>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const key = `${detail.name}|${detail.updated_at ?? ''}|${files.map((f) => f.file).join(',')}`;
+
+  useEffect(() => {
+    let alive = true;
+    const made: string[] = [];
+    setUrls({});
+    setError(null);
+    void Promise.all(files.map(async (f) => {
+      const url = await llm.evidenceImageUrl(detail.name, f.file);
+      made.push(url);
+      if (alive) setUrls((u) => ({ ...u, [f.file]: url }));
+    })).catch((e: unknown) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [key]);   // 실행·사진 목록이 바뀔 때만 다시 받는다
+
+  if (!files.length) return null;
+  return (
+    <Section title={`증거 사진 ${files.length}장 (멈춘 단계)`}>
+      {error && <p className="muted">사진을 받지 못했습니다: {error}</p>}
+      <div className="evidence-grid">
+        {files.map((f) => (
+          <button key={f.file} type="button" className="evidence-thumb" onClick={() => setOpen(f.file)} title={f.caption}>
+            {urls[f.file] ? <img src={urls[f.file]} alt={f.caption || f.file} /> : <span className="muted">불러오는 중</span>}
+            <small>{f.caption || f.file}</small>
+          </button>
+        ))}
+      </div>
+      {open && urls[open] && (
+        <div className="evidence-modal" role="dialog" aria-label="증거 사진" onClick={() => setOpen(null)}>
+          <img src={urls[open]} alt={open} />
+          <small>{files.find((f) => f.file === open)?.caption ?? open} · 누르면 닫힘</small>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** LLM 에 보낸(보낼) 프롬프트 원문. 분석 전이면 펼쳐 둔다. */
+function PromptBox({ detail }: { readonly detail: StoredRunDetail }) {
+  if (!detail.prompt) return null;
+  return (
+    <details className="prompt-box" open={!detail.analysis}>
+      <summary>LLM 프롬프트 (prompts/cause_prompt.txt, {detail.prompt.length.toLocaleString()}자)</summary>
+      <pre className="json">{detail.prompt}</pre>
+    </details>
+  );
+}
+
+/** 다시 분석 / Claude로 분석 (AI 서버가 백그라운드로 돌린다) */
+function RerunButtons({ detail }: { readonly detail: StoredRunDetail }) {
+  const llm = useLlm();
+  const busy = detail.state === 'analyzing';
+  if (detail.robot !== 'fr5') return <p className="muted">LIMO 실행은 아직 터미널에서 분석합니다 (python3 -m analysis.analyze).</p>;
+  return (
+    <div className="comprow">
+      <button className="btn" type="button" disabled={busy} onClick={() => void llm.rerun(false)}>
+        {busy ? '분석 중…' : '다시 분석 (Ollama → 필요하면 Claude)'}
+      </button>
+      <button className="btn" type="button" disabled={busy} onClick={() => void llm.rerun(true)}>Claude로 분석</button>
+    </div>
+  );
+}
+
 function CauseLine({ cause }: { readonly cause: RankedCause }) {
   const conf = typeof cause.confidence === 'number' ? cause.confidence : 0;
   const tone: Tone = cause.cause_code === 'UNKNOWN' || conf < CONFIDENCE_MARK ? 'wait' : 'go';
@@ -97,7 +211,7 @@ const EMPTY_ANALYSIS = { overall_assessment: '아직 분석하지 않았습니�
 
 /** 저장된 실행 한 건: 실행 정보 카드 + 분석 결과 카드 */
 export function StoredRunCards({ detail }: { readonly detail: StoredRunDetail }) {
-  // 분석 전 실행(프롬프트만 있음)은 분석 결과가 없다. 화면은 4단계에서 프롬프트·상태를 보여 주도록 바꾼다.
+  // 분석 전 실행(프롬프트만 있음)은 분석 결과가 없다 → 상태·프롬프트·증거 사진을 보여 주고 분석 카드는 빈 채로 둔다
   const analysis = detail.analysis ?? EMPTY_ANALYSIS;
   const byClaude = analysis.source === 'claude_code';
   const ollamaMs = analysis.attempts?.find((a) => a.stage === 'ollama')?.latency_ms;
@@ -114,8 +228,13 @@ export function StoredRunCards({ detail }: { readonly detail: StoredRunDetail })
               <ul>{arr(detail.summary.anomalies).map((a, i) => <li key={i} className="mono">{text(a)}</li>)}</ul>
             </Section>
           )}
+          <EvidenceGallery detail={detail} />
+          <PromptBox detail={detail} />
+          <RerunButtons detail={detail} />
         </div>
       </div>
+
+      <StateStrip detail={detail} />
 
       {analysis.escalated && (
         <div className={cx('esc', toneClass('manual'))}>

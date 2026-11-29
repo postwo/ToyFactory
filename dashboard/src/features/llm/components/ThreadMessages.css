@@ -38,3 +38,16 @@
 .stored-sec { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--rule); padding-top: 8px; }
 .stored-sec .chip { align-self: flex-start; }
 .md-code { margin: 0; padding: 8px 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-family: var(--mono); font-size: 11px; line-height: 1.5; overflow-x: auto; white-space: pre; max-height: 360px; }
+
+/* 증거 사진 (AI 서버 /runs/<실행>/evidence) */
+.evidence-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+.evidence-thumb { all: unset; box-sizing: border-box; cursor: pointer; width: 220px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--rule-2); padding: 4px; }
+.evidence-thumb:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }
+.evidence-thumb img { width: 100%; height: auto; display: block; }
+.evidence-thumb small { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.evidence-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: zoom-out; }
+.evidence-modal img { max-width: 92vw; max-height: 84vh; }
+.evidence-modal small { color: #fff; font-family: var(--mono); font-size: 12px; }
+.prompt-box { border-top: 1px solid var(--rule); padding-top: 8px; }
+.prompt-box summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
+.prompt-box pre { max-height: 360px; overflow: auto; white-space: pre-wrap; }
