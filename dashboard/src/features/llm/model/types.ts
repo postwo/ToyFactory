@@ -122,6 +122,12 @@ export interface StoredRunDetail extends StoredRunItem {
   readonly summary: Readonly<Record<string, unknown>>;
   /** 분석 전(프롬프트만 있거나 분석 대기)이면 null */
   readonly analysis: StoredAnalysis | null;
+  /** LLM 에 보내는(보낸) 프롬프트 원문 (prompts/cause_prompt.txt) */
+  readonly prompt?: string | null;
+  /** results/status.json 원문 */
+  readonly status?: Readonly<Record<string, unknown>>;
+  /** 증거 사진: 파일 이름과 설명. 사진은 AiServerClient.evidenceImageUrl 로 받는다 */
+  readonly evidence?: readonly { readonly file: string; readonly caption: string }[];
   /** analysis/fix.py 의 코드 수정 기록 (results/fix.md) */
   readonly fix_md: string | null;
 }

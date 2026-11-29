@@ -17,6 +17,7 @@ import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.analyzer import Analyzer, LlmGate, QueueFull
 from app.chat import ChatError, ClaudeChat
@@ -24,7 +25,7 @@ from app.claude_code_client import ClaudeCodeClient
 from app.config import BASE_DIR, load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
-from app.runs import RunNotFound, get_run, list_runs
+from app.runs import RunNotFound, evidence_file, get_run, list_runs
 from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -99,6 +100,15 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
             return get_run(runs_dir, name)
         except RunNotFound as exc:
             raise HTTPException(404, f"분석 결과 없음: {exc}") from exc
+
+    @app.get("/runs/{name}/evidence/{file}", dependencies=[Depends(check_auth)])
+    def evidence(name: str, file: str) -> FileResponse:
+        """증거 사진 (runs/<실행>/evidence/*.jpg). 대시보드가 토큰을 붙여 받아 화면에 띄운다."""
+        try:
+            return FileResponse(evidence_file(runs_dir, name, file), media_type="image/jpeg",
+                                headers={"Cache-Control": "no-cache"})
+        except RunNotFound as exc:
+            raise HTTPException(404, f"사진 없음: {exc}") from exc
 
     @app.post("/chat", dependencies=[Depends(check_auth)])
     def chat_endpoint(req: ChatRequest) -> dict:

@@ -9,7 +9,7 @@ export interface AiServerHealth {
   readonly claude_code_available?: boolean;
 }
 
-/** 이 PC 의 AI 서버(server/ai_server)에 저장된 분석 결과. 읽기만 합니다. */
+/** 이 PC 의 AI 서버(server/ai_server)에 저장된 실행: 분석 결과, 프롬프트, 상태, 증거 사진. */
 export class AiServerClient extends HttpClient {
   constructor(
     host: () => string,
@@ -30,6 +30,16 @@ export class AiServerClient extends HttpClient {
 
   getRun(name: string): Promise<StoredRunDetail> {
     return this.authorizedJson(`/runs/${encodeURIComponent(name)}`, this.config.timeoutMs);
+  }
+
+  /**
+   * 증거 사진 (GET /runs/<실행>/evidence/<사진>). <img> 는 인증 헤더를 못 붙이므로 토큰을 붙여 받아
+   * 브라우저 안 주소(blob:)로 돌려준다. 다 쓰면 URL.revokeObjectURL 로 놓아 준다.
+   */
+  async evidenceImageUrl(run: string, file: string): Promise<string> {
+    const response = await this.request(`/runs/${encodeURIComponent(run)}/evidence/${encodeURIComponent(file)}`,
+      { headers: { Authorization: `Bearer ${this.config.token}` } }, this.config.timeoutMs);
+    return URL.createObjectURL(await response.blob());
   }
 
   /** 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, POST /chat). session_id 가 있으면 대화를 이어간다. */

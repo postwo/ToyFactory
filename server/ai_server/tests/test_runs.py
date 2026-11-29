@@ -93,3 +93,15 @@ def test_cors_allows_dashboard(client):
     r = client.options("/runs", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET",
                                          "Access-Control-Request-Headers": "authorization"})
     assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_evidence_photo_is_served_with_token_only(client):
+    r = client.get("/runs/pending_run/evidence/01_orient_orange.jpg", headers=AUTH)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content == b"\xff\xd8"
+    assert client.get("/runs/pending_run/evidence/01_orient_orange.jpg").status_code == 401
+
+
+def test_evidence_rejects_other_files(client):
+    for path in ("/runs/pending_run/evidence/evidence.json", "/runs/pending_run/evidence/..%2F..%2Fx.jpg",
+                 "/runs/pending_run/evidence/nope.jpg", "/runs/..%2Fetc/evidence/a.jpg"):
+        assert client.get(path, headers=AUTH).status_code == 404, path

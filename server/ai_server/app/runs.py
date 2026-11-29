@@ -120,6 +120,20 @@ def list_runs(runs_dir: Path) -> list[dict]:
     return sorted(items, key=lambda i: i["updated_at"] or "", reverse=True)
 
 
+EVIDENCE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.jpe?g$")
+
+
+def evidence_file(runs_dir: Path, name: str, file: str) -> Path:
+    """runs/<실행>/evidence/<사진>.jpg 경로. 이름 모양이 다르거나 없거나 폴더 밖이면 RunNotFound."""
+    if not RUN_NAME_RE.match(name) or not EVIDENCE_FILE_RE.match(file):
+        raise RunNotFound(f"{name}/{file}")
+    base = (runs_dir / name / "evidence").resolve()
+    path = (base / file).resolve()
+    if path.parent != base or not path.is_file():
+        raise RunNotFound(f"{name}/{file}")
+    return path
+
+
 def get_run(runs_dir: Path, name: str) -> dict:
     if not RUN_NAME_RE.match(name):
         raise RunNotFound(name)
