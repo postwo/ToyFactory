@@ -1,15 +1,20 @@
 """FR5 키팅 가짜 실행 로그를 만든다. 실제 로봇 없이 요약 → 프롬프트 → Ollama 분석 흐름을 시험하는 용도다.
 
 로그 형식 (runs/<run>/fr5_log/, 실제 기록기도 이 형식을 쓴다. 시간 t 는 실행 시작 기준 초):
-    meta.json      실행 정보: schema, run_id, task(kitting/packing/skewer), scenario, host, git_commit,
-                   started_at, box, tool
+    meta.json      실행 정보: schema, log_version(실제 기록기의 판, 없으면 1), run_id, task(kitting/packing/skewer),
+                   scenario, host, git_commit, started_at, started_epoch, box, tool, source(real/fake)
     events.jsonl   팔 단계 한 줄씩: t(끝난 시각), duration_s, cycle, step, item, slot, attempt,
                    target_tcp, actual_tcp([x,y,z,rx,ry,rz] mm·deg), vel(%), result(ok/fail),
                    cause_code(실패일 때 로봇이 본 증상), detail(단계별 값)
                    step: task_start, task_end, move, approach, grasp, carry, place, release, limo_wait
+                   (실제 기록에는 scan, look, pick, orient, gripper, note 도 있다. note 는 사람 메모:
+                    detail.text, detail.by="human", detail.corrects=앞 메모를 정정할 때 그 원인 코드)
     samples.jsonl  상태 표본(실제는 약 10 Hz, 가짜는 2 Hz): t, joints(6, deg), tcp(6), gripper_pos(%, 100=열림),
                    gripper_state(0 이동 중, 1 도착, 2 물체 잡음, 3 물체 없이 닫힘), error_code(컨트롤러)
+                   실제 기록은 gripper_raw(SDK gripper_motiondone 원래 값)도 남긴다. log_version 1 의 실제 기록은
+                   gripper_state 의 1·2 가 뒤바뀌어 있어 분석에서 상태 값을 쓰지 않는다.
     vision.jsonl   카메라 인식 한 줄씩: t, kind(card/tray/box), result, score, latency_s, cause_code, detail
+                   (실제 기록의 kind: tray_scan, tray_look, orient, kitbox)
 
 가짜 실행 4개 (정답 원인은 samples/fr5_expected.json 에만 적는다. 폴더 이름에는 넣지 않는다):
     fr5_sample_01  정상: 카드 인식 → 사이클 1, 2 모두 5칸 성공
