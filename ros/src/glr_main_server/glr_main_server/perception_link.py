@@ -40,14 +40,14 @@ def card_order_to_dict(m: CardOrder) -> dict:
 
 
 class PerceptionLink:
-    def __init__(self, runner: DomainRunner, store: StatusStore) -> None:
+    def __init__(self, runner: DomainRunner, store: StatusStore, topics: dict[str, str]) -> None:
         c = store.perception
-        runner.subscribe(DetectionArray, '/perception/detections',
+        runner.subscribe(DetectionArray, topics['detections'],
                          lambda m: c.update('detections', detections_to_dict(m), _t(m.stamp)))
-        runner.subscribe(BoxPose, '/perception/box_pose',
+        runner.subscribe(BoxPose, topics['box_pose'],
                          lambda m: c.update('box_pose', box_pose_to_dict(m), _t(m.stamp)))
-        runner.subscribe(LidState, '/perception/lid_state',
+        runner.subscribe(LidState, topics['lid_state'],
                          lambda m: c.update('lid_state', {'state': LID_NAMES.get(m.state, 'UNKNOWN'),
                                                           'confidence': round(float(m.confidence), 3)}, _t(m.stamp)))
-        runner.subscribe(CardOrder, '/perception/card_order',
+        runner.subscribe(CardOrder, topics['card_order'],
                          lambda m: c.update('card_order', card_order_to_dict(m), _t(m.stamp)))

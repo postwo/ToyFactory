@@ -40,3 +40,8 @@ def test_load_config_applies_overrides(tmp_path):
     f.write_text("network:\n  pc1_ip: '1.1.1.1'\nmain_server:\n  host: '0.0.0.0'\n  port: 8000\n", encoding='utf-8')
     cfg = load_config(f, EnvOverrides({'GLR_API_HOST': '127.0.0.1'}))
     assert cfg['main_server']['host'] == '127.0.0.1' and cfg['network']['pc1_ip'] == '1.1.1.1'
+
+
+def test_main_server_url_override():
+    cfg = EnvOverrides({'GLR_MAIN_SERVER_URL': 'http://10.0.0.8:8000'}).apply(_cfg())
+    assert cfg['main_server']['url'] == 'http://10.0.0.8:8000'

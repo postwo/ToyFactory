@@ -35,6 +35,8 @@ message(STATUS "libfairino: ${FAIRINO_REAL}")
 
 # 명령줄·환경 변수 해석에 Boost.Program_options 를 쓴다 (sudo apt install libboost-program-options-dev).
 find_package(Boost REQUIRED COMPONENTS program_options)
+# 과일별 자세 파일을 yaml-cpp 로 읽는다 (sudo apt install libyaml-cpp-dev).
+find_package(yaml-cpp REQUIRED)
 
 # 공통 라이브러리: 연결, 명령줄, 자세 저장, 이동, 그리퍼. 도구는 이 위에 얹는 얇은 실행 파일이다.
 add_library(fr5_core STATIC
@@ -43,16 +45,19 @@ add_library(fr5_core STATIC
   src/taught_pose.cpp
   src/pose_store.cpp
   src/motion_controller.cpp
-  src/gripper_controller.cpp)
+  src/gripper_controller.cpp
+  src/skewer_plan.cpp
+  src/skewer_recipe.cpp
+  src/run_logger.cpp)
 target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
-target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options pthread)
+target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options yaml-cpp pthread)
 
 # 패킹 판정 라이브러리와 스티커 추적기. BUILD_PACKING_PREVIEW=OFF 면 OpenCV 없이 빌드되고,
 # 카메라가 필요한 packing_alignment_preview·packing_tool 은 빠진다.
 add_subdirectory(src/packing)
 
-foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool)
+foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool skewer_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)
   target_link_libraries(${tool} PRIVATE fr5_core)
@@ -61,6 +66,15 @@ endforeach()
 
 # 하강 경로 판단을 packing_logic 과 공유한다 (안전 범위를 한 곳에 둔다).
 target_link_libraries(nudge_tool PRIVATE packing_logic)
+
+# 상주 서버: 한 번 접속해 두고 위 도구 넷을 같은 접속으로 부른다 (접속 한 번이 약 4 초라서). tools/fr5_server.cpp 설명.
+# 도구 소스를 그대로 넣고 FR5_SERVER_BUILD 로 각 도구의 main 을 <이름>_main 으로 바꾼다 (src/tool_main.hpp).
+add_executable(fr5_server tools/fr5_server.cpp tools/pose_tool.cpp tools/nudge_tool.cpp tools/tray_pick_tool.cpp
+               tools/gripper_tool.cpp)
+target_compile_definitions(fr5_server PRIVATE FR5_SERVER_BUILD)
+target_compile_options(fr5_server PRIVATE -Wall -Wextra)
+target_link_libraries(fr5_server PRIVATE fr5_core packing_logic)
+set_target_properties(fr5_server PROPERTIES BUILD_RPATH "${SDKLIB}")
 
 # 하강·촬영·밀림 판정을 한 흐름으로 돌리는 도구. 로봇과 카메라를 함께 쓴다.
 if(TARGET packing_tracker)

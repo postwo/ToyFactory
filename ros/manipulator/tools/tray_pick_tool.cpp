@@ -29,6 +29,7 @@
 #include <iostream>
 #include <thread>
 
+#include "tool_main.hpp"
 #include "command_line.hpp"
 #include "gripper_controller.hpp"
 #include "motion_controller.hpp"
@@ -290,7 +291,7 @@ class TrayPickTool {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+FR5_TOOL_MAIN(tray_pick_tool) {
   fr5::CommandLine cli;
   cli.AddValue("ip", "로봇 컨트롤러 IP", "FR5_IP", "")
       .AddValue("pose-file", "자세 CSV (scan_workbox 의 rz 를 읽는다)", "FR5_POSE_FILE", "taught_poses.csv")

@@ -3,7 +3,8 @@
   "date": "2026-11-25",
   "photo": "results/kitting/workbox_01.npz (scan_workbox, 카메라 자동 노출)",
   "note": "grape 는 results/kitting/live_20261125_202704.npz 의 #4 (보라 공)에서 잼",
-  "afternoon": "2026-11-26 15:05 results/kitting/pick_20261126_150456_watermelon/scan.npz (scan_workbox, 오후 조명). 오전 기준에서 밝기가 크게 떨어져 uncertain 이던 strawberry, blueberry, orange, dragonfruit, lemon 에 두 번째 기준값 추가"
+  "afternoon": "2026-11-26 15:05 results/kitting/pick_20261126_150456_watermelon/scan.npz (scan_workbox, 오후 조명). 오전 기준에서 밝기가 크게 떨어져 uncertain 이던 strawberry, blueberry, orange, dragonfruit, lemon 에 두 번째 기준값 추가",
+  "night": "2026-11-28 21:16 results/kitting/pick_20261128_211639_grape/scan.npz (scan_workbox_r, 밤 조명, 카메라 1280x720 자동 노출을 1920 으로 키움). uncertain 이던 watermelon, blueberry, kiwi, grape, pineapple 에 기준값 추가 (10개 모두 1등은 정답이었고 2등과 차이가 작았음)"
  },
  "refs": {
   "orange": [
@@ -23,6 +24,11 @@
     108.0,
     154.0,
     146.0
+   ],
+   [
+    106.0,
+    163.0,
+    148.0
    ]
   ],
   "kiwi": [
@@ -30,6 +36,11 @@
     136.0,
     119.0,
     165.0
+   ],
+   [
+    140.0,
+    116.0,
+    174.0
    ]
   ],
   "starfruit": [
@@ -49,6 +60,11 @@
     98.0,
     123.0,
     112.0
+   ],
+   [
+    102.0,
+    122.0,
+    101.0
    ]
   ],
   "strawberry": [
@@ -92,6 +108,11 @@
     172.5,
     129.0,
     173.0
+   ],
+   [
+    194.0,
+    125.0,
+    179.0
    ]
   ],
   "grape": [
@@ -99,6 +120,11 @@
     127.0,
     131.0,
     117.0
+   ],
+   [
+    124.0,
+    130.0,
+    109.0
    ]
   ]
  }

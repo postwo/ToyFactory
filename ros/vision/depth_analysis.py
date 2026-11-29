@@ -81,3 +81,17 @@ def centered_roi(frame_shape, size: int, cx: Optional[int] = None, cy: Optional[
     """중심을 주지 않으면 화면 중앙에 ROI를 만든다."""
     h, w = frame_shape[:2]
     return Roi(w // 2 if cx is None else cx, h // 2 if cy is None else cy, size)
+
+
+def median_depth(frames: Sequence[np.ndarray]) -> np.ndarray:
+    """깊이 0(못 잰 곳)을 뺀 픽셀별 중앙값. 전부 0 이면 0. np.nanmedian 을 정수로 자른 값과 같고 훨씬 빠르다."""
+    ordered = np.sort(np.stack(frames), axis=0)          # 0 이 앞에 모인다
+    zeros = (ordered == 0).sum(axis=0)
+    last = len(frames) - 1
+    low = np.minimum(zeros + (len(frames) - zeros - 1) // 2, last)
+    high = np.minimum(zeros + (len(frames) - zeros) // 2, last)
+
+    def pick(index):
+        return np.take_along_axis(ordered, index[None], axis=0)[0].astype(np.uint32)
+
+    return ((pick(low) + pick(high)) // 2).astype(np.uint16)

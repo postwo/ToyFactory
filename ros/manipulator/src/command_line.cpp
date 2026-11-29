@@ -107,4 +107,16 @@ int CommandLine::GetInt(const std::string& name) const {
   }
 }
 
+double CommandLine::GetDouble(const std::string& name) const {
+  const std::string& text = GetString(name);
+  try {
+    size_t used = 0;
+    const double value = std::stod(text, &used);
+    if (used != text.size()) throw std::invalid_argument(text);
+    return value;
+  } catch (const std::exception&) {
+    throw std::invalid_argument("--" + name + " 는 숫자여야 합니다: '" + text + "'");
+  }
+}
+
 }  // namespace fr5

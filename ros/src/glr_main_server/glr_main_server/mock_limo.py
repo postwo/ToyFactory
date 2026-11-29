@@ -12,6 +12,8 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
+from glr_main_server.config import load_config
+
 BEST_EFFORT = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
 LATCHED = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -31,13 +33,14 @@ class MockLimo(Node):
         self._estop = False
         self._last_pub = ''
         self._ticks = 0
-        self._pub_state = self.create_publisher(String, '/limo_state', 10)
-        self._pub_station = self.create_publisher(StationMarker, '/station', BEST_EFFORT)
-        self._pub_status = self.create_publisher(LimoStatus, '/limo_status', BEST_EFFORT)
-        self.create_subscription(HandoverEvent, '/handover_event', self._on_handover, 10)
-        self.create_subscription(SuctionStatus, '/suction_status', self._on_suction, BEST_EFFORT)
-        self.create_subscription(Bool, '/start_drive', self._on_start_drive, 10)
-        self.create_subscription(Bool, '/emergency_stop', self._on_estop, LATCHED)
+        t = load_config()['topics']
+        self._pub_state = self.create_publisher(String, t['limo_state'], 10)
+        self._pub_station = self.create_publisher(StationMarker, t['station'], BEST_EFFORT)
+        self._pub_status = self.create_publisher(LimoStatus, t['limo_status'], BEST_EFFORT)
+        self.create_subscription(HandoverEvent, t['handover_event'], self._on_handover, 10)
+        self.create_subscription(SuctionStatus, t['suction_status'], self._on_suction, BEST_EFFORT)
+        self.create_subscription(Bool, t['start_drive'], self._on_start_drive, 10)
+        self.create_subscription(Bool, t['emergency_stop'], self._on_estop, LATCHED)
         self.create_timer(0.05, self._tick)
         self.get_logger().info(f'mock_limo 시작 (domain={os.environ.get("ROS_DOMAIN_ID", "0")})')
 

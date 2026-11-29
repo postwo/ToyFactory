@@ -12,3 +12,5 @@ opencv-contrib-python==5.0.0.93
 Pillow==9.0.1
 # Unity용 URDF 내보내기 (export_fruit_urdf.py, export_shared.py)
 pycollada==0.9.3
+# LIMO 메쉬 줄이기 (make_limo.py 를 다시 돌릴 때만)
+fast-simplification

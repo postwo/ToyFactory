@@ -56,6 +56,10 @@ def sync_display():
         if free:
             q[:3] += cell_origin(c, N)
         ddata.qpos[da:da + w] = q
+    for c, e in enumerate(envs):                  # 키트·LIMO·꼬챙이의 흔든 위치
+        for name, (bid, _, _) in e._nominal.items():
+            d = disp.body(f"r{c}_{name}").id
+            disp.body_pos[d], disp.body_quat[d] = e.model.body_pos[bid] + cell_origin(c, N), e.model.body_quat[bid]
     mujoco.mj_forward(disp, ddata)
 
 

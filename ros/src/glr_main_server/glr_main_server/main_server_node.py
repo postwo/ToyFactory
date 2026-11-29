@@ -34,12 +34,14 @@ ESTOP_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
 
 
 class MainServer:
-    def __init__(self, bridge: RosBridge, store: StatusStore, health_rate_hz: float) -> None:
+    def __init__(self, bridge: RosBridge, store: StatusStore, health_rate_hz: float,
+                 topics: dict[str, str]) -> None:
         self.bridge = bridge
+        self.estop_topic = topics['emergency_stop']
         self.store = store
         self.instance_id = store.instance_id
-        self.limo = LimoLink(bridge.limo, store)
-        self.perception = PerceptionLink(bridge.control, store)   # 인식 토픽은 제어 도메인(카메라 서버)
+        self.limo = LimoLink(bridge.limo, store, topics)
+        self.perception = PerceptionLink(bridge.control, store, topics)   # 인식 토픽은 제어 도메인(카메라 서버)
         for runner in (bridge.limo, bridge.control):
             runner.create_timer(1.0 / health_rate_hz, lambda r=runner: self._beat(r))
             runner.subscribe(Health, '/health/main_server',
@@ -70,7 +72,7 @@ class MainServer:
 
     def publish_estop(self, value: bool) -> None:
         for runner in (self.bridge.limo, self.bridge.control):
-            runner.publish(Bool, '/emergency_stop', Bool(data=value), ESTOP_QOS)
+            runner.publish(Bool, self.estop_topic, Bool(data=value), ESTOP_QOS)
         if value:   # LIMO 상태 머신의 기존 정지 훅도 함께 쓴다 (구버전 LIMO 상태 머신 대비)
             self.limo.command('stop')
         log.warning('비상 정지 %s 발행 (두 도메인)', '걸림' if value else '해제')
@@ -92,7 +94,7 @@ def main() -> None:
     store.perception.max_age_s = float(cfg['safety']['perception_max_age_s'])
     store.perception.limits['card_order'] = float(cfg['workflow']['card_order_max_age_s'])
     bridge = RosBridge(domains.limo, domains.control)
-    server = MainServer(bridge, store, float(cfg['health']['rate_hz']))
+    server = MainServer(bridge, store, float(cfg['health']['rate_hz']), cfg['topics'])
     wf = cfg['workflow']
     policies = {name: StepPolicy(**p) for name, p in wf['steps'].items()}
     runner = (MockSkillRunner(float(wf['mock']['skill_duration_s']), wf['mock'].get('error_mm'))
