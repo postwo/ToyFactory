@@ -14,6 +14,7 @@ src/                      공통 라이브러리 fr5_core (도구가 공유한�
   gripper_controller.*    그리퍼 점검·활성화·이동
   skewer_plan.*           꼬치 꽂기 이동 지점 계산 (로봇 통신 없음)
   skewer_recipe.*         과일별 자세·힘을 config/skewer_recipes.yaml 에서 읽기
+  run_logger.*            실행 로그 기록 (이동·그리퍼 결과, 10 Hz 상태 표본)
   sdk_check.hpp           SDK 반환 코드 검사
 src/packing/              패킹(뚜껑 덮기) 판정과 스티커 추적 — src/packing/README.md
 tools/                    얇은 실행 파일 (명령 해석만 한다)
@@ -105,6 +106,30 @@ IP를 소스에 쓰지 않는다 (CONVENTIONS.md 5.2절).
 cp .env.example .env     # FR5_IP 등을 고친다
 set -a; source .env; set +a
 ```
+
+## 실행 로그 (AI 분석용)
+
+`MotionController`(MoveTo, MoveLinearTo)와 `GripperController`(MoveAndWait)는 **실행 중일 때만**
+`runs/<실행>/fr5_log/` 에 기록한다. 실행 중이 아니면 아무것도 쓰지 않으니 도구 동작은 그대로다.
+모든 도구가 이 두 클래스로만 움직이므로 도구 코드는 고치지 않아도 기록된다. 형식은 `analysis/fake_fr5_log.py` 맨 위를 본다.
+
+```bash
+python3 -m analysis.fr5_run start kitting                        # 저장소 맨 위에서. runs/.fr5_current 가 생긴다
+GLR_STEP=grasp GLR_ITEM=lemon build/tray_pick_tool grasp ...      # 단계·재료·칸은 환경 변수로 붙인다 (없으면 move / gripper)
+python3 -m analysis.fr5_run note "레몬 무늬면이 정면" --item lemon --fail   # 로봇이 모르는 실패는 사람이 남긴다
+python3 -m analysis.fr5_run end done                             # 또는 end fail --cause ... --reason ...
+python3 analysis/analyze.py runs/<실행 폴더>                       # Ollama 원인 분석
+```
+
+- events.jsonl: 이동·그리퍼 한 번마다 목표/실제 TCP, 속도, 걸린 시간, 결과, 원인 코드.
+  원인 코드: `SDK_ERROR`(SDK 반환 코드, 예: -2 통신 끊김), `TOOL_FRAME_MISMATCH`, `IK_NO_SOLUTION`,
+  `ARRIVAL_MISMATCH`(명령은 성공인데 도착 자세가 3 mm·0.5° 넘게 다름),
+  `FAULT_AFTER_MOVE`(이동은 성공했는데 0.5 초 뒤 컨트롤러 고장 코드가 뜸. 예: 재료가 바닥을 누름),
+  `GRIPPER_TIMEOUT`, `GRASP_EMPTY`, `GRIPPER_POS_MISMATCH`(다시 읽은 뒤에도 위치가 다름), `GRIPPER_BAD_STATE`(그 밖의 상태, 예: 비활성화).
+- samples.jsonl: 이동·그리퍼 동작 동안 약 10 Hz 의 관절, TCP, 그리퍼 위치, 컨트롤러 오류 코드.
+  SDK 가 받아 둔 실시간 상태를 복사해 읽을 뿐이라 컨트롤러에 명령을 더 보내지 않는다.
+- 실행 폴더는 `GLR_RUN_DIR`(폴더 직접) 또는 `GLR_RUNS_DIR`(실행 모음 폴더)로 바꿀 수 있다.
+- 기록 코드를 받은 뒤에는 다시 빌드해야 기록된다 (`cmake --build build`).
 
 ## 사용
 
