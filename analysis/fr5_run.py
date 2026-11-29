@@ -15,7 +15,8 @@
     python3 -m analysis.fr5_run note "레몬 무늬면이 정면" --item lemon   # 사람이 본 것을 남긴다
     python3 -m analysis.fr5_run note "벽 충돌 경로였음" --cause PATH_COLLISION --corrects EXTERNAL_CONTROL  # 앞 메모 정정
     python3 -m analysis.fr5_run note "무늬 면을 잡으려 해서 멈춤" --kind estop_reason --run 20261129_114811_lyn-dual_kitting  # 끝난 실행
-    python3 -m analysis.fr5_run end done                   # 끝 (done: 계획대로 끝남)
+    python3 -m analysis.fr5_run end done                   # 끝 (done: 계획대로 끝남). 닫으면 프롬프트 자동 생성,
+                                                           # AI 서버가 켜져 있으면 분석까지 (analysis/auto_analyze.py)
     python3 -m analysis.fr5_run end fail --cause GRASP_EMPTY --reason "키위를 두 번 놓침"
     python3 -m analysis.fr5_run status                     # 지금 실행 중인 폴더
 그 뒤 분석: python3 analysis/analyze.py runs/<실행 폴더>
@@ -174,6 +175,21 @@ def end(status: str, cause: str | None, reason: str | None) -> Path:
     return run
 
 
+def _auto(run: Path, action, skip: bool = False) -> None:
+    """자동 프롬프트·분석 (analysis/auto_analyze.py). 실패해도 기록 명령은 정상으로 끝난다."""
+    try:
+        from analysis import auto_analyze as A
+        if skip or not A.enabled():
+            print("  자동 분석 꺼짐. 분석: python3 -m analysis.auto_analyze " + str(run))
+            return
+        st = action(A, run)
+        label = {"prompt_ready": "프롬프트 만듦", "pending": "프롬프트 만듦, 분석 대기", "analyzing": "프롬프트 만듦, 분석 시작",
+                 "stale": "프롬프트 다시 만듦, 다시 분석 필요", "failed": "실패", "done": "분석 완료"}.get(st.get("state"), st.get("state"))
+        print(f"  자동 분석: {label}" + (f" — {st['reason']}" if st.get("reason") else ""))
+    except Exception as exc:  # noqa: BLE001
+        print(f"  자동 분석을 하지 못했습니다: {type(exc).__name__}: {exc}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -196,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("status", choices=("done", "fail", "aborted"))
     e.add_argument("--cause", help="멈춘 원인 코드 (예: GRASP_EMPTY)")
     e.add_argument("--reason", help="사람이 본 이유 한 줄")
+    e.add_argument("--no-analyze", action="store_true",
+                   help="닫은 뒤 프롬프트 자동 생성·분석을 하지 않는다 (환경 변수 GLR_AUTO_ANALYZE=0 과 같다)")
     sub.add_parser("status", help="지금 실행 중인 폴더")
     a = ap.parse_args(argv)
 
@@ -212,10 +230,12 @@ def main(argv: list[str] | None = None) -> int:
                                                  **({"corrects": a.corrects} if a.corrects else {}),
                                                  **({"kind": a.kind} if a.kind else {})})
         print(f"메모를 남겼습니다: {run.name}")
+        if a.run:    # 끝난 실행: 프롬프트를 다시 만들고, 이미 분석했으면 다시 분석이 필요하다고 표시
+            _auto(run, lambda m, r: m.on_note_added(r))
     elif a.cmd == "end":
         run = end(a.status, a.cause, a.reason)
         print(f"기록 종료: {run}")
-        print(f"  분석: python3 analysis/analyze.py {run}")
+        _auto(run, lambda m, r: m.on_run_end(r), skip=a.no_analyze)
     else:
         run = current_run()
         print(run if run else "실행 중인 기록이 없습니다.")
