@@ -157,7 +157,10 @@ export interface Validation {
   readonly why?: string;
 }
 
-export type ThreadMessage =
+/** 대화 한 줄. at: 화면에 생긴 시각(ISO). 질문·답변 카드에 보인다 */
+export type ThreadMessage = ThreadMessageBody & { readonly at?: string };
+
+type ThreadMessageBody =
   | { readonly kind: 'system'; readonly id: number; readonly text: string }
   | { readonly kind: 'user'; readonly id: number; readonly to: Backend; readonly text: string }
   | { readonly kind: 'typing'; readonly id: number; readonly who: string }

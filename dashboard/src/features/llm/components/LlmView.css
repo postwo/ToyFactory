@@ -22,8 +22,29 @@
 pre.json { margin: 0; max-height: 260px; overflow: auto; background: var(--paper); border: 1px solid var(--rule); padding: 10px; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--ink-2); white-space: pre; }
 
 /* 대화 */
-.chatsheet { min-height: 640px; }
-.thread { display: flex; flex-direction: column; gap: 12px; max-height: 620px; overflow: auto; padding-right: 4px; }
+/* 원인 분석 영역은 브라우저 창 크기에 맞춘다: 높이는 창 한 화면(최소 560 px), 대화가 남는 높이를 다 쓰고
+   입력 칸은 아래에 붙는다. 페이지를 조금 내리면 창을 꽉 채운 채 고정된다 (sticky, 왼쪽 실행 목록은 따로 내려감).
+   2026-11-29 사용자: 화면을 키워도 원인 분석 영역이 그대로(대화 620 px 고정, 카드 폭 760 px)였다 */
+.chatsheet { height: max(560px, calc(100vh - 24px)); position: sticky; top: 12px; }
+.thread { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; min-height: 0; overflow: auto; padding-right: 4px; padding-bottom: 12px; }
+.chatsheet .composer { flex: none; }
+
+/* 실행 목록도 원인 분석 영역과 같은 높이로 두고, 목록만 안에서 스크롤한다 (스크롤 막대가 보이게).
+   2026-11-29 사용자: 목록이 페이지와 함께 내려가 스크롤 막대가 보이지 않았다 */
+.runsheet { height: max(560px, calc(100vh - 24px)); position: sticky; top: 12px; display: flex; flex-direction: column; }
+.runsheet .run-head, .runsheet .json-box { flex: none; }
+.runsheet pre.json { max-height: 180px; }   /* 아래 요약 상자는 짧게, 목록에 높이를 준다 */
+.run-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.run-list, .thread { scrollbar-width: auto; scrollbar-color: var(--ink-3) var(--sunk); }
+.run-list::-webkit-scrollbar, .thread::-webkit-scrollbar { width: 10px; }
+.run-list::-webkit-scrollbar-track, .thread::-webkit-scrollbar-track { background: var(--sunk); }
+.run-list::-webkit-scrollbar-thumb, .thread::-webkit-scrollbar-thumb { background: var(--ink-3); border: 2px solid var(--sunk); }
+/* 대화 안의 카드·안내 줄은 대화 폭을 다 쓴다 (기본 .card·.esc 는 760 px 까지) */
+.thread .card, .thread .esc { max-width: none; }
+.thread .card-b p { max-width: none; }
+/* 스크롤 영역 안의 카드가 줄어들지 않게, 그리고 마지막 카드 아래 여백을 둔다.
+   (2026-11-29: 화면 폭이 좁아 머리 줄이 두 줄이 되면 마지막 카드 아래 테두리가 스크롤 끝에서 1 px 잘렸다) */
+.thread > * { flex-shrink: 0; }
 
 .composer { border-top: 1px solid var(--rule-2); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .composer textarea { font: inherit; font-size: 14px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule-2); padding: 8px 10px; resize: vertical; min-height: 64px; width: 100%; }
@@ -38,6 +59,14 @@ pre.json { margin: 0; max-height: 260px; overflow: auto; background: var(--paper
 
 @media (max-width: 1100px) {
   .llmgrid { grid-template-columns: minmax(0, 1fr); }
+  /* 한 줄로 쌓이면 고정(sticky)을 풀고 실행 목록은 짧게 */
+  .runsheet, .chatsheet { position: static; }
+  .runsheet { height: 560px; }
 }
 
 .run-badges { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* 제목과 내용, 실행 목록과 아래 요약 상자를 선으로 나눈다 (2026-11-29 사용자 요청) */
+.runsheet .run-head { border-bottom: 1px solid var(--rule-2); padding-bottom: 10px; }
+.chatsheet > .sheet-h { border-bottom: 1px solid var(--rule-2); padding-bottom: 10px; }
+.runsheet .json-box { border-top: 1px solid var(--rule-2); }

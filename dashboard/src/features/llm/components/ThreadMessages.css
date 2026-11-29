@@ -7,7 +7,10 @@
 .card { border: 1px solid var(--rule-2); background: var(--paper); max-width: 760px; }
 .card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
 .card-h b { font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
-.card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; min-width: 0; }
+/* 띄어쓰기 없는 긴 글(실패 detail JSON, 파일 경로 등)도 카드 안에서 줄을 바꾼다
+   (2026-11-29: 팔 실패 단계의 {"sdk_call":...} 한 줄이 카드 오른쪽으로 약 80 px 넘쳤다). pre 는 그대로 가로 스크롤 */
+.card-b, .esc { overflow-wrap: anywhere; }
 .card-b p { margin: 0; max-width: 68ch; }
 .card ul { margin: 0; padding-left: 18px; }
 .card li { margin: 2px 0; }

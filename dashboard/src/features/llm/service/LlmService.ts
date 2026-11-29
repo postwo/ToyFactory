@@ -102,7 +102,16 @@ export class LlmService {
       connectionMessage: MESSAGES.demoHint,
     });
     if (config.analysis.demoMode) this.seedFromRecordedRuns([0, 1]);
-    else void this.loadStoredRuns();
+    else void this.connect();
+  }
+
+  /**
+   * 시연 모드가 아닐 때 시작·새로고침: 저장된 실행을 읽고 Ollama·Claude Code·AI 서버 상태도 바로 확인한다.
+   * (2026-11-29: 새로고침하면 "연결 확인" 을 누르기 전까지 Ollama·Claude Code 가 '확인 전' 으로 남았다)
+   */
+  private async connect(): Promise<void> {
+    await this.loadStoredRuns();
+    if (!this.settings.demo) await this.probe();
   }
 
   /* ───── 설정 · 선택 ───── */
@@ -112,7 +121,7 @@ export class LlmService {
     this.patch({ settings: { ...this.settings, ...patch } });
     if (!demoChanged) return;
     if (this.settings.demo) this.showDemoRuns();
-    else void this.loadStoredRuns();
+    else void this.connect();
   }
 
   /** 시연 모드가 아닐 때: AI 서버(GET /runs)에서 저장된 분석 결과를 읽어 실행 목록을 바꿉니다. */
@@ -154,6 +163,7 @@ export class LlmService {
     const model = this.ollama.model;
     const hasModel = models.status === 'fulfilled' && models.value.includes(model);
     const claudeOk = ai.status === 'fulfilled' && ai.value.claude_code_available === true;
+    const stored = !this.settings.demo && this.records.some((r) => r.isStored);
     this.patch({
       ollamaStatus: models.status !== 'fulfilled' ? { tone: 'fault', text: 'Ollama 연결 안 됨' }
         : hasModel ? { tone: 'go', text: `Ollama 연결 · ${model}` }
@@ -161,9 +171,11 @@ export class LlmService {
       // Claude Code 는 이 PC 의 AI 서버가 부른다 (claude_bridge.py 는 아직 없음)
       bridgeStatus: ai.status !== 'fulfilled' ? { tone: 'fault', text: 'Claude Code 확인 불가 (AI 서버 꺼짐)' }
         : claudeOk ? { tone: 'go', text: 'Claude Code 사용 가능' } : { tone: 'fault', text: 'Claude Code 사용 불가' },
-      aiStatus: ai.status === 'fulfilled' ? { tone: 'go', text: 'AI 서버 연결' } : { tone: 'fault', text: 'AI 서버 연결 안 됨' },
+      // 저장된 실행을 이미 읽었으면 그 건수를 그대로 보여 준다
+      aiStatus: ai.status !== 'fulfilled' ? { tone: 'fault', text: 'AI 서버 연결 안 됨' }
+        : stored ? { tone: 'go', text: `AI 서버 결과 ${this.records.length}건` } : { tone: 'go', text: 'AI 서버 연결' },
       connectionMessage: models.status === 'fulfilled' && ai.status === 'fulfilled'
-        ? (hasModel ? MESSAGES.connected : MESSAGES.noModel(model, models.value))
+        ? (!hasModel ? MESSAGES.noModel(model, models.value) : stored ? MESSAGES.storedLoaded(this.records.length) : MESSAGES.connected)
         : MESSAGES.disconnected,
     });
   }
@@ -404,12 +416,8 @@ export class LlmService {
   private storedThread(run: RunRecord): NewThreadMessage[] {
     const stored = run.data.stored;
     if (!stored) return [];
-    const thread: NewThreadMessage[] = [
-      { kind: 'system', text: stored.analyzed_at
-        ? `저장된 분석 결과 · ${run.runDir}/results/analysis.json · ${new Date(stored.analyzed_at).toLocaleString()}`
-        : `아직 분석하지 않은 실행 · ${run.runDir} · 상태 ${stored.state ?? '?'}` },
-      { kind: 'stored', detail: stored },
-    ];
+    // 분석 시각은 분석 결과 카드 오른쪽 위에 보인다 (2026-11-29 사용자 요청: 맨 위 안내 줄에서 옮김)
+    const thread: NewThreadMessage[] = [{ kind: 'stored', detail: stored }];
     if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });
     return thread;
   }
@@ -435,7 +443,7 @@ export class LlmService {
   }
 
   private withId(message: NewThreadMessage): ThreadMessage {
-    return { ...message, id: this.ids.next() } as ThreadMessage;
+    return { at: new Date().toISOString(), ...message, id: this.ids.next() } as ThreadMessage;
   }
 
   private append(index: number, message: NewThreadMessage): number {

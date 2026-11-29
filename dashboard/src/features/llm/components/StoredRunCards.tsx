@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Bar, KeyValue, Markdown, StatusBadge, toneClass, type Tone } from '../../../shared/ui';
 import { rankedCauses, sourceLabel, type RankedCause } from '../model/storedRuns';
+import { formatTime } from '../model/time';
 import type { StoredAnalysis, StoredRunDetail } from '../model/types';
 import { useLlm } from './LlmContext';
 
@@ -303,7 +304,10 @@ export function StoredRunCards({ detail }: { readonly detail: StoredRunDetail })
       <div className={cx('card', toneClass(byClaude ? 'manual' : 'wait'))}>
         <div className="card-h">
           <b><span className={cx('who-ic', byClaude ? 'claude' : 'ollama')}>{byClaude ? 'CC' : 'OL'}</span>{sourceLabel(analysis.source)} 분석</b>
-          <span className="k">{typeof ollamaMs === 'number' ? `Ollama ${(ollamaMs / 1000).toFixed(1)} s · ` : ''}상태 {text(analysis.status)} · analysis.json</span>
+          <span className="k">
+            {typeof ollamaMs === 'number' ? `Ollama ${(ollamaMs / 1000).toFixed(1)} s · ` : ''}상태 {text(analysis.status)} · analysis.json
+            {detail.analyzed_at ? ` · ${formatTime(detail.analyzed_at)}` : ' · 분석 전'}
+          </span>
         </div>
         <div className="card-b">
           <p><b>종합 평가</b> {analysis.overall_assessment ?? '(없음)'}</p>
