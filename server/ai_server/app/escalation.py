@@ -15,6 +15,7 @@ INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
 LOW_CONFIDENCE = "LOW_CONFIDENCE"
 REPEATED_FAILURE = "REPEATED_FAILURE"
 STOP_CAUSE_MISMATCH = "STOP_CAUSE_MISMATCH"
+USER_REQUEST = "USER_REQUEST"   # 사람이 Claude Code 분석을 요청했다
 
 # FR5: 실행을 멈춘 증상 코드(summary.outcome.stopped_by) → 근본 원인 코드로 받아들일 앞부분.
 # 2026-11-29: 재료를 못 찾아 멈춘 실행(VISION_NOT_FOUND)에 Ollama 가 CARD_TOO_SMALL 같은 다른 단계 코드를 확신도 높게 냈다.

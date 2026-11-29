@@ -14,6 +14,7 @@ import hmac
 import logging
 import os
 import time
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,8 +26,8 @@ from app.claude_code_client import ClaudeCodeClient
 from app.config import BASE_DIR, load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
-from app.runs import RunNotFound, evidence_file, get_run, list_runs
-from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest
+from app.runs import RunBusy, RunNotFound, evidence_file, get_run, list_runs, start_analysis
+from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest, RerunRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -109,6 +110,28 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
                                 headers={"Cache-Control": "no-cache"})
         except RunNotFound as exc:
             raise HTTPException(404, f"사진 없음: {exc}") from exc
+
+    @app.post("/runs/{name}/analyze", status_code=202, dependencies=[Depends(check_auth)])
+    def rerun(name: str, req: RerunRequest) -> dict:
+        """대시보드 "다시 분석"(평소 규칙: Ollama → 필요하면 Claude) / "Claude로 분석"(claude=true).
+        백그라운드로 돌리고 바로 돌아온다. 진행은 GET /runs/{name} 의 state 로 본다."""
+        acfg = cfg["analysis"]
+        # venv 의 python 은 시스템 python 을 가리키는 링크라 링크를 풀면(resolve) venv 밖에서 돈다 → 경로만 합친다
+        python = Path(acfg.get("worker_python", "../../analysis/.venv/bin/python"))
+        python = python if python.is_absolute() else Path(os.path.normpath(BASE_DIR / python))
+        if not python.is_file():
+            raise HTTPException(500, f"분석 venv 가 없습니다 ({python}). 저장소 루트에서: python3 -m venv analysis/.venv && "
+                                     "analysis/.venv/bin/pip install -r analysis/requirements.txt")
+        try:
+            return start_analysis(runs_dir, name, claude=req.claude, python=str(python),
+                                  repo_root=BASE_DIR.parent.parent,
+                                  self_url=acfg.get("self_url", "http://127.0.0.1:8001"))
+        except RunNotFound as exc:
+            raise HTTPException(404, f"실행 없음: {exc}") from exc
+        except RunBusy as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/chat", dependencies=[Depends(check_auth)])
     def chat_endpoint(req: ChatRequest) -> dict:

@@ -42,6 +42,20 @@ export class AiServerClient extends HttpClient {
     return URL.createObjectURL(await response.blob());
   }
 
+  /**
+   * 다시 분석 (POST /runs/<실행>/analyze). 백그라운드로 돌고 바로 돌아온다. 진행은 getRun 의 state 로 본다.
+   * claude=false: 평소 규칙 (Ollama → 넘김 조건이면 Claude Code). claude=true: Ollama 를 건너뛰고 Claude Code 로.
+   * 이미 분석 중이면 409.
+   */
+  async analyzeRun(run: string, claude: boolean): Promise<{ readonly state: string }> {
+    const response = await this.request(`/runs/${encodeURIComponent(run)}/analyze`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claude }),
+    }, this.config.timeoutMs);
+    return (await response.json()) as { readonly state: string };
+  }
+
   /** 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, POST /chat). session_id 가 있으면 대화를 이어간다. */
   async chat(run: string, message: string, sessionId: string | null): Promise<ClaudeReply> {
     const response = await this.request('/chat', {

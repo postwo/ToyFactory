@@ -28,6 +28,7 @@ FR5 는 멈춘 단계의 증거 사진(runs/<run>/evidence/*.jpg)을 만들어 �
     --blind          사람 메모(비상정지 이유 등)를 빼고 요약한다 (LLM 이 메모를 보고 맞히지 않게)
     --no-escalate    Claude Code 로 넘기지 않고, AI 서버의 넘김 기록(연속 원인)에도 남기지 않는다
     --out <폴더>      프롬프트·결과를 runs/<run>/ 대신 이 폴더에 쓴다
+    --claude         Ollama 를 건너뛰고 Claude Code 로 분석한다 (사람이 요청할 때. 대시보드 "Claude로 분석")
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def guess_scenario(run_name: str) -> str:
 
 
 def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True, blind: bool = False,
-            no_escalate: bool = False, out_dir: str | None = None) -> dict:
+            no_escalate: bool = False, out_dir: str | None = None, force_claude: bool = False) -> dict:
     run_dir = Path(run_dir)
     run_name = run_dir.name
     base = Path(out_dir) if out_dir else run_dir
@@ -100,7 +101,8 @@ def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True
     print(f"[4/5] AI 서버 분석 요청 중 (시나리오 {scenario})")
     raw_path = results_dir / "ai_server_response.json"
     try:
-        response = request_analysis(prompt, summary, run_name, scenario, evidence=evidence, no_escalate=no_escalate)
+        response = request_analysis(prompt, summary, run_name, scenario, evidence=evidence, no_escalate=no_escalate,
+                                    force_claude=force_claude)
         raw_path.write_text(json.dumps(response, ensure_ascii=False, indent=2), encoding="utf-8")
         analysis = {
             **response["analysis"],
@@ -142,8 +144,9 @@ if __name__ == "__main__":
         del args[i:i + 2]
     flags = {a for a in args if a.startswith("--")}
     argv = [a for a in args if not a.startswith("--")]
-    if not argv or (flags - {"--no-fix", "--blind", "--no-escalate"}):
-        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID] [--no-fix] [--blind] [--no-escalate] [--out 폴더]")
+    if not argv or (flags - {"--no-fix", "--blind", "--no-escalate", "--claude"}):
+        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID] [--no-fix] [--blind] [--no-escalate] "
+              "[--claude] [--out 폴더]")
         sys.exit(1)
     analyze(argv[0], argv[1] if len(argv) > 1 else None, offer_fix="--no-fix" not in flags,
-            blind="--blind" in flags, no_escalate="--no-escalate" in flags, out_dir=out)
+            blind="--blind" in flags, no_escalate="--no-escalate" in flags, out_dir=out, force_claude="--claude" in flags)

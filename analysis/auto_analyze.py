@@ -102,20 +102,39 @@ def server_ready(timeout_s: float = 2.0) -> str | None:
         return f"AI 서버 연결 안 됨 ({url}): {type(exc).__name__}"
 
 
+def analysis_python() -> str:
+    """분석 작업에 쓸 파이썬: GLR_ANALYSIS_PYTHON → 분석 전용 venv(analysis/.venv) → 지금 파이썬.
+    fr5_run end 는 키팅(시스템·ROS 파이썬)에서 불리지만 분석은 대시보드 "다시 분석" 과 같은 venv 에서 돌린다."""
+    env = os.environ.get("GLR_ANALYSIS_PYTHON")
+    if env:
+        return env
+    venv = REPO / "analysis" / ".venv" / "bin" / "python"
+    return str(venv) if venv.exists() else sys.executable
+
+
+def worker_env() -> dict:
+    """ROS 경로(PYTHONPATH 등)를 빼고 넘긴다. FR5 분석에는 ROS 가 필요 없고, 섞이면 venv 의 라이브러리를 가린다."""
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "AMENT_PREFIX_PATH", "PYTHONNOUSERSITE")}
+
+
 def start_background(run_dir: Path) -> None:
     """분석을 백그라운드 프로세스로. 이 프로세스(fr5_run end)는 기다리지 않는다."""
     log = open(Path(run_dir) / "results" / "auto_analyze.log", "a", encoding="utf-8")
-    subprocess.Popen([sys.executable, "-m", "analysis.auto_analyze", str(run_dir), "--worker"], cwd=REPO,
-                     stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen([analysis_python(), "-m", "analysis.auto_analyze", str(run_dir), "--worker"], cwd=REPO,
+                     env=worker_env(), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                     start_new_session=True)
 
 
-def worker(run_dir: Path) -> int:
-    """백그라운드 분석 본체: analysis.analyze 와 같은 흐름 (코드 수정 묻기 없음)."""
+def worker(run_dir: Path, force_claude: bool = False) -> int:
+    """백그라운드 분석 본체: analysis.analyze 와 같은 흐름 (코드 수정 묻기 없음).
+    force_claude: 사람이 대시보드에서 "Claude로 분석" 을 눌렀을 때 (Ollama 를 건너뜀)."""
     from analysis.analyze import analyze
 
-    write_status(run_dir, "analyzing")
+    print(f"[작업] {dt.datetime.now():%Y-%m-%d %H:%M:%S} 파이썬 {sys.executable} (환경 {sys.prefix})"
+          + (" · Claude 요청" if force_claude else ""), flush=True)
+    write_status(run_dir, "analyzing", requested="claude" if force_claude else "auto")
     try:
-        result = analyze(str(run_dir), offer_fix=False)
+        result = analyze(str(run_dir), offer_fix=False, force_claude=force_claude)
     except Exception as exc:  # noqa: BLE001  분석 실패는 상태로 남긴다
         write_status(run_dir, "failed", f"분석 중 오류: {type(exc).__name__}: {exc}")
         return 1
@@ -166,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     run_dir = Path(args[0])
     if "--worker" in args:
-        return worker(run_dir)
+        return worker(run_dir, force_claude="--claude" in args)
     st = on_run_end(run_dir, analyze_too="--prompt-only" not in args)
     print(f"{run_dir.name}: {st['state']}" + (f" ({st['reason']})" if st.get("reason") else ""))
     return 0 if st["state"] != "failed" else 1

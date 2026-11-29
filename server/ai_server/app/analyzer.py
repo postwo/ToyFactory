@@ -11,7 +11,7 @@ import threading
 import time
 
 from app.claude_code_client import ClaudeCodeClient, ClaudeCodeError
-from app.escalation import ScenarioState, escalation_reasons, review_reason
+from app.escalation import USER_REQUEST, ScenarioState, escalation_reasons, review_reason
 from app.ollama_client import OllamaClient, OllamaError
 from app.rules import analyze_by_rules
 from app.schemas import AnalyzeRequest, AnalyzeResponse, Attempt
@@ -108,7 +108,9 @@ class Analyzer:
 
         # 1) Ollama
         ollama_result, ollama_error = None, None
-        if req.robot_busy and self.cfg.get("skip_ollama_while_robot_busy"):
+        if req.force_claude:
+            attempts.append(Attempt(stage="ollama", ok=False, skipped=True, error="사람이 Claude Code 분석을 요청해 건너뜀"))
+        elif req.robot_busy and self.cfg.get("skip_ollama_while_robot_busy"):
             attempts.append(Attempt(stage="ollama", ok=False, skipped=True, error="로봇 동작 중이라 건너뜀"))
         else:
             start = time.monotonic()
@@ -122,13 +124,13 @@ class Analyzer:
                 log.warning("Ollama 실패 (%s): %s", req.run_id, ollama_error)
 
         # 2) 넘김 조건
-        reasons = escalation_reasons(
+        reasons = [USER_REQUEST] if req.force_claude else escalation_reasons(
             ollama_result, ollama_error, self.state.previous_causes(req.scenario),
             confidence_below=float(self.analysis_cfg["escalate_confidence_below"]),
             repeat_n=int(self.analysis_cfg["repeat_failures_to_escalate"]),
             summary=req.summary,
         )
-        if reasons and req.no_escalate:
+        if reasons and req.no_escalate and not req.force_claude:
             attempts.append(Attempt(stage="claude_code", ok=False, skipped=True, error="시험: 넘기지 않음 (no_escalate)"))
             claude_result = None
         else:

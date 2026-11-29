@@ -39,6 +39,7 @@ def client(tmp_path, monkeypatch):
     (pending / "results").mkdir()
     (pending / "evidence").mkdir()
     (pending / "fr5_log").mkdir()
+    (pending / "fr5_log" / "meta.json").write_text(json.dumps({"schema": "fr5_log/1"}))
     (pending / "prompts" / "cause_prompt.txt").write_text("너는 FR5 ...")
     (pending / "results" / "summary.json").write_text(json.dumps(
         {"robot": "fr5", "task": "kitting", "outcome": {"status": "fail", "stopped_by": "MOTION_STOPPED"}}))
@@ -105,3 +106,25 @@ def test_evidence_rejects_other_files(client):
     for path in ("/runs/pending_run/evidence/evidence.json", "/runs/pending_run/evidence/..%2F..%2Fx.jpg",
                  "/runs/pending_run/evidence/nope.jpg", "/runs/..%2Fetc/evidence/a.jpg"):
         assert client.get(path, headers=AUTH).status_code == 404, path
+
+
+def test_rerun_starts_background_worker(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "/opt/ros/humble/lib/python3.10/site-packages")
+    started = []
+    monkeypatch.setattr("subprocess.Popen", lambda cmd, **kw: started.append((cmd, kw)))
+    r = client.post("/runs/pending_run/analyze", json={"claude": True}, headers=AUTH)
+    assert r.status_code == 202 and r.json()["state"] == "analyzing" and r.json()["requested"] == "claude"
+    cmd, kw = started[0]
+    assert cmd[1:4] == ["-m", "analysis.auto_analyze", str((tmp_path / "pending_run").resolve())]
+    assert cmd[-2:] == ["--worker", "--claude"] and kw["env"]["GLR_AI_URL"].startswith("http://127.0.0.1")
+    assert cmd[0].endswith("analysis/.venv/bin/python") and "PYTHONPATH" not in kw["env"]   # 분석 전용 venv, ROS 경로 없음
+    assert json.loads((tmp_path / "pending_run" / "results" / "status.json").read_text())["state"] == "analyzing"
+    # 분석 중에는 다시 누를 수 없다
+    assert client.post("/runs/pending_run/analyze", json={}, headers=AUTH).status_code == 409
+    assert len(started) == 1
+
+
+def test_rerun_rejects_unknown_and_limo(client):
+    assert client.post("/runs/nope/analyze", json={}, headers=AUTH).status_code == 404
+    assert client.post("/runs/limo_run/analyze", json={}, headers=AUTH).status_code == 400
+    assert client.post("/runs/pending_run/analyze", json={}).status_code == 401

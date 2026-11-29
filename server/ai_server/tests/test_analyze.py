@@ -326,3 +326,11 @@ def test_no_evidence_keeps_claude_without_tools(make_client):
     client.post("/analyze", json=body(), headers=AUTH)
     args = claude.calls[0]["args"]
     assert args[args.index("--tools") + 1] == "" and "--allowedTools" not in args
+
+
+def test_force_claude_skips_ollama(make_client):
+    client, ollama, claude = make_client([result()])
+    data = client.post("/analyze", json=body(force_claude=True), headers=AUTH).json()
+    assert data["source"] == "claude_code" and data["escalation_reasons"] == ["USER_REQUEST"]
+    assert ollama.calls == 0 and len(claude.calls) == 1
+    assert data["attempts"][0]["skipped"] is True

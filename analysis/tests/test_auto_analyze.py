@@ -55,11 +55,11 @@ def test_prompt_only_and_broken_log_never_raise(run, tmp_path):
 
 def test_worker_marks_done_or_failed(run, monkeypatch):
     import analysis.analyze as AN
-    monkeypatch.setattr(AN, "analyze", lambda d, offer_fix: {"source": "ollama", "needs_review": True})
+    monkeypatch.setattr(AN, "analyze", lambda d, offer_fix, force_claude=False: {"source": "ollama", "needs_review": True})
     assert A.worker(run) == 0
     st = A.read_status(run)
     assert st["state"] == "done" and st["source"] == "ollama" and st["needs_review"] is True
-    monkeypatch.setattr(AN, "analyze", lambda d, offer_fix: {"source": None, "overall_assessment": "근거 부족: 연결"})
+    monkeypatch.setattr(AN, "analyze", lambda d, offer_fix, force_claude=False: {"source": None, "overall_assessment": "근거 부족: 연결"})
     assert A.worker(run) == 1 and A.read_status(run)["state"] == "failed"
 
 

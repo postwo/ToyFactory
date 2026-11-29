@@ -120,6 +120,43 @@ def list_runs(runs_dir: Path) -> list[dict]:
     return sorted(items, key=lambda i: i["updated_at"] or "", reverse=True)
 
 
+class RunBusy(RuntimeError):
+    pass
+
+
+ANALYZING_STALE_S = 900   # 이보다 오래 analyzing 이면 작업이 죽은 것으로 보고 다시 시작을 허락한다
+
+
+def start_analysis(runs_dir: Path, name: str, *, claude: bool, python: str, repo_root: Path, self_url: str) -> dict:
+    """백그라운드로 다시 분석한다 (analysis.auto_analyze --worker. fr5_run end 자동 분석과 같은 작업).
+    로그를 다시 읽어 요약·프롬프트·증거 사진을 새로 만든 뒤 이 AI 서버의 /analyze 로 보낸다.
+    지금은 FR5 실행만 (LIMO rosbag 은 터미널의 analysis.analyze)."""
+    import subprocess
+    import time
+
+    if not RUN_NAME_RE.match(name) or not _is_run(runs_dir / name):
+        raise RunNotFound(name)
+    run_dir = (runs_dir / name).resolve()
+    if not (run_dir / "fr5_log" / "meta.json").is_file():
+        raise ValueError("FR5 실행만 대시보드에서 다시 분석할 수 있습니다 (LIMO 는 터미널: python3 -m analysis.analyze)")
+    status_path = run_dir / "results" / "status.json"
+    status = _json(status_path) or {}
+    if status.get("state") == "analyzing" and time.time() - status_path.stat().st_mtime < ANALYZING_STALE_S:
+        raise RunBusy("이미 분석 중입니다")
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    new = {"state": "analyzing", "updated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+           "prompt": "prompts/cause_prompt.txt", "requested": "claude" if claude else "auto", "by": "dashboard"}
+    status_path.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 분석 전용 venv 로 돈다 (python 인자). ROS 경로는 빼서 venv 라이브러리를 가리지 않게 한다.
+    env = {k: v for k, v in __import__("os").environ.items() if k not in ("PYTHONPATH", "AMENT_PREFIX_PATH")}
+    env["GLR_AI_URL"] = self_url
+    log = open(run_dir / "results" / "auto_analyze.log", "a", encoding="utf-8")
+    subprocess.Popen([python, "-m", "analysis.auto_analyze", str(run_dir), "--worker", *(["--claude"] if claude else [])],
+                     cwd=repo_root, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                     start_new_session=True)
+    return new
+
+
 EVIDENCE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.jpe?g$")
 
 

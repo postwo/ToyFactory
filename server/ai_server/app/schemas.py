@@ -56,7 +56,13 @@ class AnalyzeRequest(BaseModel):
     # 증거 사진 [{path, caption}]: runs/<실행>/evidence/*.jpg. Claude Code 로 넘길 때만 그 사진들을 읽게 한다.
     evidence: list[dict] = Field(default_factory=list)
     no_escalate: bool = False   # 시험: Claude Code 로 넘기지 않고 넘김 기록(연속 원인)에도 남기지 않는다
+    force_claude: bool = False  # 사람이 대시보드에서 "Claude로 분석" 을 눌렀다: Ollama 를 건너뛰고 Claude Code 로
     robot_busy: bool = False
+
+
+class RerunRequest(BaseModel):
+    """대시보드 "다시 분석" / "Claude로 분석" (POST /runs/{name}/analyze)"""
+    claude: bool = False
 
 
 class Attempt(BaseModel):
