@@ -22,6 +22,8 @@ CONVENTIONS.md 5.2절에 따라 장비마다 다른 값(토픽, 경로)은 소�
   FR5_YOLO_CONF            YOLO 신뢰도 기준
   FR5_LOCATE_DEPTH_FRAMES  locate_yolo --once 가 중앙값에 쓰는 깊이 장수
   FR5_LOCATE_LIVE_FRAMES   locate_yolo 실시간 화면이 쓰는 깊이 장수
+  FR5_BOX_ROI              키트박스 영역 'x,y;x,y;...' (화면 폭·높이 비율). 밖의 검출은 버린다
+  FR5_BOX_ROI_POSE         이 영역을 잰 보는 자세 이름. 다른 자세에서는 거르지 않는다
   FR5_CARD_NEED            card_to_skewer: 같은 카드가 이만큼 확정되면 결과로 쓴다
   FR5_CARD_TIMEOUT_S       card_to_skewer: 이 안에 못 정하면 실패 [초]
   FR5_SKEWER_RECIPES       과일별 꼬치 자세 YAML (C++ skewer_tool 과 같은 변수)
@@ -75,6 +77,9 @@ class VisionSettings:
     yolo_conf: float = 0.4
     locate_depth_frames: int = 15
     locate_live_frames: int = 5
+    # 11-29 scan_limo 화면에서 잰 값. LIMO 정차 위치나 scan_limo 를 바꾸면 다시 잰다
+    box_roi: str = "0.180,0.525;0.699,0.628;0.691,0.833;0.176,0.729"
+    box_roi_pose: str = "scan_limo"
     card_need: int = 3
     card_timeout_s: float = 15.0
     skewer_recipes: Path = _HERE.parent / "manipulator" / "config" / "skewer_recipes.yaml"
@@ -103,6 +108,8 @@ class VisionSettings:
             yolo_conf=_env_float("FR5_YOLO_CONF", d.yolo_conf),
             locate_depth_frames=_env_int("FR5_LOCATE_DEPTH_FRAMES", d.locate_depth_frames),
             locate_live_frames=_env_int("FR5_LOCATE_LIVE_FRAMES", d.locate_live_frames),
+            box_roi=os.environ.get("FR5_BOX_ROI") or d.box_roi,
+            box_roi_pose=os.environ.get("FR5_BOX_ROI_POSE") or d.box_roi_pose,
             card_need=_env_int("FR5_CARD_NEED", d.card_need),
             card_timeout_s=_env_float("FR5_CARD_TIMEOUT_S", d.card_timeout_s),
             skewer_recipes=Path(os.environ.get("FR5_SKEWER_RECIPES") or d.skewer_recipes),

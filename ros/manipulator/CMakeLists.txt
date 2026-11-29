@@ -57,6 +57,13 @@ target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options ya
 # 카메라가 필요한 packing_alignment_preview·packing_tool 은 빠진다.
 add_subdirectory(src/packing)
 
+# 카메라 보정 삽입(insert_tool). OpenCV 가 없으면 빼고 빌드한다.
+enable_testing()
+find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs videoio)
+if(OpenCV_FOUND)
+  add_subdirectory(src/insert)
+endif()
+
 foreach(tool gripper_tool pose_tool nudge_tool pick_tool tray_pick_tool skewer_tool)
   add_executable(${tool} tools/${tool}.cpp)
   target_compile_options(${tool} PRIVATE -Wall -Wextra)

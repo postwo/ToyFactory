@@ -100,3 +100,16 @@
 | 해결 판단 근거 | PC 2 도메인 1 에서 20초 수신: 29.3 Hz, 장당 약 301 KB, 약 70 Mbps. 받은 한 장이 손목 카메라 화면인 것을 확인했다. 대시보드 화면 표시는 확인하지 않았다. |
 | 남은 한계 | 1920x1080 이라 데이터양이 크고, 팀원이 쓰는 카메라를 구독하게 돼 같은 날 이 항목은 주석 처리했다. 영상이 필요하면 주석을 풀고 `domain_bridge` 를 다시 띄운다. |
 
+
+---
+
+## TS-INFRA-12 FR5 카메라 내부값(camera_info)이 서버 도메인에 안 옴
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MINOR / RESOLVED |
+| 증상 | 서버 도메인(1)에 FR5 손목 카메라 영상은 중계됐지만 `/fr5/real/camera/camera_info` 는 없었다. |
+| 원인 | **확인됨.** `~/toyfactory_run/domain_bridge.yaml` 에 camera_info 항목이 없었고, rosbridge 허용 목록에도 없었다. |
+| 해결 | `/camera/camera/color/camera_info`(87) → `/fr5/real/camera/camera_info`(1) 중계를 추가하고, rosbridge `topics_glob` 허용 토픽을 5개에서 23개로 늘렸다(11-29, 원본 `.bak_1129*`). |
+| 해결 판단 근거 | 도메인 1 에서 camera_info 수신(1280x720), 영상 6.0Hz 유지, rosbridge 매개변수에 토픽 확인. 웹(대시보드)에서의 수신은 확인하지 않았다. |
+| 남은 한계 | 허용 목록에 명령 토픽 `/operator_command` 가 포함됐고 방화벽이 꺼져 있어 같은 네트워크에서 발행할 수 있다(TS-INFRA-08). |
