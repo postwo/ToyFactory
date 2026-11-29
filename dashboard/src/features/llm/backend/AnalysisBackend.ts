@@ -10,8 +10,10 @@ export interface Timed<T> {
 export interface AnalysisBackend {
   analyze(run: RunRecord): Promise<Timed<AnalysisResult>>;
   escalate(run: RunRecord, result: AnalysisResult | null, reason: string): Promise<Timed<ClaudeReply>>;
-  askOllama(run: RunRecord, question: string): Promise<Timed<string>>;
-  askClaude(run: RunRecord, question: string): Promise<Timed<ClaudeReply>>;
+  /** context: 앞서 이 실행에 대해 오간 대화 (Ollama·Claude Code 공통, model/conversation.ts). 없으면 빈 글 */
+  askOllama(run: RunRecord, question: string, context?: string): Promise<Timed<string>>;
+  /** context: Claude Code 가 아직 못 본 대화 (Ollama 와 오간 것). 없으면 빈 글 */
+  askClaude(run: RunRecord, question: string, context?: string): Promise<Timed<ClaudeReply>>;
   approvePlan(run: RunRecord): Promise<Timed<ClaudeReply>>;
 }
 

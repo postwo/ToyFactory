@@ -97,5 +97,5 @@ class AnalyzeResponse(BaseModel):
 class ChatRequest(BaseModel):
     """대시보드 Claude Code 탭 질문 (POST /chat)"""
     run: str = Field(min_length=1, max_length=128)
-    message: str = Field(min_length=1, max_length=4000)
+    message: str = Field(min_length=1, max_length=12000)   # 질문 + Claude 가 못 본 Ollama 쪽 앞 대화 (대시보드가 붙임)
     session_id: str | None = Field(default=None, max_length=64)

@@ -14,6 +14,7 @@ import { FAILED_RUNS } from '../model/failedRuns';
 import { Messages } from '../model/messages';
 import { APPROVAL_MESSAGE } from '../model/prompts';
 import { RunRecord, type RunView } from '../model/RunRecord';
+import { formatTurns, turnsOf, unseenByClaude } from '../model/conversation';
 import { toFailedRun } from '../model/storedRuns';
 import type { AnalysisResult, Backend, FailedRun, NewThreadMessage, Route, StoredRunDetail, ThreadMessage } from '../model/types';
 
@@ -47,6 +48,9 @@ export interface LlmState {
 }
 
 const POLL_MS = 3000;
+/** 질문과 함께 보내는 앞 대화 글자 수 한도. Ollama 는 컨텍스트(num_ctx)가 작아 짧게, Claude 는 AI 서버 한도(12000) 안에서 */
+const OLLAMA_CONTEXT_CHARS = 6000;
+const CLAUDE_CONTEXT_CHARS = 7000;
 const RERUN_TIMEOUT_MS = 10 * 60 * 1000;
 
 const MESSAGES = {
@@ -229,15 +233,20 @@ export class LlmService {
     const index = this.state.current, run = this.records[index];
     if (!question || !run) return;
     const to: Backend = this.state.route === 'auto' ? (run.session ? 'claude' : 'ollama') : this.state.route;
+    // 두 탭이 같은 대화를 이어서 보게: 지금까지의 질문·답변을 함께 보낸다 (Claude 는 못 본 것만)
+    const turns = turnsOf(this.state.threads[index] ?? []);
+    const context = to === 'ollama'
+      ? formatTurns(turns, OLLAMA_CONTEXT_CHARS)
+      : formatTurns(unseenByClaude(turns, run.session !== null), CLAUDE_CONTEXT_CHARS);
     this.append(index, { kind: 'user', to, text: question });
     if (to === 'ollama') {
       await this.askBackend(index, 'Ollama', '응답 실패', '', async () => {
-        const { value, ms } = await this.backend.askOllama(run, question);
+        const { value, ms } = await this.backend.askOllama(run, question, context);
         return { kind: 'ollama', markdown: value, ms, model: this.settings.model };
       });
     } else {
       await this.askBackend(index, 'Claude Code', '응답 실패', '', async () => {
-        const { value, ms } = await this.backend.askClaude(run, question);
+        const { value, ms } = await this.backend.askClaude(run, question, context);
         run.session = value.session ?? run.session;   // 다음 질문은 같은 대화로 이어간다
         return Messages.claude(value, ms);
       });
