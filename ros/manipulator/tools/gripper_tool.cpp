@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <iostream>
 
+#include "tool_main.hpp"
 #include "command_line.hpp"
 #include "gripper_controller.hpp"
 #include "robot_session.hpp"
@@ -104,7 +105,7 @@ class GripperTool {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+FR5_TOOL_MAIN(gripper_tool) {
   fr5::CommandLine cli;
   cli.AddValue("ip", "로봇 컨트롤러 IP", "FR5_IP", "")
       .AddValue("index", "그리퍼 번호 0~15 (이 장비는 1)", "FR5_GRIPPER_INDEX", "-1")

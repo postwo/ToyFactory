@@ -140,8 +140,13 @@ RunLogger& RunLogger::Get() {
   return logger;
 }
 
-RunLogger::RunLogger() {
-  tool_ = program_invocation_short_name ? program_invocation_short_name : "fr5_tool";
+RunLogger::RunLogger() { Configure(program_invocation_short_name ? program_invocation_short_name : "fr5_tool"); }
+
+void RunLogger::Configure(const std::string& tool) {
+  tool_ = tool;
+  active_ = false;
+  log_dir_.clear();
+  started_epoch_ = 0.0;
 
   std::string run_dir = EnvOr("GLR_RUN_DIR", "");
   if (run_dir.empty()) {

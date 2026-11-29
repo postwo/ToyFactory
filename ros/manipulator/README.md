@@ -24,6 +24,7 @@ tools/                    얇은 실행 파일 (명령 해석만 한다)
   pick_tool.cpp           과일 집기·운반·내려놓기
   packing_tool.cpp        패킹 기준 저장, 하강·촬영·밀림 판정
   skewer_tool.cpp         잡은 과일을 꼬챙이에 넣고 놓기. 집기는 tray_pick_tool 을 실행해 맡긴다 (plan·check 후 단계별 실행)
+  fr5_server.cpp          상주 서버: 한 번 접속해 두고 pose/nudge/tray_pick/gripper 도구를 같은 접속으로 실행
 ```
 
 ## 빌드
@@ -130,6 +131,20 @@ python3 analysis/analyze.py runs/<실행 폴더>                       # Ollama 
   SDK 가 받아 둔 실시간 상태를 복사해 읽을 뿐이라 컨트롤러에 명령을 더 보내지 않는다.
 - 실행 폴더는 `GLR_RUN_DIR`(폴더 직접) 또는 `GLR_RUNS_DIR`(실행 모음 폴더)로 바꿀 수 있다.
 - 기록 코드를 받은 뒤에는 다시 빌드해야 기록된다 (`cmake --build build`).
+
+## 상주 서버 (`fr5_server`)
+
+도구를 실행할 때마다 SDK 접속(`RPC`)에 약 4 초가 걸린다 (SDK 안에서 2 초 대기 + 끊을 때 0.5 초 이상).
+키팅처럼 도구를 여러 번 부르는 흐름은 `fr5_server` 를 켜 두고 같은 접속으로 부른다.
+
+- `pose_tool`, `nudge_tool`, `tray_pick_tool`, `gripper_tool` 의 소스를 그대로 넣어 빌드한다
+  (`FR5_SERVER_BUILD` 에서 각 도구의 `main` 이 `<도구>_main` 이 된다: `src/tool_main.hpp`).
+  그래서 동작, 출력, 실행 로그는 도구를 따로 실행할 때와 같다.
+- 로컬 소켓 `FR5_SERVER_SOCK` (기본 `/tmp/fr5_server_<uid>.sock`). 요청마다 단계 변수(`GLR_STEP` 등)를 같이 보내고,
+  서버는 명령마다 실행 폴더를 다시 찾는다. 통신이 끊겼으면 다음 명령 전에 다시 접속한다.
+- 로봇은 한 곳에서만 접속할 수 있다. 서버가 켜져 있는 동안 도구를 따로 실행하면 접속에 실패한다.
+- 키팅(`ros/vision/kitting/run_kitting.py`)이 시작할 때 켜고 끝날 때 끈다. Python 쪽 창구는 `ros/vision/kitting/fr5_client.py`.
+- 직접 켜기: `./build/fr5_server` (이 폴더에서, `.env` 를 불러온 셸). 끄기: Ctrl+C.
 
 ## 사용
 

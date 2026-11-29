@@ -44,6 +44,7 @@ sys.path.insert(0, str(VISION))
 sys.path.insert(0, str(HERE))
 
 import box_correct as B  # noqa: E402
+import fr5_client  # noqa: E402  (상주 서버가 켜져 있으면 그쪽으로, 아니면 도구를 따로 실행)
 import runlog  # noqa: E402
 import find_items as F  # noqa: E402
 from handeye import HandEye, rpy_to_matrix  # noqa: E402
@@ -120,7 +121,7 @@ def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
     print(f"  $ {' '.join(cmd[0:1]).split('/')[-1]} {' '.join(cmd[1:])}")
     env = runlog.env(step)
     for attempt in range(3):
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=TOOLS.parent, env=env)   # taught_poses.csv 는 manipulator 기준
+        r = fr5_client.run([args[0]] + cmd[1:], env=env)   # 따로 실행할 때 cwd 는 manipulator (taught_poses.csv 기준)
         out = r.stdout + r.stderr
         # FR5 연결이 가끔 끊긴다 (2026-11-26 하루 3번, RPC=-2). 움직이기 전에 연결부터 실패했을 때만 다시 시도한다.
         if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < 2:
@@ -150,7 +151,7 @@ def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
 def read_tcp(tries: int = 3):
     """FR5 연결이 가끔 끊긴다 (2026-11-26: RPC=-2). 1 초 간격으로 다시 시도한다."""
     for i in range(tries):
-        out = subprocess.run([str(TOOLS / "pose_tool"), "show"], capture_output=True, text=True, cwd=TOOLS.parent).stdout
+        out = fr5_client.run(["pose_tool", "show"]).stdout
         m1 = re.search(r"TCP 위치 \[mm\]: x (\S+), y (\S+), z (\S+)", out)
         m2 = re.search(r"TCP 자세 \[deg\]: rx (\S+), ry (\S+), rz (\S+)", out)
         if m1 and m2:
@@ -161,7 +162,7 @@ def read_tcp(tries: int = 3):
 
 def read_joints(tries: int = 3):
     for i in range(tries):
-        out = subprocess.run([str(TOOLS / "pose_tool"), "show"], capture_output=True, text=True, cwd=TOOLS.parent).stdout
+        out = fr5_client.run(["pose_tool", "show"]).stdout
         m = re.search(r"관절 \[deg\]\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", out)
         if m:
             return [float(v) for v in m.groups()]
@@ -174,7 +175,7 @@ def reachable(x: float, y: float, z: float, yaw: float) -> bool:
     cmd = [str(TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={VERTICAL_RX}",
            "--ary=0", f"--arz={yaw:.2f}", f"--min-z={B.FLOOR_Z + 2:.0f}", "--max-travel=1000"]
     for _ in range(3):
-        out = subprocess.run(cmd, capture_output=True, text=True, cwd=TOOLS.parent)
+        out = fr5_client.run(["nudge_tool"] + cmd[1:])
         text = out.stdout + out.stderr
         if "역운동학 해: 있음" in text:
             return True

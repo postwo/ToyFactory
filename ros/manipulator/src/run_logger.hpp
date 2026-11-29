@@ -40,6 +40,10 @@ class RunLogger {
   // 프로세스 하나에 하나. 처음 부를 때 실행 폴더를 찾는다.
   static RunLogger& Get();
 
+  // 실행 폴더와 도구 이름을 다시 정한다. 상주 서버(fr5_server)가 명령마다 부른다
+  // (서버가 켜져 있는 동안 실행이 시작·종료되고, 기록의 tool 은 서버가 아니라 부른 도구 이름이어야 한다).
+  void Configure(const std::string& tool);
+
   bool active() const { return active_; }
   // 실행 시작(meta.json 의 started_epoch) 기준 초.
   double Now() const;

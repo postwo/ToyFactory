@@ -59,6 +59,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 import face_check as FC  # noqa: E402
+import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
@@ -123,7 +124,7 @@ def tool(args: list[str], what: str, step: str, slot: int | None = None) -> str:
     print(f"  $ {args[0]} {' '.join(args[1:])}")
     env = runlog.env(step, slot=slot)
     for attempt in range(CONNECT_TRIES):    # 2026-11-29: 연결이 몇 초씩 끊겨 3번·2초로는 모자랐다 (4번 칸 그리퍼 열기)
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=P.TOOLS.parent, env=env)
+        r = FR.run([args[0]] + cmd[1:], env=env)
         out = r.stdout + r.stderr
         if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < CONNECT_TRIES - 1:
             print("    (연결 실패, 3 초 뒤 다시 시도)")
@@ -162,7 +163,7 @@ def move_to(x: float, y: float, z: float, rz: float, what: str, step: str, slot:
 def gripper_info() -> tuple[bool, int]:
     """(활성화 여부, 위치 [%] 100 = 열림). gripper_tool info 를 읽는다 (움직이지 않음)."""
     for _ in range(CONNECT_TRIES):
-        r = subprocess.run([str(P.TOOLS / "gripper_tool"), "info"], capture_output=True, text=True, cwd=P.TOOLS.parent)
+        r = FR.run(["gripper_tool", "info"])
         m = re.search(r"현재 위치 \[%\]\s*:\s*(-?\d+)", r.stdout)
         a = re.search(r"활성화 상태\s*:\s*오류 \d+, 상태 (\d+)", r.stdout)
         if m and a:
@@ -442,7 +443,7 @@ def reachable_pose(x: float, y: float, z: float, rx: float, ry: float, rz: float
     cmd = [str(P.TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={rx:.2f}",
            f"--ary={ry:.2f}", f"--arz={rz:.2f}", "--min-z=0", "--max-travel=1000"]
     for _ in range(CONNECT_TRIES):
-        out = subprocess.run(cmd, capture_output=True, text=True, cwd=P.TOOLS.parent)
+        out = FR.run(["nudge_tool"] + cmd[1:])
         text = out.stdout + out.stderr
         if "역운동학 해: 있음" in text:
             return True
@@ -650,6 +651,7 @@ def main() -> None:
     ap.add_argument("--cycle2", action="store_true", help="card_state.json 의 나중 꼬치 5개 (빈 박스가 돌아온 뒤)")
     ap.add_argument("--no-wait", action="store_true", help="--card: 이번 꼬치만 하고 끝낸다")
     ap.add_argument("--wait-timeout", type=float, default=1800.0, help="--card: LIMO 를 기다리는 최대 시간 [s]")
+    ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구를 매번 따로 실행한다 (느림)")
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
     a = ap.parse_args()
     if a.card and a.cycle2:
@@ -677,6 +679,12 @@ def main() -> None:
     logdir.mkdir(parents=True, exist_ok=True)
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
+    # FR5 상주 서버: 접속 한 번으로 이 실행 내내 도구를 부른다 (LIMO 기다리는 동안도 켜 둔다. 2026-11-29 사용자 결정).
+    # 켜지 못하면 도구를 따로 실행한다 (느리지만 같은 동작). --no-server 로 끌 수 있다.
+    server = None if a.no_server else FR.Server(logdir / "fr5_server.log")
+    if server:
+        print("FR5 서버 켜는 중")
+        server.start()
 
     def step(**kw):
         log["steps"].append({"t": time.strftime("%H:%M:%S"), **kw})
@@ -769,6 +777,8 @@ def main() -> None:
             fr5_run("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
         sys.exit(130)
     finally:
+        if server:
+            server.stop()
         step(stage="end", result=log["result"])
 
 
