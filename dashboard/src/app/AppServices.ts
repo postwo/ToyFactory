@@ -4,6 +4,7 @@ import { LlmService } from '../features/llm';
 import { createProcessServices, type ProcessServices } from '../features/process';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
 import { ThemePalette } from '../shared/theme/ThemePalette';
+import { CAMERAS, createReplayServices } from './replayServices';
 
 /** 앱 전체에서 한 번만 만드는 서비스 묶음(조립 지점) */
 export class AppServices {
@@ -12,6 +13,7 @@ export class AppServices {
   readonly unityCamera: CameraControl;
   readonly robotCameras: readonly RobotCamera[];
   readonly process: ProcessServices;
+  readonly replay: ReturnType<typeof createReplayServices>;
   private readonly rosbridge: RosbridgeClient;
   readonly llm: LlmService;
 
@@ -24,11 +26,11 @@ export class AppServices {
     this.unityVideo.start();
     this.unityCamera = new CameraControl(config.unityCamera, this.rosbridge);
     // 화면 위에서부터의 순서
-    this.robotCameras = [
-      this.createCamera('fr5', 'FR5 손목 카메라', config.fr5Camera),
-      this.createCamera('limo', 'LIMO 카메라', config.limoCamera),
-    ];
+    this.robotCameras = CAMERAS.map(({ id, title, config: key }) => this.createCamera(id, title, config[key]));
     this.process = createProcessServices({ config: config.process, rosbridge: this.rosbridge, search });
+    this.replay = createReplayServices(config, this.process, this.rosbridge);
+    // 첫 사건부터 녹화하려면 공정보다 먼저 시작합니다.
+    this.replay.recorder.start();
     this.process.start();
     if (unity.enabled) this.rosbridge.start();
     this.llm = new LlmService(config);
@@ -41,6 +43,8 @@ export class AppServices {
   }
 
   dispose(): void {
+    this.replay.controller.exit();
+    this.replay.recorder.stop();
     this.process.dispose();
     this.unityVideo.dispose();
     this.unityCamera.dispose();

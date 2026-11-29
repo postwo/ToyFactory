@@ -6,10 +6,19 @@ export interface TaskCardProps {
   readonly task: TaskView;
   readonly command: CommandStatus;
   readonly onCommand: (command: OperatorCommand) => void;
+  readonly replaying?: boolean;
 }
 
 /** 작업자가 지금 해야 할 일 */
-export function TaskCard({ task, command, onCommand }: TaskCardProps) {
+export function TaskCard({ task, command, onCommand, replaying = false }: TaskCardProps) {
+  // 지난 할 일에는 버튼을 두지 않습니다.
+  if (replaying) {
+    return (
+      <section className="p-task" aria-label="작업자 할 일">
+        <span>그때 작업자 할 일: {task.active ? task.title : '없음 · 자동 진행 중'}</span>
+      </section>
+    );
+  }
   const { action } = task;
   const waiting = action !== null && command.kind === 'waiting' && command.command === action.command;
   return (

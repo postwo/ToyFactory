@@ -1,0 +1,32 @@
+/* 도착한 시각들로 초당 장수를 셉니다. 영상 대신 함께 나오는 작은 camera_info 를 제한 없이 받아 셉니다. */
+
+export const FRAME_RATE = {
+  /** 이 시간(ms) 안에 온 것으로 계산 */
+  windowMs: 2000,
+  /** 이 시간(ms) 넘게 안 오면 끊김 */
+  staleMs: 1500,
+  /** 이보다 낮으면 경고 */
+  warnBelowFps: 15,
+} as const;
+
+/** waiting 받은 적 없음 · measuring 아직 셀 수 없음 · ok · low 기준 미만 · stopped 받다가 끊김 */
+export type FrameRateState = 'waiting' | 'measuring' | 'ok' | 'low' | 'stopped';
+
+export interface FrameRate {
+  readonly state: FrameRateState;
+  /** 셀 수 없으면 null */
+  readonly fps: number | null;
+}
+
+/** times 는 오래된 순서의 도착 시각(ms) */
+export function frameRate(times: readonly number[], now: number): FrameRate {
+  const last = times[times.length - 1];
+  if (last === undefined) return { state: 'waiting', fps: null };
+  if (now - last > FRAME_RATE.staleMs) return { state: 'stopped', fps: 0 };
+  const recent = times.filter((time) => now - time <= FRAME_RATE.windowMs);
+  const span = last - recent[0]!;
+  if (recent.length < 2 || span <= 0) return { state: 'measuring', fps: null };
+  // 장수가 아니라 간격의 수를 시간으로 나눠야 창의 가장자리에서 흔들리지 않습니다.
+  const fps = ((recent.length - 1) * 1000) / span;
+  return { state: fps < FRAME_RATE.warnBelowFps ? 'low' : 'ok', fps };
+}

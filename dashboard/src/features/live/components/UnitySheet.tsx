@@ -5,7 +5,7 @@ import { useCameraControl } from './CameraContext';
 import { useVideoFeed, useVideoState } from './VideoContext';
 
 /** 가운데 큰 칸: Unity 시뮬레이션 화면 */
-export function UnitySheet() {
+export function UnitySheet({ note }: { readonly note?: string }) {
   const feed = useVideoFeed();
   const state = useVideoState();
   const camera = useCameraControl();
@@ -16,6 +16,7 @@ export function UnitySheet() {
           초기 시점
         </button>
       )}
+      {note && <b className="unity-note">{note}</b>}
       <LinkStateBadge state={state} />
     </span>
   );

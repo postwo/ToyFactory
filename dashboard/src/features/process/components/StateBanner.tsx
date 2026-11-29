@@ -1,6 +1,6 @@
 import type { BannerView } from '../domain/viewModel';
 
-export function StateBanner({ banner }: { readonly banner: BannerView }) {
+export function StateBanner({ banner, replaying = false }: { readonly banner: BannerView; readonly replaying?: boolean }) {
   return (
     <section className={`p-banner kind-${banner.kind}`} aria-live="polite" aria-label="현재 상태">
       <div className="p-banner-main">
@@ -16,6 +16,7 @@ export function StateBanner({ banner }: { readonly banner: BannerView }) {
             <path d="M15 7.5a5 5 0 0 1 0 7M17.5 5a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
           </svg>
           <q>{banner.voice}</q>
+          {replaying && <small>그때 나간 음성 안내 · 재현 중에는 소리 꺼짐</small>}
         </div>
       )}
     </section>

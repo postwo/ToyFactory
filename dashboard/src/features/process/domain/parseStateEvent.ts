@@ -34,6 +34,17 @@ function parseJson(text: string): Fields | null {
   }
 }
 
+/** 사건을 받은 모양으로 되돌립니다. 녹화한 것을 재현할 때 같은 길로 다시 읽습니다. */
+export function toStateMessage(event: ProcessEvent): { data: string } {
+  const { code, round, fruit, gapMm, tiltDeg, stopErrorM, retry, itemNo } = event;
+  // 없는 값(undefined)은 JSON 에 적히지 않습니다.
+  return {
+    data: JSON.stringify({
+      code, round, fruit, gap_mm: gapMm, tilt_deg: tiltDeg, stop_error_m: stopErrorM, retry, item_no: itemNo,
+    }),
+  };
+}
+
 /** 읽을 수 없거나 모르는 코드면 null */
 export function parseStateEvent(message: unknown, receivedAt: number): ProcessEvent | null {
   if (!isObject(message) || typeof message.data !== 'string') return null;

@@ -21,9 +21,10 @@ export interface TopBarProps {
   /** 없으면 엔지니어 모드 버튼을 숨깁니다. */
   readonly onEngineer?: (on: boolean) => void;
   readonly controls: ReactNode;
+  readonly tools?: ReactNode;
 }
 
-export function TopBar({ round, elapsed, demo, engineer, onEngineer, controls }: TopBarProps) {
+export function TopBar({ round, elapsed, demo, engineer, onEngineer, controls, tools }: TopBarProps) {
   return (
     <header className="p-card p-top">
       <div className="p-ident">
@@ -36,6 +37,7 @@ export function TopBar({ round, elapsed, demo, engineer, onEngineer, controls }:
       <Readout label="라운드" value={`${round} / 2`} />
       <Readout label="경과" value={elapsed} />
       <div className="p-grow" />
+      {tools}
       {onEngineer && (
         <button type="button" className="p-btn toggle" aria-pressed={engineer} onClick={() => onEngineer(!engineer)}>
           <span className="p-knob" aria-hidden="true" />

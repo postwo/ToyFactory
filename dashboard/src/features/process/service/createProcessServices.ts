@@ -1,22 +1,41 @@
 import type { ProcessConfig } from '../../../config/env';
 import { systemClock, type Clock } from '../../../shared/lib/clock';
+import {
+  latencyReading, lineReading, parseHealth, parseLineError, type HealthSample, type LineSample,
+} from '../domain/metrics';
+import { receptionTopics } from '../domain/reception';
 import { browserTimers, type Timers, type TopicSink, type TopicSource } from '../../../shared/rosbridge';
 import { CardStore } from './CardStore';
-import { DemoRobot, demoName, DemoSafetyServer, type DemoName } from './demo';
+import { DemoClock, DemoRobot, demoName, DemoSafetyServer, demoTwinName, type DemoName } from './demo';
+import { FrameRateMonitor } from './FrameRateMonitor';
+import { MetricMonitor } from './MetricMonitor';
 import { MainServerClient, type SafetyServer } from './MainServerClient';
 import { MotionMonitor } from './MotionMonitor';
 import { OperatorCommander } from './OperatorCommander';
 import { ProcessStore } from './ProcessStore';
+import { ReceptionMonitor } from './ReceptionMonitor';
 import { SafetyController } from './SafetyController';
+import { TimelineRecorder } from './TimelineRecorder';
+import { TwinMonitor } from './TwinMonitor';
 
 export interface ProcessServices {
   /** 데모가 아니면 null */
   readonly demo: DemoName | null;
+  /** 이 묶음이 신호를 받는 통로(실제 연결 또는 데모) */
+  readonly transport: TopicSource & TopicSink;
+  /** 재현 화면이면 지금의 실시간 공정, 실시간 화면이면 null */
+  readonly liveStore: ProcessStore | null;
   readonly store: ProcessStore;
   readonly commander: OperatorCommander;
   readonly safety: SafetyController;
   readonly motion: MotionMonitor;
   readonly card: CardStore;
+  readonly twin: TwinMonitor;
+  readonly reception: ReceptionMonitor;
+  readonly cameraRate: FrameRateMonitor;
+  readonly lineError: MetricMonitor<LineSample>;
+  readonly latency: MetricMonitor<HealthSample>;
+  readonly timeline: TimelineRecorder;
   /** 경과 시간을 그릴 때도 같은 시계를 씁니다. */
   readonly clock: Clock;
   start(): void;
@@ -32,14 +51,19 @@ export interface ProcessDependencies {
   readonly server?: SafetyServer;
   readonly clock?: Clock;
   readonly timers?: Timers;
+  /** 녹화를 다시 보여 주는 묶음이면 true. 새 기록을 만들거나 서버에 묻지 않습니다. */
+  readonly replay?: boolean;
 }
 
 /** 공정 관제에 필요한 객체를 한곳에서 조립합니다. */
 export function createProcessServices({
-  config, rosbridge, search, server, clock = systemClock, timers = browserTimers,
+  config, rosbridge, search, server, clock: baseClock = systemClock, timers = browserTimers, replay = false,
 }: ProcessDependencies): ProcessServices {
   const demo = demoName(search);
-  const robot = demo === null ? null : new DemoRobot({ state: config.stateTopic, command: config.commandTopic, card: config.cardTopic }, timers);
+  // 데모는 지난 사건에 지난 시각을 찍어야 타임라인이 보입니다.
+  const demoClock = demo === null ? null : new DemoClock(baseClock);
+  const clock: Clock = demoClock ?? baseClock;
+  const robot = demo === null ? null : new DemoRobot({ state: config.stateTopic, command: config.commandTopic, card: config.cardTopic, twin: config.twinTopic }, timers);
   const transport = robot ?? rosbridge;
   const realServer = server ?? new MainServerClient(config.mainServerPath, config.requestTimeoutMs);
 
@@ -50,26 +74,76 @@ export function createProcessServices({
   const motion = new MotionMonitor(rosbridge, { odometry: config.odometryTopic, joints: config.jointStatesTopic }, clock, timers);
 
   const card = new CardStore(transport, config.cardTopic, store);
+  // 재현에서는 녹화에 이미 있는 동기화 사건을 다시 만들면 두 번 남습니다.
+  const twinLog = replay ? { record: () => undefined } : store;
+  const twin = new TwinMonitor(transport, config.twinTopic, twinLog, clock, timers);
+  const topics = receptionTopics({
+    command: config.commandTopic, jointStates: config.jointStatesTopic, odometry: config.odometryTopic,
+    lineError: config.lineErrorTopic,
+  });
+  const reception = new ReceptionMonitor(transport, topics, clock, timers);
+  const timeline = new TimelineRecorder(store);
+  const cameraRate = new FrameRateMonitor(transport, config.cameraInfoTopic, clock, timers);
+  const lineError = new MetricMonitor(
+    transport, { topic: config.lineErrorTopic, type: 'limo_msgs/LineError', throttleMs: 100 },
+    { parse: parseLineError, read: lineReading }, clock, timers,
+  );
+  const latency = new MetricMonitor(
+    transport, { topic: config.cameraHealthTopic, type: 'glr_interfaces/Health', throttleMs: 0 },
+    { parse: parseHealth, read: latencyReading }, clock, timers,
+  );
+  let stopDemoFeeds: Array<() => void> = [];
 
   return {
     demo,
+    transport,
+    liveStore: null,
     store,
     commander,
     safety,
     motion,
     card,
+    twin,
+    reception,
+    timeline,
+    cameraRate,
+    lineError,
+    latency,
     clock,
     start() {
       store.start();
       card.start();
       motion.start();
-      if (demo === null) void safety.sync();
-      else robot?.play(demo);
+      twin.start();
+      reception.start();
+      timeline.start();
+      cameraRate.start();
+      lineError.start();
+      latency.start();
+      if (demo === null) {
+        if (!replay) void safety.sync();
+      } else if (robot) {
+        robot.play(demo, demoClock ?? undefined);
+        const twinName = demoTwinName(search);
+        stopDemoFeeds = [
+          robot.playTwin(twinName), robot.playHeartbeats(topics, twinName),
+          robot.playCameraInfo(config.cameraInfoTopic, twinName),
+          robot.playMetrics(config.lineErrorTopic, config.cameraHealthTopic),
+        ];
+      }
     },
     dispose() {
       store.stop();
       card.stop();
       motion.stop();
+      twin.stop();
+      reception.stop();
+      timeline.stop();
+      cameraRate.stop();
+      lineError.stop();
+      latency.stop();
+      stopDemoFeeds.forEach((stop) => stop());
+      stopDemoFeeds = [];
       commander.dispose();
     },
   };

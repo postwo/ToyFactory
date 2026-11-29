@@ -9,6 +9,8 @@ export const EVENT_CODES = [
   'LOADED', 'DRIVING', 'ARRIVED', 'LID_OPEN',
   'MATCH_FAIL', 'MATCH_OK', 'SKEWERING', 'ITEM_SKEWERED', 'ALL_SKEWERED', 'DONE',
   'PERSON_STOP', 'PERSON_CLEARED', 'OPERATOR_PAUSE', 'OPERATOR_RESUME', 'ESTOP_BUTTON',
+  // 로봇이 아니라 대시보드가 /twin/metrics 를 보고 남깁니다.
+  'TWIN_LAG', 'TWIN_STALE',
 ] as const;
 
 export type EventCode = (typeof EVENT_CODES)[number];

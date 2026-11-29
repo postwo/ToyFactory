@@ -32,30 +32,6 @@ export function activeRule(state: ProcessState): number | null {
   return null;
 }
 
-export const METRICS = [
-  { label: '라인 오차', hint: '-1 왼쪽 … +1 오른쪽' },
-  { label: 'YOLO 지연', hint: '끊김 기준 1 s' },
-  { label: '웹캠', hint: 'fps · 15 미만 경고' },
-] as const;
-
-export interface ReceptionTopic {
-  readonly name: string;
-  /** 이 시간(초) 넘게 새 값이 없으면 끊김 */
-  readonly limitS: number;
-  readonly unityInput: boolean;
-}
-
-export const RECEPTION_TOPICS: readonly ReceptionTopic[] = [
-  { name: '/operator_command', limitS: 2.0, unityInput: false },
-  { name: '/detections', limitS: 1.0, unityInput: false },
-  { name: '/line_error', limitS: 0.5, unityInput: false },
-  { name: '/station', limitS: 0.5, unityInput: false },
-  { name: '/arm_status', limitS: 2.0, unityInput: false },
-  { name: '/fr5/joint_states', limitS: 1.0, unityInput: true },
-  { name: '/fr5/gripper_position', limitS: 1.0, unityInput: true },
-  { name: '/odometry/filtered', limitS: 1.0, unityInput: true },
-];
-
 export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   OPERATOR_START: '작업 시작',
   CARD_PARSED: '카드 인식 완료',
@@ -81,6 +57,8 @@ export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   OPERATOR_PAUSE: '작업자 정지',
   OPERATOR_RESUME: '작업 재개',
   ESTOP_BUTTON: '비상 정지',
+  TWIN_LAG: '동기화 지연 기준 초과',
+  TWIN_STALE: 'Unity 데이터 수신 끊김',
 };
 
 export interface LogRow {

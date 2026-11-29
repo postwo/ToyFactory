@@ -5,6 +5,7 @@ import { INITIAL_STATE, reduceProcess } from '../domain/processState';
 import { findCard } from '../domain/cards';
 import { activeRule, logRows, PRIORITY_RULES } from '../domain/engineer';
 import { FRUIT_IDS } from '../domain/events';
+import { receptionRow, receptionTopics } from '../domain/reception';
 import { qualityGates } from '../domain/gates';
 import { orderLines } from '../domain/orderView';
 import { stepCells } from '../domain/stepBar';
@@ -235,7 +236,9 @@ describe('엔지니어 패널', () => {
   });
 
   it('받는 곳이 없는 토픽은 정상이라고 하지 않는다', () => {
-    const html = renderToStaticMarkup(<ReceptionPanel />);
+    const topics = receptionTopics({ command: '/operator_command', jointStates: '/joints', odometry: '/odom' });
+    const rows = topics.map((topic) => receptionRow(topic, null, 0));
+    const html = renderToStaticMarkup(<ReceptionPanel rows={rows} connection="open" />);
 
     expect(html).not.toContain('정상');
     expect(html).not.toContain('/hand_action');
