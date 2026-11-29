@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from box_roi import BoxRoi  # noqa: E402
 from camera_session import CameraSession  # noqa: E402
 from depth_analysis import median_depth  # noqa: E402
 from detect_fruits import ScanDetector  # noqa: E402
@@ -202,3 +203,19 @@ def test_card_order_stops_at_first_fruit_without_taught_pose():
     assert split_ready(["grape", "lemon", "orange"], recipes, 1) == (["grape"], ["lemon"])
     assert split_ready(["orange", "grape"], recipes, 2) == (["orange"], ["grape"])
     assert split_ready(["orange", "grape"], recipes, 1) == (["orange", "grape"], [])
+
+
+def test_box_roi_drops_detections_outside_kitbox():
+    roi = BoxRoi.parse(VisionSettings().box_roi)
+    # 11-29 scan_limo 화면(1280x720)의 검출 박스: 과일 5개는 안, 흰 판·박스 뒤 부품은 밖
+    fruits = [(285, 399, 385, 501), (428, 398, 516, 513), (532, 429, 624, 523), (654, 435, 738, 533), (764, 457, 858, 554)]
+    outside = [(0, 486, 88, 718), (592, 378, 710, 432)]
+    assert all(roi.contains(b, 1280, 720) for b in fruits)
+    assert not any(roi.contains(b, 1280, 720) for b in outside)
+    assert roi.contains(tuple(v * 1.5 for v in fruits[0]), 1920, 1080)   # 해상도가 달라도 같다
+
+
+@pytest.mark.parametrize("text", ["", "0.1,0.2;0.3,0.4", "0,0;2,0;1,1", "a,b;c,d;e,f"])
+def test_box_roi_rejects_bad_text(text):
+    with pytest.raises(ValueError):
+        BoxRoi.parse(text)

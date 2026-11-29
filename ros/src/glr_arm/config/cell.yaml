@@ -1,0 +1,25 @@
+# 작업 셀 값. 좌표는 base_link 기준 [m]. plan_pick 이 읽는다.
+# '추정' 표시가 있는 값은 실측하지 않았다. 실물을 움직이기 전에 재서 바꾼다.
+plan_pick:
+  ros__parameters:
+    # 장애물. 상자는 [중심 x, y, z, 크기 x, y, z]
+    table_top_z: -0.070                 # 추정
+    # LIMO 몸체·적재면: 과일이 놓인 바닥 높이까지 막는다. 키트박스 칸막이는 넣지 않았다 (손가락이 칸 사이로 들어감)
+    limo_box: [-0.490, -0.630, -0.0125, 0.220, 0.300, 0.115]   # 윗면 z 0.045 추정, 위치는 카메라 좌표 기준 추정
+    # 꼬챙이 2개: [x, y, 윗끝 z]. x, y 는 skewer1/2_entry 의 TCP, 윗끝 높이는 추정
+    skewer1: [-0.695, -0.241, 0.200]
+    skewer2: [-0.706, -0.063, 0.200]
+    skewer_radius: 0.015                # 막대 반지름 5 mm 에 여유를 더함
+
+    # 시작 자세: scan_limo 의 관절값 [deg] (ros/manipulator/taught_poses.csv, 11-29)
+    start_joints_deg: [-123.995, -140.114, -23.833, -97.759, 80.617, 55.436]
+
+    # 과일 위치 [x, y]: scan_limo 에서 locate_yolo 가 낸 값 (11-29 14:11). 손목 카메라 좌표는 11~14 mm 틀릴 수 있다
+    fruit_names: [kiwi, dragonfruit, watermelon, lemon, grape]
+    fruit_xy: [-0.4946, -0.5486, -0.4948, -0.5940, -0.4938, -0.6301, -0.4926, -0.6705, -0.4925, -0.7127]
+
+    # 집기: TCP 자세는 grasp_blueberry_kitbox (11-28) 를 따른다. TCP 는 손가락 끝보다 16.5 mm 아래다
+    grasp_z: 0.084
+    grasp_rpy_deg: [-178.0, 2.9, -175.8]
+    approach_height: 0.100              # 집는 높이보다 이만큼 위에서 수직으로 내려간다
+    velocity_scaling: 0.1

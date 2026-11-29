@@ -11,6 +11,7 @@
   ~/venvs/yolo/bin/python locate_yolo.py --pose scan_workbox --once                     # 한 번 찍고 종료
   ~/venvs/yolo/bin/python locate_yolo.py --pose scan_workbox --file results/<태그>_color.png   # 저장한 사진
 
+--pose 가 FR5_BOX_ROI_POSE(기본 scan_limo)면 키트박스 영역 밖의 검출은 버린다.
 좌표는 YOLO 박스 가운데 시선에서 잰 윗면 깊이의 점이다. 비스듬히 보면 실제 윗면 중심과 어긋날 수 있다.
 구멍이 보이면 hole_xyz 도 낸다. 깊이가 없는 박스는 결과에서 빠진다.
 결과: results/<태그>_yolo.json, _yolo.png
@@ -23,6 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from box_roi import BoxRoi
 from camera_server_path import ensure_camera_server_on_path
 from depth_analysis import median_depth
 from handeye import HandEye
@@ -43,7 +45,8 @@ WINDOW = "YOLO + 좌표 (q 종료, s 저장)"
 class YoloLocator:
     """컬러 + 정렬 깊이 한 장 → 과일별 로봇 좌표."""
 
-    def __init__(self, detector, hand_eye: HandEye, tcp_xyz, tcp_rpy, verifier, policy) -> None:
+    def __init__(self, detector, hand_eye: HandEye, tcp_xyz, tcp_rpy, verifier, policy, roi=None) -> None:
+        self.roi = roi   # None 이면 화면 전체
         self.detector, self.he, self.xyz, self.rpy = detector, hand_eye, tcp_xyz, tcp_rpy
         self.verifier, self.policy = verifier, policy
 
@@ -54,6 +57,8 @@ class YoloLocator:
         pipeline = PerceptionPipeline(intrinsics, TcpInCamera(None), 0, self.detector, self.verifier, self.policy)
         out = []
         for d in pipeline.process(bgr, depth):
+            if self.roi and not self.roi.contains(d.extra["box"], bgr.shape[1], bgr.shape[0]):
+                continue
             hole = None
             if d.hole_visible:
                 hole = self._base(d.hole_pixel, d.hole_position_m[2] * 1000.0)
@@ -168,11 +173,12 @@ def main() -> None:
             ap.error("--file 은 <태그>_color.png 여야 합니다")
         scan = ScanStore(a.file.parent).load(a.file.name[:-len("_color.png")])
     cfg = default_config()
+    roi = BoxRoi.parse(settings.box_roi) if a.pose == settings.box_roi_pose else None
     detector = YoloDetector(a.weights or str(settings.yolo_weights), settings.yolo_conf)
 
     def make_locator(width: int) -> YoloLocator:
         return YoloLocator(detector, HandEye.load(settings.handeye_path, width=width), xyz, rpy,
-                           cfg.verifier(), cfg.policy())
+                           cfg.verifier(), cfg.policy(), roi)
 
     if scan:
         found = make_locator(scan.color.shape[1]).locate(scan.color, scan.depth)

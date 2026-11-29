@@ -1,0 +1,45 @@
+# 카메라 보정 삽입 설정 (insert_tool). 2026-11-29 실물에서 임시 스크립트로 성공한 값.
+# 여기에 없는 과일·꼬챙이는 실행하지 않는다. 카메라를 옮기면 jacobian·영역·hole_hint 를, 막대를 바꾸면 rod_x/y 를 다시 잰다.
+camera:
+  device: /dev/v4l/by-id/usb-VNV_ABKO_APC930_QHD_WEBCAM-video-index0
+  frame_file: /tmp/glr_webcam_latest.jpg   # ros/vision/webcam_view.py 가 쓰는 파일. 비우면 장치를 직접 연다
+  width: 1280
+  height: 720
+  focus: 52                   # 자동 초점 끄고 고정 (자동이면 막대 위치가 4 px 흔들렸다)
+heights: {travel: 230, hover: 150, lift_check: 105, align: 195}   # TCP z [mm]
+speeds: {line: 5, joint: 10, insert: 3, turn: 8}                  # [%]
+skewers:                      # 2번은 아직 재지 않았다
+  1:
+    rod_x: -689.67            # 구멍이 손목 축에 있을 때 꽂히는 TCP x, y
+    rod_y: -274.4
+    orientation_pose: skewer1_entry_watermelon
+    rotate_deg: 90
+    jacobian: [-1.83, -4.56, 2.29, -0.26]   # du/dx, du/dy, dv/dx, dv/dy [px/mm], z 195
+    tolerance_px: 2.0
+    contact_row: 438
+    max_deflection_px: 4.5    # 약 1 mm (사용자 허용)
+    max_step_mm: 2.0
+    max_total_mm: 6.0
+    max_residual_px: 3.0
+    rod_roi: [900, 520, 160, 196]
+    watch_roi: [945, 560, 90, 100]
+    still_roi: [100, 560, 90, 100]
+fruits:                       # grasp_tcp 의 x, y 는 놓인 자리마다 다르다. 실행 때 --x --y 로 준다
+  blueberry:                  # 꼭지 무늬. z 85 면 놓친다
+    grasp_tcp: [-477.0, -584.6, 80.0, -178.0, 2.9, -176.0]
+    travel_z: 230
+    reference_pose: grasp_blueberry_kitbox
+    hole_hint: [940, 344]
+    insert_steps: [188, 182, 176, 171, 167]
+  kiwi:                       # 연두 쐐기
+    grasp_tcp: [-472.3, -545.1, 85.0, -178.0, 2.9, -176.0]
+    travel_z: 230
+    reference_pose: grasp_blueberry_kitbox
+    hole_hint: [938, 375]
+    insert_steps: [188, 182, 176, 171]
+  dragonfruit:                # 흰 육면체. x 계산 방식으로는 아직 실행 전
+    grasp_tcp: [-480.6, -590.4, 85.0, -178.0, 2.9, -176.0]
+    travel_z: 230
+    reference_pose: grasp_blueberry_kitbox
+    hole_hint: [946, 369]
+    insert_steps: [188, 182, 176, 170]
