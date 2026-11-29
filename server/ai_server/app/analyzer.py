@@ -4,12 +4,14 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import logging
 import threading
 import time
 
 from app.claude_code_client import ClaudeCodeClient, ClaudeCodeError
-from app.escalation import ScenarioState, escalation_reasons
+from app.escalation import ScenarioState, escalation_reasons, review_reason
 from app.ollama_client import OllamaClient, OllamaError
 from app.rules import analyze_by_rules
 from app.schemas import AnalyzeRequest, AnalyzeResponse, Attempt
@@ -63,6 +65,33 @@ def _ms(start: float) -> int:
     return int((time.monotonic() - start) * 1000)
 
 
+MAX_EVIDENCE = 3
+
+
+def evidence_note(images: list[dict]) -> str:
+    """사진이 붙을 때 프롬프트 끝에 더하는 안내. 사진 쪽으로 판단을 끌지 않게 중립적으로 쓴다
+    (2026-11-29 시험: "반원 기둥이다" 처럼 모양을 먼저 말해 주면 민무늬 정면 사진도 반원이라고 답했다)."""
+    if not images:
+        return ""
+    lines = ["", "", "## 증거 사진 (이 메시지에 순서대로 붙어 있다)"]
+    lines += [f"- 사진 {i}: {img.get('caption', '')}" for i, img in enumerate(images, 1)]
+    if any(k in img.get("caption", "") for img in images for k in ("orient", "face")):
+        # 방향 확인 사진이 있을 때만 판단 기준을 준다 (놓기 단계 사진에는 넣지 않아 그쪽으로 끌지 않는다).
+        # 2026-11-29 시험: 이 기준이 없으면 오렌지 무늬 면 정면 사진을 보고도 VISION_POSE_ERROR 로 답했다.
+        lines += ["방향 확인(orient·face) 사진 기준: 그 자세는 그리퍼가 잡으려는 방향 그대로다. 잡을 재료의 카메라 정면에",
+                  "재료 그림(줄무늬 등)과 재료 모양 윤곽(반원·별·원 등)이 보이면 손가락이 무늬 면이 아니라 민무늬 면을 잡게 되어",
+                  "틀린 방향이고(FACE_MISJUDGED), 정면이 무늬 없는 네모난 옆면이면 방향은 맞다."]
+    lines += ["사진을 근거로 쓸 때는 먼저 사진에 실제로 보이는 것(재료, 카메라 정면에 보이는 면의 모양과 무늬, 칸과 재료의 위치)을",
+              "anomaly 나 explanation 에 그대로 적고, 그것이 요약과 맞을 때만 원인 근거로 쓴다.",
+              "사진과 요약으로 원인을 정할 수 없으면 evidence_sufficient 를 false 로 하고 어느 사진을 사람이 봐야 하는지 recommended_checks 에 적는다."]
+    return "\n".join(lines) + "\n"
+
+
+def _b64(images: list[dict]) -> list[str]:
+    import base64
+    return [base64.b64encode(Path(img["path"]).read_bytes()).decode() for img in images]
+
+
 class Analyzer:
     def __init__(self, cfg: dict, ollama: OllamaClient, claude: ClaudeCodeClient, state: ScenarioState):
         self.cfg = cfg
@@ -71,6 +100,8 @@ class Analyzer:
         self.state = state
         self.claude_cfg = cfg["claude_code"]
         self.analysis_cfg = cfg["analysis"]
+        from app.config import resolve_path
+        self.runs_dir = resolve_path(cfg.get("runs", {}).get("dir", "../../runs")).resolve()
 
     def run(self, req: AnalyzeRequest) -> AnalyzeResponse:
         attempts: list[Attempt] = []
@@ -81,8 +112,9 @@ class Analyzer:
             attempts.append(Attempt(stage="ollama", ok=False, skipped=True, error="로봇 동작 중이라 건너뜀"))
         else:
             start = time.monotonic()
+            images = self._evidence(req)
             try:
-                ollama_result = self.ollama.analyze(req.prompt)
+                ollama_result = self.ollama.analyze(req.prompt + evidence_note(images), _b64(images))
                 attempts.append(Attempt(stage="ollama", ok=True, latency_ms=_ms(start)))
             except OllamaError as exc:
                 ollama_error = str(exc)
@@ -94,8 +126,13 @@ class Analyzer:
             ollama_result, ollama_error, self.state.previous_causes(req.scenario),
             confidence_below=float(self.analysis_cfg["escalate_confidence_below"]),
             repeat_n=int(self.analysis_cfg["repeat_failures_to_escalate"]),
+            summary=req.summary,
         )
-        claude_result = self._claude(req, attempts) if reasons else None
+        if reasons and req.no_escalate:
+            attempts.append(Attempt(stage="claude_code", ok=False, skipped=True, error="시험: 넘기지 않음 (no_escalate)"))
+            claude_result = None
+        else:
+            claude_result = self._claude(req, attempts) if reasons else None
 
         # 3) 최종 결과 선택
         if claude_result is not None:
@@ -107,14 +144,29 @@ class Analyzer:
             source, analysis = "rules", analyze_by_rules(req.summary, why)
 
         cause, conf, _ = top_cause(analysis)
-        self.state.record_cause(req.scenario, cause)
+        if not req.no_escalate:   # 시험 분석은 연속 원인 기록에 남기지 않는다 (다음 분석의 넘김 판단을 바꾸지 않게)
+            self.state.record_cause(req.scenario, cause)
+        review = review_reason(req.summary, reasons, source)
         log.info("분석 완료 run=%s scenario=%s source=%s cause=%s conf=%s reasons=%s",
                  req.run_id, req.scenario, source, cause, conf, reasons)
         return AnalyzeResponse(
             run_id=req.run_id, scenario=req.scenario, source=source, analysis=analysis,
             top_cause=cause, top_confidence=conf, escalated=bool(reasons),
-            escalation_reasons=reasons, attempts=attempts,
+            escalation_reasons=reasons, attempts=attempts, needs_review=review is not None, review_reason=review,
         )
+
+    def _evidence(self, req: AnalyzeRequest) -> list[dict]:
+        """요청의 증거 사진 중 runs 폴더 안의 jpg/png 만 (다른 파일을 읽게 하지 않는다). 최대 MAX_EVIDENCE 장."""
+        out = []
+        for e in req.evidence[:MAX_EVIDENCE]:
+            try:
+                p = Path(str(e.get("path", ""))).resolve()
+            except (OSError, RuntimeError):
+                continue
+            if (p.suffix.lower() in (".jpg", ".jpeg", ".png") and p.is_file() and self.runs_dir in p.parents
+                    and p.stat().st_size <= 5_000_000):
+                out.append({"path": p, "caption": str(e.get("caption", ""))[:200]})
+        return out
 
     def _claude(self, req: AnalyzeRequest, attempts: list[Attempt]) -> dict | None:
         if not self.claude_cfg.get("enabled", False):
@@ -133,7 +185,7 @@ class Analyzer:
         self.state.mark_claude(req.scenario)
         start = time.monotonic()
         try:
-            result = self.claude.analyze(req.prompt)
+            result = self.claude.analyze(req.prompt, self._evidence(req))
             attempts.append(Attempt(stage="claude_code", ok=True, latency_ms=_ms(start)))
             return result
         except ClaudeCodeError as exc:

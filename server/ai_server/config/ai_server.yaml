@@ -32,6 +32,7 @@ ollama:
   timeout_s: 60
   retries: 2               # 연결 실패·시간 초과·형식 오류 시 재시도 횟수
   num_ctx: 8192
+  num_ctx_images: 16384     # 증거 사진이 붙을 때 (768 px 사진 한 장이 수천 토큰)
 
 # 2차 분석: Ollama 에 보낸 프롬프트를 그대로 claude -p 에 넘긴다.
 # 도구 없음, 파일 접근 없음. ANTHROPIC_API_KEY 를 지우고 실행해 구독으로만 쓴다.

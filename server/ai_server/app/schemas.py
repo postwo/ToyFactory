@@ -53,6 +53,9 @@ class AnalyzeRequest(BaseModel):
     scenario: str = Field(min_length=1, max_length=100)
     prompt: str = Field(min_length=1)   # analysis/ 가 만든 프롬프트 원문 (요약 JSON 포함)
     summary: dict = Field(default_factory=dict)   # 규칙 기반 대체에 쓰는 요약 JSON
+    # 증거 사진 [{path, caption}]: runs/<실행>/evidence/*.jpg. Claude Code 로 넘길 때만 그 사진들을 읽게 한다.
+    evidence: list[dict] = Field(default_factory=list)
+    no_escalate: bool = False   # 시험: Claude Code 로 넘기지 않고 넘김 기록(연속 원인)에도 남기지 않는다
     robot_busy: bool = False
 
 
@@ -74,6 +77,8 @@ class AnalyzeResponse(BaseModel):
     escalated: bool                # 넘김 조건에 걸렸는지
     escalation_reasons: list[str]
     attempts: list[Attempt]
+    needs_review: bool = False     # 사람이 증거 사진을 보고 확인해야 함 (LLM 결과를 그대로 믿지 말 것)
+    review_reason: str | None = None
 
 
 class ChatRequest(BaseModel):

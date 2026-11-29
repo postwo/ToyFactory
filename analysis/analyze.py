@@ -21,6 +21,13 @@ AI 서버(server/ai_server)가 Ollama 1차 분석 -> 넘김 조건이면 Claude 
 
 FR5 실행이 실패하고 원인이 코드로 고칠 수 있는 것이면, 리포트 저장 뒤 코드를 고칠지 묻는다
 (analysis/fix.py). --no-fix 를 주거나 터미널이 아니면 묻지 않는다.
+
+FR5 는 멈춘 단계의 증거 사진(runs/<run>/evidence/*.jpg)을 만들어 경로만 AI 서버에 보낸다 (analysis/evidence.py).
+
+시험용 옵션 (분석이 공정한지 볼 때. 실제 기록·결과를 건드리지 않는다):
+    --blind          사람 메모(비상정지 이유 등)를 빼고 요약한다 (LLM 이 메모를 보고 맞히지 않게)
+    --no-escalate    Claude Code 로 넘기지 않고, AI 서버의 넘김 기록(연속 원인)에도 남기지 않는다
+    --out <폴더>      프롬프트·결과를 runs/<run>/ 대신 이 폴더에 쓴다
 """
 from __future__ import annotations
 
@@ -45,11 +52,13 @@ def guess_scenario(run_name: str) -> str:
     return m.group(1) if m else run_name
 
 
-def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True) -> dict:
+def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True, blind: bool = False,
+            no_escalate: bool = False, out_dir: str | None = None) -> dict:
     run_dir = Path(run_dir)
     run_name = run_dir.name
-    prompts_dir = run_dir / "prompts"
-    results_dir = run_dir / "results"
+    base = Path(out_dir) if out_dir else run_dir
+    prompts_dir = base / "prompts"
+    results_dir = base / "results"
     prompts_dir.mkdir(parents=True, exist_ok=True)
     results_dir.mkdir(parents=True, exist_ok=True)
 
@@ -57,12 +66,20 @@ def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True
     if is_fr5:
         print(f"[1/5] FR5 로그 읽는 중: {run_dir / 'fr5_log'}")
         log = read_fr5_log(run_dir)
+        if blind:   # 시험: 사람 메모를 빼고 요약한다
+            log.events = [e for e in log.events if e.get("step") != "note"]
         # 넘김 기록(최근 원인, 30분 한도)이 LIMO 와 섞이지 않게 시나리오에 로봇 이름을 붙인다
         scenario = scenario or f"{log.meta.get('scenario') or guess_scenario(run_name)}/fr5"
         print("[2/5] 요약 생성 중")
         summary = summarize_fr5(log, run_name)
         print("[3/5] 프롬프트 생성 중")
         prompt = build_fr5_prompt(summary)
+        # 증거 사진: Claude Code 로 넘길 때 AI 서버가 이 사진들만 읽게 한다 (Ollama 는 글만 받는다)
+        from analysis.evidence import collect, stop_point
+        step, item = stop_point(summary)
+        evidence = collect(run_dir, log.vision, item, step)
+        if evidence:
+            print(f"  증거 사진 {len(evidence)}장: {run_dir / 'evidence'}")
     else:
         # rosbag 읽기는 ROS(rosbag2_py)가 있어야 해서 LIMO 로그일 때만 불러온다
         from analysis.bag_reader import read_bag
@@ -76,13 +93,14 @@ def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True
         summary = summarize_bag(bag, run_name)
         print("[3/5] 프롬프트 생성 중")
         prompt = build_cause_prompt(summary)
+        evidence = []
     prompt_path = prompts_dir / "cause_prompt.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
 
     print(f"[4/5] AI 서버 분석 요청 중 (시나리오 {scenario})")
     raw_path = results_dir / "ai_server_response.json"
     try:
-        response = request_analysis(prompt, summary, run_name, scenario)
+        response = request_analysis(prompt, summary, run_name, scenario, evidence=evidence, no_escalate=no_escalate)
         raw_path.write_text(json.dumps(response, ensure_ascii=False, indent=2), encoding="utf-8")
         analysis = {
             **response["analysis"],
@@ -90,6 +108,9 @@ def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True
             "escalated": response["escalated"],
             "escalation_reasons": response["escalation_reasons"],
             "attempts": response["attempts"],
+            "needs_review": response.get("needs_review", False),
+            "review_reason": response.get("review_reason"),
+            "evidence": evidence,
         }
     except AiServerError as exc:
         # 분석 실패가 시나리오 판정을 바꾸지 않게, 이유만 남기고 끝낸다
@@ -113,8 +134,16 @@ def analyze(run_dir: str, scenario: str | None = None, *, offer_fix: bool = True
 
 
 if __name__ == "__main__":
-    argv = [a for a in sys.argv[1:] if a != "--no-fix"]
-    if not argv:
-        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID] [--no-fix]")
+    args = sys.argv[1:]
+    out = None
+    if "--out" in args:
+        i = args.index("--out")
+        out = args[i + 1] if i + 1 < len(args) else None
+        del args[i:i + 2]
+    flags = {a for a in args if a.startswith("--")}
+    argv = [a for a in args if not a.startswith("--")]
+    if not argv or (flags - {"--no-fix", "--blind", "--no-escalate"}):
+        print("사용법: python3 -m analysis.analyze runs/<run_name> [시나리오 ID] [--no-fix] [--blind] [--no-escalate] [--out 폴더]")
         sys.exit(1)
-    analyze(argv[0], argv[1] if len(argv) > 1 else None, offer_fix="--no-fix" not in sys.argv)
+    analyze(argv[0], argv[1] if len(argv) > 1 else None, offer_fix="--no-fix" not in flags,
+            blind="--blind" in flags, no_escalate="--no-escalate" in flags, out_dir=out)

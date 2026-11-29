@@ -22,7 +22,22 @@
 - 그리퍼 위치 `gripper_pos_closed` 는 100 = 열림 기준이라 76 은 "76 % 열린 채 과일에 막혀 멈춤"이다.
 - `warnings` 는 실패로 세지 않은 기록이다 (작업이 멈추지 않고 다음 동작이 바로 성공함). 이것만으로 원인을 만들지 않는다.
 - `timing.idle_*` 은 사람이 확인·조작하던 시간이라 길어도 이상이 아니다. `arm_active_s` 가 로봇이 움직인 시간이다.
-- 실패 코드 SDK_ERROR 의 `sdk_code` 186 은 이동 중 멈춤(사람이 멈춘 경우 포함)이다. 메모에 이유가 있으면 그걸 따른다.
+- 실패 코드 SDK_ERROR 의 `sdk_code` 185·186 은 이동 중 멈춤이다. `outcome.motion_stopped_midway` 가 있으면 사람이 비상정지를
+  누른 것일 가능성이 크다. 이때 원인은 "비상정지" 자체가 아니라 사람이 왜 멈췄는지(그 단계에서 팔이 잘못 가고 있던 이유)다.
+  예: place 단계에서 멈췄으면 칸 위치(KITBOX_FIT_DRIFT, PLACE_POSE_ERROR), grasp 단계면 잡는 방향·위치(FACE_MISJUDGED, TRAY_CAMERA_OFFSET).
+  `estop_reason_by_human` 은 비상정지를 누른 사람이 적은 이유다 — 가장 강한 근거이므로 원인은 이것과 맞아야 한다.
+  메모에 이유가 있으면 그걸 따른다. `outcome.stopped_by` 가 TOOL_FAILED·MOTION_STOPPED 인 것은 도구가 끝까지 못 했다는 뜻일 뿐 원인이 아니다.
+- `auto` 가 true 면 프로그램이 도구를 이어서 부른 자동 실행이다. 이때 nudge_tool 이동은 사람 보정이 아니다.
+- `vision.tray_scan_problems`: 작업박스에서 재료를 못 찾았거나 색이 애매했던 스캔. `near_target` 은 찾던 재료(item)에
+  색이 가까웠던 덩어리의 1등·2등 종류와 색 거리(낮을수록 가깝다)다. 찾던 재료가 2등이고 1등과 거리 차가 작으면(약 1 이하)
+  색이 비슷한 다른 재료와 헷갈려 후보에서 빠진 것이다(COLOR_CONFUSION). `sure_elsewhere` 는 같은 사진에서 확실하게 찾은
+  재료들이다 — 작업박스에는 재료가 하나씩만 있으므로, 1등 종류가 이미 다른 자리에서 확실하면 그 덩어리는 1등 재료가 아니다.
+  인식 시간(latency)은 카메라 프레임을 모으는 시간이라 길어도 원인으로 보지 않는다.
+- `vision.face`: 납작한 재료를 확인 자세에서 본 정면 판단 (plain = 민무늬 면이 정면 = 그 rz 로 잡아도 됨, pattern = 90° 틀림,
+  no_rule = 판단 기준이 없어 첫 판단을 그대로 씀). 잘못된 면을 잡으려다 멈췄으면 FACE_MISJUDGED.
+- `kitbox_fit_corrections`: 키트박스 칸 찾기가 흔들려 이미 넣은 칸 자리에 맞춰 보정한 양. max_shift_mm 가 크면 칸 찾기가 불안정하다.
+- `vision.card`: 카드 인식 결과 (card_id, 이번 꼬치 fruits, 나중 꼬치 other_fruits). recognized 가 false 면 fail_reason 을 본다.
+- 원인 코드는 `outcome.stopped_by` 와 같은 영역에서 고른다 (재료를 못 찾아 멈췄는데 카드 코드를 고르는 식으로 다른 단계 코드를 쓰지 않는다).
 - 실제 실행이 done 이어도 사람 개입(`fr5.human_intervention`, `fr5.vision.hover_corrected_by_hand`)은 이상 징후다.
   "사람 없이 자동으로 돌리려면 무엇을 고쳐야 하는가" 관점에서 원인을 찾는다.
 
@@ -55,6 +70,11 @@
 - PATH_COLLISION: 자세 사이 이동 경로가 벽·물체에 부딪히는 길이라 멈춤 (경유 자세 필요)
 - PLACE_HEIGHT_ERROR: 놓는 높이가 낮아 과일이 칸 바닥에 눌리거나, 높아 떨어뜨림
 - KITBOX_SLOT_UNDETECTED: 키트박스 칸 위치를 카메라로 못 찾아 사람이 맞춤
+- KITBOX_FIT_DRIFT: 키트박스 칸 찾기 결과가 박스가 그대로인데도 몇 mm 흔들려 칸 위치가 틀림
+- COLOR_CONFUSION: 색이 비슷한 다른 재료와 헷갈려 찾던 재료를 못 찾거나 다른 재료를 고름
+- FACE_MISJUDGED: 납작한 재료의 정면 판단이 틀려 민무늬 면이 아닌 무늬 면을 잡으려 함
+- CARD_NOT_RECOGNIZED: 카드 인식 실패 (가림, 다른 카드가 함께 보임, 흐림)
+- LIMO_NOT_RETURNED: 기다리는 동안 빈 키트박스가 돌아오지 않음
 - NONE: 이상 없음
 
 이 요약을 보고:

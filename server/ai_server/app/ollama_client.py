@@ -20,21 +20,26 @@ class OllamaClient:
         self.timeout_s = float(cfg.get("timeout_s", 60))
         self.retries = int(cfg.get("retries", 2))
         self.num_ctx = int(cfg.get("num_ctx", 8192))
+        self.num_ctx_images = int(cfg.get("num_ctx_images", 16384))   # 사진이 붙으면 (사진 한 장이 수천 토큰)
         self.retry_delay_s = 2.0
         self._transport = transport   # 시험에서 가짜 Ollama 를 끼운다
 
     def _client(self, timeout: float) -> httpx.Client:
         return httpx.Client(timeout=timeout, transport=self._transport)
 
-    def analyze(self, prompt: str) -> dict:
-        """검증된 분석 결과를 돌려준다. 재시도 후에도 실패하면 OllamaError."""
+    def analyze(self, prompt: str, images_b64: list[str] | None = None) -> dict:
+        """검증된 분석 결과를 돌려준다. 재시도 후에도 실패하면 OllamaError.
+        images_b64: 사진(base64). 모델이 이미지를 받는 경우만 (qwen3.5:9b 는 vision 지원)."""
+        message = {"role": "user", "content": prompt}
+        if images_b64:
+            message["images"] = images_b64
         payload = {
             "model": self.model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [message],
             "stream": False,
             "think": False,
             "format": RESULT_SCHEMA,
-            "options": {"temperature": 0, "num_ctx": self.num_ctx},
+            "options": {"temperature": 0, "num_ctx": self.num_ctx_images if images_b64 else self.num_ctx},
         }
         last_error = "알 수 없음"
         for attempt in range(1 + self.retries):

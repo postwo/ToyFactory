@@ -32,11 +32,13 @@ class FakeOllama:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = 0
+        self.requests = []   # 보낸 요청 본문 (사진·num_ctx 확인용)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": "qwen3.5:9b"}]})
         self.calls += 1
+        self.requests.append(json.loads(request.content))
         item = self.responses.pop(0) if self.responses else 500
         if isinstance(item, Exception):
             raise item
@@ -274,3 +276,44 @@ def test_rules_map_fr5_metrics():
                              {"metric": "fr5.carry.fast", "value": ["pineapple"]}]}
     codes = [c["cause_code"] for f in analyze_by_rules(summary, "test")["findings"] for c in f["likely_causes"]]
     assert codes == ["DROP_IN_CARRY", "DROP_IN_CARRY", "GRIP_TOO_SHALLOW", "CARRY_SPEED_HIGH"]
+
+
+def test_evidence_photos_go_to_ollama_and_claude_only_from_runs_dir(make_client, tmp_path):
+    # 2026-11-29: 분석은 사진 경로만 보내고 AI 서버가 runs 폴더 안의 사진만 읽어 Ollama·Claude 에 준다
+    runs = tmp_path / "runs"
+    ev = runs / "r1" / "evidence"
+    ev.mkdir(parents=True)
+    (ev / "01_orient_orange.jpg").write_bytes(b"\xff\xd8fake")
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"\xff\xd8no")
+    client, ollama, claude = make_client([result("UNKNOWN", 0.2)], cfg_patch={"runs": {"dir": str(runs)}})
+    summary = {"robot": "fr5", "outcome": {"status": "fail", "stopped_by": "MOTION_STOPPED",
+                                           "motion_stopped_midway": {"step": "grasp", "item": "orange"}}}
+    r = client.post("/analyze", headers=AUTH, json=body(
+        scenario="S2/fr5", summary=summary,
+        evidence=[{"path": str(ev / "01_orient_orange.jpg"), "caption": "orient orange"},
+                  {"path": str(outside), "caption": "밖"}]))
+    data = r.json()
+    sent = ollama.requests[0]
+    msg = sent["messages"][0]
+    assert len(msg["images"]) == 1 and "사진 1: orient orange" in msg["content"] and "밖" not in msg["content"]
+    assert sent["options"]["num_ctx"] == 16384
+    call = claude.calls[0]                                   # UNKNOWN → 넘김
+    assert call["args"][call["args"].index("--tools") + 1] == "Read"
+    assert "01.jpg: orient orange" in call["input"]
+    assert data["needs_review"] is False or data["source"] == "claude_code"
+
+
+def test_no_escalate_skips_claude_and_needs_review(make_client):
+    client, _, claude = make_client([result("UNKNOWN", 0.2)])
+    summary = {"robot": "fr5", "outcome": {"status": "fail", "motion_stopped_midway": {"step": "place"}}}
+    data = client.post("/analyze", headers=AUTH, json=body(summary=summary, no_escalate=True)).json()
+    assert claude.calls == [] and data["source"] == "ollama"
+    assert data["needs_review"] is True and "비상정지" in data["review_reason"]
+
+
+def test_no_evidence_keeps_claude_without_tools(make_client):
+    client, _, claude = make_client([result("UNKNOWN", 0.2)])
+    client.post("/analyze", json=body(), headers=AUTH)
+    args = claude.calls[0]["args"]
+    assert args[args.index("--tools") + 1] == "" and "--allowedTools" not in args
