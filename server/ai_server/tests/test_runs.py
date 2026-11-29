@@ -168,3 +168,25 @@ def test_newer_summary_after_note_is_shown(client, tmp_path):
     body = client.get("/runs/fr5_run", headers=AUTH).json()
     assert body["summary"]["human_notes"][0]["text"] == "새 메모"
     assert body["analysis"]["source"] == "ollama"            # 분석 결과는 그대로
+
+
+def test_chat_is_saved_and_returned_in_order(client, tmp_path):
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    assert client.get("/runs/fr5_run", headers=h).json()["chat"] == []
+    r = client.post("/runs/fr5_run/chat", headers=h, json={"who": "user", "to": "claude", "text": "왜 멈췄어?"})
+    assert r.status_code == 200 and r.json()["at"]
+    client.post("/runs/fr5_run/chat", headers=h, json={"who": "claude", "text": "칸 위치", "session": "s1", "ms": 3.2,
+                                                        "at": "2026-11-29T13:00:00Z"})
+    with open(tmp_path / "fr5_run" / "results" / "chat.jsonl", "a") as f:
+        f.write("{반쯤 쓴 줄\n")
+    chat = client.get("/runs/fr5_run", headers=h).json()["chat"]
+    assert [c["who"] for c in chat] == ["user", "claude"] and chat[1]["session"] == "s1"
+
+
+def test_chat_rejects_bad_requests(client):
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    assert client.post("/runs/fr5_run/chat", json={"who": "user", "text": "x"}).status_code == 401
+    assert client.post("/runs/nope/chat", headers=h, json={"who": "user", "text": "x"}).status_code == 404
+    assert client.post("/runs/fr5_run/chat", headers=h, json={"who": "robot", "text": "x"}).status_code == 422
+    assert client.post("/runs/fr5_run/chat", headers=h, json={"who": "user", "text": ""}).status_code == 422
+

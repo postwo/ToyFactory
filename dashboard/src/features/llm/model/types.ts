@@ -118,6 +118,17 @@ export interface StoredRunItem {
   readonly updated_at?: string | null;
 }
 
+/** 대화 한 줄 (runs/<실행>/results/chat.jsonl). 새로고침해도 대화가 남게 AI 서버에 저장한다 */
+export interface StoredChatTurn {
+  readonly who: 'user' | 'ollama' | 'claude';
+  readonly to?: Backend;
+  readonly text: string;
+  readonly at?: string;
+  readonly model?: string;
+  readonly ms?: number;
+  readonly session?: string;
+}
+
 export interface StoredRunDetail extends StoredRunItem {
   readonly summary: Readonly<Record<string, unknown>>;
   /** 분석 전(프롬프트만 있거나 분석 대기)이면 null */
@@ -130,6 +141,8 @@ export interface StoredRunDetail extends StoredRunItem {
   readonly evidence?: readonly { readonly file: string; readonly caption: string }[];
   /** analysis/fix.py 의 코드 수정 기록 (results/fix.md) */
   readonly fix_md: string | null;
+  /** 저장된 대화 (오래된 것부터) */
+  readonly chat?: readonly StoredChatTurn[];
 }
 
 export interface FailedRun {

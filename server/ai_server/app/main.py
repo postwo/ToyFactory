@@ -26,8 +26,8 @@ from app.claude_code_client import ClaudeCodeClient
 from app.config import BASE_DIR, load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
-from app.runs import RunBusy, RunNotFound, add_note, evidence_file, get_run, list_runs, start_analysis
-from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest, NoteRequest, RerunRequest
+from app.runs import RunBusy, RunNotFound, add_note, append_chat, evidence_file, get_run, list_runs, start_analysis
+from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest, ChatTurn, NoteRequest, RerunRequest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -132,6 +132,14 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
             raise HTTPException(400, str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(500, f"메모를 남기지 못함: {exc}") from exc
+
+    @app.post("/runs/{name}/chat", dependencies=[Depends(check_auth)])
+    def save_chat(name: str, turn: ChatTurn) -> dict:
+        """대시보드 대화 한 줄(질문·Ollama 답·Claude 답)을 runs/<실행>/results/chat.jsonl 에 남긴다. GET /runs/{name} 의 chat 으로 돌려준다."""
+        try:
+            return append_chat(runs_dir, name, turn.model_dump())
+        except RunNotFound as exc:
+            raise HTTPException(404, f"실행 없음: {exc}") from exc
 
     @app.post("/runs/{name}/analyze", status_code=202, dependencies=[Depends(check_auth)])
     def rerun(name: str, req: RerunRequest) -> dict:

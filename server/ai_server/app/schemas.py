@@ -72,6 +72,17 @@ class NoteRequest(BaseModel):
     item: str | None = Field(default=None, max_length=40)
 
 
+class ChatTurn(BaseModel):
+    """대시보드 대화 한 줄 저장 (POST /runs/{name}/chat). 새로고침해도 대화가 남고 두 탭이 이어서 본다."""
+    who: Literal["user", "ollama", "claude"]
+    to: Literal["ollama", "claude"] | None = None          # 질문이면 보낸 곳
+    text: str = Field(min_length=1, max_length=20000)
+    at: str | None = Field(default=None, max_length=40)     # 화면에 생긴 시각 (ISO)
+    model: str | None = Field(default=None, max_length=80)
+    ms: float | None = Field(default=None, ge=0)
+    session: str | None = Field(default=None, max_length=64)  # Claude Code 세션 (다시 열 때 대화를 이어가게)
+
+
 class Attempt(BaseModel):
     stage: Literal["ollama", "claude_code"]
     ok: bool

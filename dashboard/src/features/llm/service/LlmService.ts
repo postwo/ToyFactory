@@ -14,7 +14,7 @@ import { FAILED_RUNS } from '../model/failedRuns';
 import { Messages } from '../model/messages';
 import { APPROVAL_MESSAGE } from '../model/prompts';
 import { RunRecord, type RunView } from '../model/RunRecord';
-import { formatTurns, turnsOf, unseenByClaude } from '../model/conversation';
+import { formatTurns, fromStoredTurn, toStoredTurn, turnsOf, unseenByClaude } from '../model/conversation';
 import { toFailedRun } from '../model/storedRuns';
 import type { AnalysisResult, Backend, FailedRun, NewThreadMessage, Route, StoredRunDetail, ThreadMessage } from '../model/types';
 
@@ -482,6 +482,14 @@ export class LlmService {
     // 분석 시각은 분석 결과 카드 오른쪽 위에 보인다 (2026-11-29 사용자 요청: 맨 위 안내 줄에서 옮김)
     const thread: NewThreadMessage[] = [{ kind: 'stored', detail: stored }];
     if (stored.fix_md) thread.push({ kind: 'fix', markdown: stored.fix_md });
+    // 저장된 대화 (results/chat.jsonl): 새로고침해도 이어서 보고, Claude Code 는 마지막 세션으로 이어간다
+    const chat = stored.chat ?? [];
+    if (chat.length) {
+      thread.push({ kind: 'system', text: `저장된 대화 ${chat.length}개 · ${run.runDir}/results/chat.jsonl` });
+      thread.push(...chat.map(fromStoredTurn));
+      const session = [...chat].reverse().find((t) => t.who === 'claude' && t.session)?.session;
+      if (session && !run.session) run.session = session;
+    }
     return thread;
   }
 
@@ -512,7 +520,18 @@ export class LlmService {
   private append(index: number, message: NewThreadMessage): number {
     const withId = this.withId(message);
     this.replaceThread(index, [...(this.state.threads[index] ?? []), withId]);
+    this.saveTurn(index, withId);
     return withId.id;
+  }
+
+  /** 저장된 실행의 질문·답변은 실행 폴더에도 남긴다 (새로고침해도 대화가 남게). 실패하면 화면에 알린다 */
+  private saveTurn(index: number, message: ThreadMessage): void {
+    const run = this.records[index], turn = toStoredTurn(message);
+    if (!turn || !run?.isStored || this.settings.demo) return;
+    this.aiServer.saveChat(run.data.dir, turn).catch((e: unknown) => {
+      const at = this.records.findIndex((r) => r.data.dir === run.data.dir);
+      if (at >= 0) this.append(at, { kind: 'system', text: `대화를 저장하지 못했습니다 (새로고침하면 이 줄은 사라집니다): ${HttpClient.describe(e)}` });
+    });
   }
 
   private remove(index: number, id: number): void {

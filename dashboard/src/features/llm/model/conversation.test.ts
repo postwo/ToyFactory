@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTurns, turnsOf, unseenByClaude } from './conversation';
+import { formatTurns, fromStoredTurn, toStoredTurn, turnsOf, unseenByClaude } from './conversation';
 import type { ThreadMessage } from './types';
 
 const reply = (md: string) => ({ md, session: 's1' }) as unknown as Extract<ThreadMessage, { kind: 'claude' }>['reply'];
@@ -29,5 +29,14 @@ describe('conversation', () => {
     expect(short).toContain('뺌');
     expect(short).toContain('이미 넣은 칸 기준으로 맞춥니다');
     expect(short).not.toContain('왜 멈췄어?');
+  });
+  it('저장 줄로 바꿨다가 되돌려도 같은 대화 (승인 버튼은 다시 띄우지 않음)', () => {
+    const saved = thread.map((m) => toStoredTurn({ ...m, at: '2026-11-29T13:00:00Z' })).filter((t) => t !== null);
+    expect(saved.map((t) => t.who)).toEqual(['user', 'claude', 'user', 'ollama']);
+    expect(saved[1].session).toBe('s1');
+    const back = saved.map(fromStoredTurn);
+    expect(back[1]).toMatchObject({ kind: 'claude', reply: { md: '칸 위치가 -x 로 틀렸습니다', session: 's1' } });
+    expect(back[1]).not.toHaveProperty('decision');
+    expect(back[3]).toMatchObject({ kind: 'ollama', model: 'm', at: '2026-11-29T13:00:00Z' });
   });
 });

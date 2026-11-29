@@ -1,5 +1,5 @@
 import type { AiServerConfig } from '../../../config/env';
-import type { ClaudeReply, StoredRunDetail, StoredRunItem } from '../model/types';
+import type { ClaudeReply, StoredChatTurn, StoredRunDetail, StoredRunItem } from '../model/types';
 import { HttpClient } from './HttpClient';
 
 export interface AiServerHealth {
@@ -65,6 +65,15 @@ export class AiServerClient extends HttpClient {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, kind, item: item ?? null }),
+    }, this.config.chatTimeoutMs);
+  }
+
+  /** 대화 한 줄을 실행 폴더에 남긴다 (POST /runs/<실행>/chat → results/chat.jsonl) */
+  async saveChat(run: string, turn: StoredChatTurn): Promise<void> {
+    await this.request(`/runs/${encodeURIComponent(run)}/chat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(turn),
     }, this.config.chatTimeoutMs);
   }
 

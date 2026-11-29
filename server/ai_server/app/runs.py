@@ -1,4 +1,4 @@
-"""저장된 실행 읽기 (대시보드 LLM 분석 화면용). 읽기만 하고 아무것도 쓰지 않는다.
+"""저장된 실행 읽기 (대시보드 LLM 분석 화면용). 쓰는 것은 사람 메모(add_note)와 대화 기록(append_chat)뿐이다.
 
 이 중 하나라도 있으면 실행으로 보여준다 (분석 전이어도 프롬프트와 상태를 볼 수 있게):
     results/analysis.json   분석 결과 (analysis.analyze)
@@ -8,6 +8,7 @@
     results/summary.json    요약 (분석 결과가 없을 때 쓴다)
     results/fix.md          코드 수정 기록 (analysis/fix.py, 있으면)
     evidence/*.jpg, evidence/evidence.json   증거 사진과 설명 (analysis/evidence.py)
+    results/chat.jsonl      대시보드에서 오간 질문·답변 (한 줄에 하나). 쓰는 곳은 append_chat 하나뿐
     fr5_log/                FR5 실행이면 있다 → robot = "fr5"
 """
 from __future__ import annotations
@@ -201,6 +202,40 @@ def evidence_file(runs_dir: Path, name: str, file: str) -> Path:
     return path
 
 
+CHAT_FILE = "chat.jsonl"
+CHAT_MAX_LINES = 500          # 읽을 때 최근 것만 (대화가 아주 길어도 응답이 커지지 않게)
+
+
+def _chat(run_dir: Path) -> list[dict]:
+    f = run_dir / "results" / CHAT_FILE
+    if not f.is_file():
+        return []
+    out = []
+    for line in f.read_text(encoding="utf-8").splitlines()[-CHAT_MAX_LINES:]:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue          # 반쯤 쓴 줄 등은 건너뛴다
+        if isinstance(row, dict) and row.get("who") in ("user", "ollama", "claude") and isinstance(row.get("text"), str):
+            out.append(row)
+    return out
+
+
+def append_chat(runs_dir: Path, name: str, turn: dict) -> dict:
+    """대시보드 대화 한 줄을 results/chat.jsonl 에 더한다 (새로고침해도 대화가 남게). 시각이 없으면 지금."""
+    if not RUN_NAME_RE.match(name):
+        raise RunNotFound(name)
+    run_dir = runs_dir / name
+    if not _is_run(run_dir):
+        raise RunNotFound(name)
+    row = {k: v for k, v in turn.items() if v is not None}
+    row.setdefault("at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    (run_dir / "results").mkdir(exist_ok=True)
+    with open(run_dir / "results" / CHAT_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
+
+
 def get_run(runs_dir: Path, name: str) -> dict:
     if not RUN_NAME_RE.match(name):
         raise RunNotFound(name)
@@ -216,4 +251,5 @@ def get_run(runs_dir: Path, name: str) -> dict:
     return {**_item(run_dir, data), "summary": data["summary"], "analysis": data["analysis"], "status": data["status"],
             "prompt": prompt.read_text(encoding="utf-8") if prompt.is_file() else None,
             "evidence": _evidence(run_dir),
+            "chat": _chat(run_dir),
             "fix_md": fix.read_text(encoding="utf-8") if fix.is_file() else None}
