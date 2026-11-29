@@ -38,6 +38,18 @@ namespace ToyFactory.Robot
         /// <summary>FR5 손목 카메라 압축 영상. Unity → rosbridge → 대시보드 (시뮬레이션 전용)</summary>
         public const string Fr5WristCameraCompressed = "/sim/fr5/wrist_camera/image_raw/compressed";
 
+        /// <summary>디지털트윈 동기화 값(JSON). Unity → rosbridge → 대시보드, 2 Hz</summary>
+        public const string TwinMetrics = "/twin/metrics";
+
+        // 재현 모드. 대시보드 → rosbridge → Unity. 원래 토픽과 섞이지 않게 /replay/ 를 쓴다.
+        public const string ReplayControl = "/replay/control";
+        public const string ReplayFr5JointStates = "/replay/fr5/joint_states";
+        public const string ReplayFr5GripperPosition = "/replay/fr5/gripper_position";
+        public const string ReplayOdometry = "/replay/odometry/filtered";
+
+        /// <summary>녹화의 첫 LIMO 위치. 재현에서 씬의 출발점에 놓는다</summary>
+        public const string ReplayOdometryOrigin = "/replay/odometry/origin";
+
         /// <summary>GroundTruth 위치의 기준 좌표계 이름. 작업장 씬의 원점</summary>
         public const string WorldFrame = "map";
     }

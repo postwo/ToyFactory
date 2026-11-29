@@ -6,6 +6,7 @@
 // 켜져 있으면 같은 드라이브를 덮어쓰므로 그 메뉴로 끄고 쓴다.
 //
 // 실물과 방향·영점이 다르면 관절별 부호(m_Signs)와 오프셋(m_OffsetsDeg)으로 맞춘다.
+using System;
 using System.Collections.Generic;
 using RosMessageTypes.Sensor;
 using ToyFactory.Arm;
@@ -46,6 +47,22 @@ namespace ToyFactory.Robot
         /// <summary>마지막으로 받은 시각(Time.time)</summary>
         public float LastReceivedTime { get; private set; }
 
+        /// <summary>마지막으로 받은 시각(Time.realtimeSinceStartupAsDouble). 받은 적 없으면 null</summary>
+        public double? LastReceivedRealtime { get; private set; }
+
+        /// <summary>메시지 하나를 모델에 넣을 때마다 알린다</summary>
+        public event Action<JointApplication> Applied;
+
+        public static int JointCount => k_JointNames.Length;
+
+        // 이번 Play 에서 목표를 넣은 적이 있는 관절. 처음의 드라이브 목표는 받은 값이 아니다.
+        bool[] m_HasTarget;
+
+        JointStateMsg m_LastLiveMessage;
+
+        /// <summary>재현 중이면 실물 값은 받아 두기만 하고 모델에 넣지 않는다</summary>
+        public bool Replaying { get; private set; }
+
         void Awake()
         {
             for (int i = 0; i < k_JointNames.Length; i++)
@@ -71,6 +88,10 @@ namespace ToyFactory.Robot
         {
             // 씬 다시 불러오기를 끈 상태에서는 이전 Play 의 값이 남아 새 값처럼 보일 수 있다.
             LastActualDeg = null;
+            LastReceivedRealtime = null;
+            m_LastLiveMessage = null;
+            Replaying = false;
+            m_HasTarget = new bool[k_JointNames.Length];
             m_Watchdog = new InputWatchdog(m_InputTimeoutSec);
             m_Ros = ROSConnection.GetOrCreateInstance();
             m_Ros.Subscribe<JointStateMsg>(m_JointStatesTopic, OnJointState);
@@ -99,6 +120,14 @@ namespace ToyFactory.Robot
         {
             int count = Mathf.Min(msg.name.Length, msg.position.Length);
             float[] actual = LastActualDeg ?? new float[k_JointNames.Length];
+            m_LastLiveMessage = msg;
+            var applied = new JointApplication
+            {
+                DelayMs = DelayMs(msg),
+                PreviousTargetDeg = Unknown(),
+                ActualDeg = Unknown(),
+                NextTargetDeg = Unknown(),
+            };
 
             for (int i = 0; i < count; i++)
             {
@@ -108,16 +137,72 @@ namespace ToyFactory.Robot
                 actual[index] = deg;
 
                 ArticulationBody body = m_Joints[index];
-                if (body == null)
+                if (body == null || Replaying)
                     continue;
                 ArticulationDrive drive = body.xDrive;
+                if (m_HasTarget[index] && body.jointPosition.dofCount > 0)
+                {
+                    applied.PreviousTargetDeg[index] = drive.target;
+                    applied.ActualDeg[index] = body.jointPosition[0] * Mathf.Rad2Deg;
+                }
                 drive.target = deg * Sign(index) + Offset(index);
                 body.xDrive = drive;
+                applied.NextTargetDeg[index] = drive.target;
+                m_HasTarget[index] = true;
             }
 
             LastActualDeg = actual;
             LastReceivedTime = Time.time;
+            LastReceivedRealtime = Time.realtimeSinceStartupAsDouble;
             m_Watchdog.Received(Time.time);
+            if (!Replaying) Applied?.Invoke(applied);
+        }
+
+        public void BeginReplay() => Replaying = true;
+
+        /// <summary>녹화한 자세를 보인다. snap 이면 휘두르지 않고 바로 옮긴다</summary>
+        public void ShowReplay(JointStateMsg msg, bool snap)
+        {
+            int count = Mathf.Min(msg.name.Length, msg.position.Length);
+            for (int i = 0; i < count; i++)
+            {
+                if (!m_IndexByName.TryGetValue(msg.name[i], out int index) || m_Joints[index] == null)
+                    continue;
+                float target = (float)(msg.position[i] * Mathf.Rad2Deg) * Sign(index) + Offset(index);
+                if (snap)
+                {
+                    new ArticulationArmJoint(m_Joints[index]).Snap(target);
+                    continue;
+                }
+                ArticulationDrive drive = m_Joints[index].xDrive;
+                drive.target = target;
+                m_Joints[index].xDrive = drive;
+            }
+        }
+
+        /// <summary>실시간으로 돌아가 마지막 실물 자세로 옮긴다</summary>
+        public void EndReplay()
+        {
+            if (!Replaying) return;
+            Replaying = false;
+            // 재현 자세를 목표로 삼았던 값과의 차이는 추종 오차가 아니다.
+            Array.Clear(m_HasTarget, 0, m_HasTarget.Length);
+            if (m_LastLiveMessage != null) ShowReplay(m_LastLiveMessage, true);
+        }
+
+        static float? DelayMs(JointStateMsg msg)
+        {
+            double sentSec = (double)msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9;
+            if (sentSec <= 0) return null;
+            double nowSec = (DateTime.UtcNow - DateTime.UnixEpoch).TotalSeconds;
+            return (float)((nowSec - sentSec) * 1000.0);
+        }
+
+        static float[] Unknown()
+        {
+            var values = new float[k_JointNames.Length];
+            Array.Fill(values, float.NaN);
+            return values;
         }
 
         float Sign(int index) => m_Signs != null && index < m_Signs.Length ? m_Signs[index] : 1f;
