@@ -51,3 +51,4 @@
 .prompt-box { border-top: 1px solid var(--rule); padding-top: 8px; }
 .prompt-box summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
 .prompt-box pre { max-height: 360px; overflow: auto; white-space: pre-wrap; }
+.note-input { width: 100%; min-height: 60px; font: inherit; font-size: 13px; border: 1px solid var(--rule-2); padding: 6px; box-sizing: border-box; background: var(--paper); color: var(--ink); }

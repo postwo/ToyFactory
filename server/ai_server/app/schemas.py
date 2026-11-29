@@ -65,6 +65,13 @@ class RerunRequest(BaseModel):
     claude: bool = False
 
 
+class NoteRequest(BaseModel):
+    """대시보드에서 사람 메모 남기기 (POST /runs/{name}/notes). 비상정지 이유는 kind estop_reason."""
+    text: str = Field(min_length=1, max_length=500)
+    kind: Literal["estop_reason", "note"] = "note"
+    item: str | None = Field(default=None, max_length=40)
+
+
 class Attempt(BaseModel):
     stage: Literal["ollama", "claude_code"]
     ok: bool

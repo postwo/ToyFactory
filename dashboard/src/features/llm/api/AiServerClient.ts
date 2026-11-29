@@ -56,6 +56,18 @@ export class AiServerClient extends HttpClient {
     return (await response.json()) as { readonly state: string };
   }
 
+  /**
+   * 사람 메모 남기기 (POST /runs/<실행>/notes). 비상정지 이유는 kind 'estop_reason'.
+   * AI 서버가 실행 로그에 남기고 프롬프트를 다시 만든다 (이미 분석했으면 상태가 '다시 분석 필요').
+   */
+  async addNote(run: string, text: string, kind: 'estop_reason' | 'note', item?: string | null): Promise<void> {
+    await this.request(`/runs/${encodeURIComponent(run)}/notes`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, kind, item: item ?? null }),
+    }, this.config.chatTimeoutMs);
+  }
+
   /** 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, POST /chat). session_id 가 있으면 대화를 이어간다. */
   async chat(run: string, message: string, sessionId: string | null): Promise<ClaudeReply> {
     const response = await this.request('/chat', {

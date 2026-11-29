@@ -57,7 +57,12 @@ def _is_run(run_dir: Path) -> bool:
 def _load(run_dir: Path) -> dict:
     res = run_dir / "results"
     data = _json(res / "analysis.json") or {}
-    summary = data.get("summary") or _json(res / "summary.json") or {}
+    # 요약: 분석 뒤에 사람 메모를 더하면 results/summary.json 만 새로 만들어진다 (analysis.auto_analyze.prepare).
+    # 그래서 더 최근 것을 쓴다 (2026-11-29: 대시보드에서 메모를 남겼는데 분석 당시 요약이 보여 새 메모가 안 보였다).
+    summary_file = res / "summary.json"
+    newer = summary_file.is_file() and (not (res / "analysis.json").is_file()
+                                        or summary_file.stat().st_mtime >= (res / "analysis.json").stat().st_mtime)
+    summary = (_json(summary_file) if newer else None) or data.get("summary") or _json(summary_file) or {}
     status = _json(res / "status.json") or {}
     analysis = data.get("analysis") or None
     times = [t for t in (_mtime(res / "analysis.json"), _mtime(res / "status.json"),
@@ -155,6 +160,31 @@ def start_analysis(runs_dir: Path, name: str, *, claude: bool, python: str, repo
                      cwd=repo_root, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                      start_new_session=True)
     return new
+
+
+def add_note(runs_dir: Path, name: str, *, text: str, kind: str, item: str | None, python: str,
+             repo_root: Path) -> dict:
+    """끝난 실행에 사람 메모를 남긴다. fr5_run note --run 을 분석 venv 로 실행한다 (터미널에서 남기는 것과 같은 기록):
+    fr5_log/events.jsonl 에 note 한 줄 → 프롬프트를 다시 만들고, 이미 분석했으면 상태를 stale(다시 분석 필요)로."""
+    import os
+    import subprocess
+
+    if not RUN_NAME_RE.match(name) or not _is_run(runs_dir / name):
+        raise RunNotFound(name)
+    if not (runs_dir / name / "fr5_log" / "meta.json").is_file():
+        raise ValueError("FR5 실행에만 메모를 남길 수 있습니다")
+    clean = " ".join(text.split())   # 줄바꿈·연속 공백을 한 칸으로 (로그 한 줄)
+    cmd = [python, "-m", "analysis.fr5_run", "note", clean, "--run", name, "--kind", kind]
+    if kind == "estop_reason":
+        cmd.append("--fail")
+    if item:
+        cmd += ["--item", item]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "AMENT_PREFIX_PATH")}
+    env["GLR_RUNS_DIR"] = str(runs_dir.resolve())
+    r = subprocess.run(cmd, cwd=repo_root, env=env, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"종료 코드 {r.returncode}")
+    return {"ok": True, "output": r.stdout.strip(), "status": _json(runs_dir / name / "results" / "status.json") or {}}
 
 
 EVIDENCE_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.jpe?g$")

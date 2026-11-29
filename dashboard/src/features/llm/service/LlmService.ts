@@ -369,6 +369,23 @@ export class LlmService {
     }
   }
 
+  /** 사람 메모(비상정지 이유 등)를 남기고, 다시 만든 프롬프트·상태로 카드를 바꿉니다. 성공하면 true. */
+  async addNote(text: string, kind: 'estop_reason' | 'note', item?: string | null): Promise<boolean> {
+    const index = this.state.current, run = this.records[index];
+    if (!run?.isStored || !text.trim()) return false;
+    const name = run.data.dir;
+    try {
+      await this.aiServer.addNote(name, text.trim(), kind, item);
+      this.replaceRecord(name, await this.aiServer.getRun(name), true);
+      const at = this.records.findIndex((r) => r.data.dir === name);
+      if (at >= 0) this.append(at, { kind: 'system', text: `${kind === 'estop_reason' ? '비상정지 이유' : '메모'}를 실행 로그에 남겼습니다: "${text.trim()}" · 결과 카드의 사람 메모에 보입니다. 프롬프트를 다시 만들었으니 "다시 분석" 을 누르면 반영됩니다.` });
+      return true;
+    } catch (e) {
+      this.append(index, { kind: 'system', text: `메모를 남기지 못했습니다: ${HttpClient.describe(e)}` });
+      return false;
+    }
+  }
+
   /** 이름이 같은 실행의 저장 결과를 바꿉니다. withThread 면 그 실행의 대화도 새 결과로 다시 채웁니다. */
   private replaceRecord(name: string, detail: StoredRunDetail, withThread = false): void {
     const at = this.records.findIndex((r) => r.data.dir === name);

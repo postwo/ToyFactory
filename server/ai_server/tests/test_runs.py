@@ -128,3 +128,43 @@ def test_rerun_rejects_unknown_and_limo(client):
     assert client.post("/runs/nope/analyze", json={}, headers=AUTH).status_code == 404
     assert client.post("/runs/limo_run/analyze", json={}, headers=AUTH).status_code == 400
     assert client.post("/runs/pending_run/analyze", json={}).status_code == 401
+
+
+def test_add_note_runs_fr5_run_note_with_analysis_venv(client, tmp_path, monkeypatch):
+    import subprocess
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        return subprocess.CompletedProcess(cmd, 0, stdout="메모를 남겼습니다", stderr="")
+    monkeypatch.setattr("subprocess.run", fake_run)
+    r = client.post("/runs/pending_run/notes", headers=AUTH,
+                    json={"text": "민무늬 면을 잡으려 해서\n멈춤", "kind": "estop_reason", "item": "orange"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    cmd, kw = calls[0]
+    assert cmd[0].endswith("analysis/.venv/bin/python") and cmd[1:4] == ["-m", "analysis.fr5_run", "note"]
+    assert cmd[4] == "민무늬 면을 잡으려 해서 멈춤"                      # 줄바꿈은 한 칸으로
+    assert cmd[5:] == ["--run", "pending_run", "--kind", "estop_reason", "--fail", "--item", "orange"]
+    assert kw["env"]["GLR_RUNS_DIR"] == str(tmp_path.resolve()) and "PYTHONPATH" not in kw["env"]
+
+
+def test_add_note_rejects_bad_requests(client):
+    assert client.post("/runs/pending_run/notes", headers=AUTH, json={"text": ""}).status_code == 422
+    assert client.post("/runs/pending_run/notes", headers=AUTH, json={"text": "x", "kind": "other"}).status_code == 422
+    assert client.post("/runs/limo_run/notes", headers=AUTH, json={"text": "x"}).status_code == 400
+    assert client.post("/runs/nope/notes", headers=AUTH, json={"text": "x"}).status_code == 404
+    assert client.post("/runs/pending_run/notes", json={"text": "x"}).status_code == 401
+
+
+def test_newer_summary_after_note_is_shown(client, tmp_path):
+    # 분석 뒤에 메모를 남기면 summary.json 만 새로 만들어진다 → 그 요약(새 메모 포함)을 보여 준다
+    import os
+    import time
+    res = tmp_path / "fr5_run" / "results"
+    (res / "summary.json").write_text(json.dumps({"robot": "fr5", "task": "kitting",
+                                                  "human_notes": [{"text": "새 메모"}], "outcome": {"status": "fail"}}))
+    later = time.time() + 5
+    os.utime(res / "summary.json", (later, later))
+    body = client.get("/runs/fr5_run", headers=AUTH).json()
+    assert body["summary"]["human_notes"][0]["text"] == "새 메모"
+    assert body["analysis"]["source"] == "ollama"            # 분석 결과는 그대로

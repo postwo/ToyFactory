@@ -36,6 +36,7 @@ function Fr5Facts({ summary }: { readonly summary: Obj }) {
         {outcome?.stopped_by ? <KeyValue label="멈춘 증상" value={text(outcome.stopped_by)} /> : null}
       </div>
       <StopPoint stop={obj(outcome?.motion_stopped_midway)} />
+      <HumanNotes notes={arr(summary.human_notes).map(obj).filter((n): n is Obj => n !== null)} />
       {outcome?.reason ? <Section title="끝낼 때 남긴 이유"><p>{text(outcome.reason)}</p></Section> : null}
       <Section title="팔 실패 단계">
         {failures.length ? (
@@ -89,6 +90,57 @@ function StopPoint({ stop }: { readonly stop: Obj | null }) {
       {reason
         ? <p><b>누른 사람이 남긴 이유</b> {text(reason)}</p>
         : <p className="muted">누른 사람이 남긴 이유가 없습니다. 아래 증거 사진을 보고 원인을 확인하세요.</p>}
+    </Section>
+  );
+}
+
+/** 사람이 남긴 메모 (fr5_run note, 대시보드). 정정된 메모는 흐리게. */
+function HumanNotes({ notes }: { readonly notes: readonly Obj[] }) {
+  if (!notes.length) return null;
+  return (
+    <Section title={`사람 메모 ${notes.length}개`}>
+      <ul>
+        {notes.map((n, i) => (
+          <li key={`${text(n.t)}-${i}`} className={n.superseded ? 'muted' : undefined}>
+            {n.item ? <code>{text(n.item)}</code> : null} {text(n.text)}
+            {n.superseded ? ' (정정됨)' : ''}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** 사람 메모 남기기: 비상정지를 누른 이유나 본 것. 저장하면 프롬프트를 다시 만들고 '다시 분석 필요' 가 된다. */
+function NoteForm({ detail }: { readonly detail: StoredRunDetail }) {
+  const llm = useLlm();
+  const outcome = obj(detail.summary.outcome);
+  const stop = obj(outcome?.motion_stopped_midway);
+  const needsReason = Boolean(stop && !stop.estop_reason_by_human);
+  const [kind, setKind] = useState<'estop_reason' | 'note'>(needsReason ? 'estop_reason' : 'note');
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (detail.robot !== 'fr5') return null;
+  const save = async () => {
+    setSaving(true);
+    const ok = await llm.addNote(value, kind, stop ? text(stop.item) : null);
+    setSaving(false);
+    if (ok) setValue('');
+  };
+  return (
+    <Section title={needsReason ? '비상정지 이유 남기기 (누른 사람)' : '사람 메모 남기기'}>
+      <div className="seg" role="group" aria-label="메모 종류">
+        <button type="button" aria-pressed={kind === 'estop_reason'} onClick={() => setKind('estop_reason')}>비상정지 이유</button>
+        <button type="button" aria-pressed={kind === 'note'} onClick={() => setKind('note')}>일반 메모</button>
+      </div>
+      <textarea className="note-input" value={value} maxLength={500} onChange={(e) => setValue(e.target.value)}
+        placeholder={kind === 'estop_reason' ? '예: 정면에 무늬 면이 보이는데 그대로 내려가 민무늬 면을 잡으려 해서 멈춤' : '예: 오렌지가 작업박스 벽에 기대 있었음'} />
+      <div className="comprow">
+        <span className="muted">실행 로그에 사람 메모로 남고, LLM 은 이것을 가장 강한 근거로 씁니다.</span>
+        <button className="btn" type="button" disabled={saving || !value.trim()} onClick={() => void save()}>
+          {saving ? '저장 중…' : '메모 저장'}
+        </button>
+      </div>
     </Section>
   );
 }
@@ -229,6 +281,7 @@ export function StoredRunCards({ detail }: { readonly detail: StoredRunDetail })
             </Section>
           )}
           <EvidenceGallery detail={detail} />
+          <NoteForm detail={detail} />
           <PromptBox detail={detail} />
           <RerunButtons detail={detail} />
         </div>
