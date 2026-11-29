@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_arm</name>
+  <version>0.1.0</version>
+  <description>FR5 MoveIt 2: 그리퍼·손목 카메라·작업대 충돌 모델과 과일 집기 경로 계획 (계획만, 로봇에 연결하지 않음)</description>
+  <maintainer email="todo@todo.todo">postwo</maintainer>
+  <license>BSD</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>moveit_ros_planning_interface</depend>
+  <depend>geometry_msgs</depend>
+  <depend>shape_msgs</depend>
+  <depend>moveit_msgs</depend>
+  <exec_depend>fairino_description</exec_depend>
+  <exec_depend>moveit_configs_utils</exec_depend>
+  <exec_depend>moveit_ros_move_group</exec_depend>
+  <exec_depend>pilz_industrial_motion_planner</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

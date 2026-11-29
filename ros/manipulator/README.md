@@ -215,3 +215,33 @@ python3 analysis/analyze.py runs/<실행 폴더>                       # Ollama 
 - 바닥 높이는 `FR5_FLOOR_Z`(기본 -60 mm, 손가락 끝을 바닥에 대 보고 잰 값), 집기 전 그리퍼 열림은 `FR5_PICK_OPEN`(기본 70 %)이다.
 - `carry` 는 그리퍼가 과일을 잡고 있을 때(상태 2, 위치 20~95 %)만 움직인다. 수직으로 올라간 뒤 수평으로 `skewer_above` 로 간다. 꿰는 동작은 아직 없다. `--auto-mode` 는 수동 모드에서 시작할 때 쓴다.
 - `place` 도 과일을 잡고 있을 때만 움직인다. 지금 x, y 바로 아래로 수직으로 내려가므로, 먼저 `nudge_tool` 등으로 놓을 자리 위에 가 있어야 한다. 그리퍼가 수직이 아니거나 꼬치에서 수평 80 mm 안이면 거부한다. 열린 위치가 `--release-open` 보다 5 % 넘게 모자라면 올라오지 않고 멈춘다(과일을 끌고 오지 않게). 놓는 높이(`--place-clear`, 기본 2 mm), 여는 속도(`--release-vel`, 기본 10 %)는 바꿀 수 있다. **실물 시험 전이며, 처음에는 `--vel` 을 낮게 하고 비상 정지 가까이에서 한다.**
+
+## 카메라 보정 삽입 (`insert_tool`)
+
+과일을 집어 1번 꼬챙이에 넣고 놓는다. 손목 D435 가 아니라 **PC 에 꽂은 고정 웹캠**으로 과일 밑구멍과 막대 중심선의
+좌우 차이를 재서 로봇 y 를 보정한다. 카메라가 1대라 앞뒤(x)는 보정하지 않고 가르친 삽입 자세를 쓴다.
+
+순서: Pick(확인 후 집기) → Carry → Align(z 195, 닿지 않음) → Insert(z 185·180·176·172, 막대 밀림 감시) → Release(확인 후 열기)
+
+| 파일 | 맡는 일 |
+|---|---|
+| `src/insert/alignment.*` | 어긋남·밀림 판단과 보정량 (계산만) |
+| `src/insert/detector.*` | 화면에서 막대 중심선과 밑구멍 찾기 (OpenCV) |
+| `src/insert/recipe.*` | `config/insert_recipes.yaml` 읽기와 높이 순서 검사 |
+| `src/insert/insert_task.*` | 단계 순서와 멈춤 조건 |
+| `src/insert/ports.hpp`, `fr5_ports.*` | 팔·그리퍼·카메라·사람 창구와 실물 구현 |
+| `tools/insert_tool.cpp` | 명령줄 |
+| `test/insert_test.cpp` | 로봇 없이 하는 시험 (`cd build && ctest`) |
+
+```bash
+./build/insert_tool plan --fruit grape --skewer 1                           # 계획만
+./build/insert_tool look --fruit grape --skewer 1                           # 웹캠으로 보기만 (--image 로 사진도 가능)
+FR5_IP=<주소> ./build/insert_tool run --fruit grape --skewer 1 --auto-mode --confirm-motion
+```
+
+웹캠 초점은 도구가 고정한다. 자동 초점이면 화면 배율이 변해 막대가 밀린 것처럼 보인다(2026-11-29 확인).
+
+`run` 전에: `fr5_server`·웹 화면·웹캠 창을 끈다. 팔은 과일의 `travel_z` 근처 높이에 있어야 한다. 비상정지에 손을 둔다.
+
+확인 상태(2026-11-29): 같은 순서를 사람이 단계마다 확인하며 한 번 성공(포도). **이 도구 자체는 실물에서 아직 실행하지 않았다.**
+시험은 합성 그림·가짜 팔로 했고, 영상 검출은 그날 실제 사진에서 값이 일치했다. 수박의 구멍 검출과 2번 꼬챙이는 미확인.
