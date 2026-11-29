@@ -190,3 +190,12 @@ def test_chat_rejects_bad_requests(client):
     assert client.post("/runs/fr5_run/chat", headers=h, json={"who": "robot", "text": "x"}).status_code == 422
     assert client.post("/runs/fr5_run/chat", headers=h, json={"who": "user", "text": ""}).status_code == 422
 
+
+def test_chat_moves_run_to_top_of_list(client):
+    h = {"Authorization": f"Bearer {TOKEN}"}
+    names = [r["name"] for r in client.get("/runs", headers=h).json()["runs"]]
+    last = names[-1]
+    import time
+    time.sleep(0.01)
+    client.post(f"/runs/{last}/chat", headers=h, json={"who": "user", "to": "ollama", "text": "질문"})
+    assert client.get("/runs", headers=h).json()["runs"][0]["name"] == last

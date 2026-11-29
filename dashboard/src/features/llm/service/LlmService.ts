@@ -305,6 +305,26 @@ export class LlmService {
         return Messages.claude(value, ms);
       });
     }
+    if (run.isStored && !this.settings.demo) this.moveToTop(run.data.dir);
+  }
+
+  /**
+   * 방금 대화한 저장된 실행을 목록 맨 위로 (AI 서버 목록도 대화 시각을 최근 변경으로 본다).
+   * 대화는 목록 위치로 저장돼 있어 함께 옮긴다. 다른 실행의 답을 기다리는 중이면 위치가 바뀌면 안 되므로 옮기지 않는다
+   * (다음 "결과 새로 읽기"·새로고침 때 맨 위로 온다).
+   */
+  private moveToTop(name: string): void {
+    const from = this.records.findIndex((r) => r.data.dir === name);
+    if (from <= 0) return;
+    const waiting = Object.values(this.state.threads).some((t) => t.some((m) => m.kind === 'typing'));
+    if (waiting) return;
+    const order = [from, ...this.records.map((_, i) => i).filter((i) => i !== from)];
+    const currentName = this.records[this.state.current]?.data.dir;
+    this.records = order.map((i) => this.records[i]);
+    const threads: Record<number, readonly ThreadMessage[]> = {};
+    order.forEach((old, i) => { if (this.state.threads[old]) threads[i] = this.state.threads[old]; });
+    const current = Math.max(0, this.records.findIndex((r) => r.data.dir === currentName));
+    this.patch({ runs: this.records.map((r) => r.toView()), threads, current });
   }
 
   async decide(messageId: number, approve: boolean): Promise<void> {

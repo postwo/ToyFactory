@@ -67,7 +67,8 @@ def _load(run_dir: Path) -> dict:
     status = _json(res / "status.json") or {}
     analysis = data.get("analysis") or None
     times = [t for t in (_mtime(res / "analysis.json"), _mtime(res / "status.json"),
-                         _mtime(run_dir / "prompts" / "cause_prompt.txt")) if t]
+                         _mtime(run_dir / "prompts" / "cause_prompt.txt"),
+                         _mtime(res / "chat.jsonl")) if t]   # 대화도 최근 변경 (2026-11-29: 질문한 실행이 목록 위로 오게)
     return {"summary": summary, "analysis": analysis, "status": status,
             "analyzed_at": _mtime(res / "analysis.json"), "updated_at": max(times) if times else None}
 
