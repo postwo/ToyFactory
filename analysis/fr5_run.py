@@ -14,6 +14,7 @@
     python3 -m analysis.fr5_run start kitting              # 실행 시작
     python3 -m analysis.fr5_run note "레몬 무늬면이 정면" --item lemon   # 사람이 본 것을 남긴다
     python3 -m analysis.fr5_run note "벽 충돌 경로였음" --cause PATH_COLLISION --corrects EXTERNAL_CONTROL  # 앞 메모 정정
+    python3 -m analysis.fr5_run note "무늬 면을 잡으려 해서 멈춤" --kind estop_reason --run 20261129_114811_lyn-dual_kitting  # 끝난 실행
     python3 -m analysis.fr5_run end done                   # 끝 (done: 계획대로 끝남)
     python3 -m analysis.fr5_run end fail --cause GRASP_EMPTY --reason "키위를 두 번 놓침"
     python3 -m analysis.fr5_run status                     # 지금 실행 중인 폴더
@@ -121,7 +122,7 @@ def step_env(step: str | None = None, item: str | None = None, slot: int | None 
     return env
 
 
-def start(task: str, scenario: str, note: str | None, force: bool) -> Path:
+def start(task: str, scenario: str, note: str | None, force: bool, auto: bool = False) -> Path:
     cur = current_run()
     if cur is not None and not force:
         raise SystemExit(f"이미 실행 중입니다: {cur.name}\n  끝내려면: python3 -m analysis.fr5_run end done|fail"
@@ -144,10 +145,21 @@ def start(task: str, scenario: str, note: str | None, force: bool) -> Path:
         "tool": "fr5_tools",
         "source": "real",
     }
+    if auto:   # 프로그램(run_kitting)이 도구를 불렀다 → nudge_tool 이동도 사람 보정이 아니다 (요약기가 본다)
+        meta["auto"] = True
     (run / "fr5_log" / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     append_event(run, "task_start", task=task, detail={"note": note} if note else None)
     (runs_dir() / CURRENT).write_text(name + "\n", encoding="utf-8")
     return run
+
+
+def find_run(name: str) -> Path:
+    """실행 폴더 이름(runs/ 아래) 또는 경로 → 폴더. fr5_log/meta.json 이 있어야 한다."""
+    p = Path(name)
+    for cand in (p, runs_dir() / p.name):
+        if (cand / "fr5_log" / "meta.json").is_file():
+            return cand
+    raise SystemExit(f"실행 폴더를 찾지 못했습니다: {name}")
 
 
 def end(status: str, cause: str | None, reason: str | None) -> Path:
@@ -170,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--scenario", default="S2/fr5")
     s.add_argument("--note", help="시작할 때 남길 메모 (박스 위치, 재료 배치 등)")
     s.add_argument("--force", action="store_true", help="끝내지 않은 실행이 있어도 새로 시작한다 (예전 것은 그대로 남는다)")
+    s.add_argument("--auto", action="store_true", help="프로그램이 도구를 부르는 자동 실행 (run_kitting). 사람이 직접 실행하면 붙이지 않는다")
     n = sub.add_parser("note", help="사람이 본 것을 남긴다")
     n.add_argument("text")
     n.add_argument("--item")
@@ -177,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
     n.add_argument("--fail", action="store_true", help="실패로 본 것이면 붙인다 (분석에서 실패로 센다)")
     n.add_argument("--cause", help="실패 원인 코드를 안다면 (예: WRONG_ORIENTATION)")
     n.add_argument("--corrects", metavar="CODE", help="앞 메모가 틀렸을 때 그 메모의 원인 코드 (분석에서 앞 메모를 뺀다)")
+    n.add_argument("--run", help="이미 끝난 실행 폴더(이름 또는 경로)에 남긴다. 없으면 지금 실행 중인 것")
+    n.add_argument("--kind", help="메모 종류 (예: estop_reason = 비상정지를 누른 이유)")
     e = sub.add_parser("end", help="실행 종료")
     e.add_argument("status", choices=("done", "fail", "aborted"))
     e.add_argument("--cause", help="멈춘 원인 코드 (예: GRASP_EMPTY)")
@@ -185,16 +200,17 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "start":
-        run = start(a.task, a.scenario, a.note, a.force)
+        run = start(a.task, a.scenario, a.note, a.force, a.auto)
         print(f"기록 시작: {run}")
         print("  이제 FR5 도구를 실행하면 이 폴더에 기록됩니다. 끝나면: python3 -m analysis.fr5_run end done|fail")
     elif a.cmd == "note":
-        run = current_run()
+        run = find_run(a.run) if a.run else current_run()
         if run is None:
-            raise SystemExit("실행 중인 기록이 없습니다. 먼저 start 하세요.")
+            raise SystemExit("실행 중인 기록이 없습니다. 먼저 start 하거나 --run 으로 실행 폴더를 알려 주세요.")
         append_event(run, "note", item=a.item, slot=a.slot, result="fail" if a.fail else None,
                      cause_code=a.cause, detail={"text": a.text, "by": "human",
-                                                 **({"corrects": a.corrects} if a.corrects else {})})
+                                                 **({"corrects": a.corrects} if a.corrects else {}),
+                                                 **({"kind": a.kind} if a.kind else {})})
         print(f"메모를 남겼습니다: {run.name}")
     elif a.cmd == "end":
         run = end(a.status, a.cause, a.reason)
