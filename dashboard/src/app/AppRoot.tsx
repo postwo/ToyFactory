@@ -1,24 +1,37 @@
-import { CameraControlProvider, EngineProvider, RobotCamerasProvider, VideoFeedProvider } from '../features/live';
+import { CameraControlProvider, RobotCamerasProvider, VideoFeedProvider } from '../features/live';
 import { LlmProvider } from '../features/llm';
+import { ProcessProvider } from '../features/process';
+import { ReplayProvider } from '../features/replay';
+import { useStore } from '../shared/hooks/useStore';
 import { PaletteProvider } from '../shared/theme/PaletteContext';
 import { App } from './App';
 import type { AppServices } from './AppServices';
+
+/** 재현 중이면 공정 화면과 로봇 카메라를 녹화 쪽으로 바꿔 끼웁니다. */
+function Screen({ services }: { readonly services: AppServices }) {
+  const replay = useStore(services.replay.controller.state).view;
+  return (
+    <ProcessProvider value={replay?.process ?? services.process}>
+      <RobotCamerasProvider value={replay?.cameras ?? services.robotCameras}>
+        <App />
+      </RobotCamerasProvider>
+    </ProcessProvider>
+  );
+}
 
 /** 서비스 묶음을 각 기능 패키지의 Provider 로 내려줍니다. */
 export function AppRoot({ services }: { readonly services: AppServices }) {
   return (
     <PaletteProvider value={services.palette}>
-      <EngineProvider value={services.engine}>
+      <ReplayProvider value={services.replay}>
         <VideoFeedProvider value={services.unityVideo}>
           <CameraControlProvider value={services.unityCamera}>
-            <RobotCamerasProvider value={services.robotCameras}>
-              <LlmProvider value={services.llm}>
-                <App />
-              </LlmProvider>
-            </RobotCamerasProvider>
+            <LlmProvider value={services.llm}>
+              <Screen services={services} />
+            </LlmProvider>
           </CameraControlProvider>
         </VideoFeedProvider>
-      </EngineProvider>
+      </ReplayProvider>
     </PaletteProvider>
   );
 }

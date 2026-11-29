@@ -24,7 +24,7 @@ namespace ToyFactory.Robot
         [Header("ROS")]
         [Tooltip("실물 LIMO가 발행한 오도메트리로 씬의 위치와 방향을 갱신한다.")]
         [SerializeField] bool m_FollowOdometry;
-        [SerializeField] string m_OdometryTopic = "/odom";
+        [SerializeField] string m_OdometryTopic = RosTopics.FilteredOdometry;
 
         [Tooltip("구독할 속도 명령 토픽. 계획안 부록 A 의 /cmd_vel")]
         [SerializeField] string m_CmdVelTopic = RosTopics.CmdVel;
@@ -77,11 +77,21 @@ namespace ToyFactory.Robot
         Vector2 m_OdometryOrigin;
         float m_OdometryOriginYaw;
         bool m_HasOdometryOrigin;
+        bool m_Replaying;
+        OdometryMsg m_LastLiveOdometry;
+        // 재현하는 동안 보관하는 실시간의 출발점
+        (bool has, Vector2 position, float yaw) m_LiveOrigin;
         float m_OdometryAngularRadps;
         float m_TargetLinear;
         float m_TargetAngular;
         float m_SteerDeg;
         double m_LastMessageTime = -1.0;
+
+        /// <summary>실물 odometry 를 따라가도록 설정됐는지</summary>
+        public bool FollowsOdometry => m_FollowOdometry;
+
+        /// <summary>마지막으로 쓴 odometry 를 받은 시각(Time.realtimeSinceStartupAsDouble). 없으면 null</summary>
+        public double? LastOdometryRealtime { get; private set; }
 
         /// <summary>지금 적용 중인 선속도(m/s). 음수면 후진. 끊기면 0 이다.</summary>
         public float LinearMps { get; private set; }
@@ -120,6 +130,9 @@ namespace ToyFactory.Robot
 
         void Start()
         {
+            LastOdometryRealtime = null;
+            m_Replaying = false;
+            m_LastLiveOdometry = null;
             m_Body = GetComponent<ArticulationBody>();
             if (!m_FollowOdometry && m_PhysicsDrive && !InitializePhysics())
             {
@@ -178,15 +191,29 @@ namespace ToyFactory.Robot
         {
             if (!isActiveAndEnabled) return;
 
+            m_LastLiveOdometry = msg;
+            // 재현 중에도 실물 값이 들어오는지는 계속 알려야 한다.
+            if (m_Replaying || ApplyOdometry(msg)) LastOdometryRealtime = Time.realtimeSinceStartupAsDouble;
+        }
+
+        static bool TryReadPose(OdometryMsg msg, out Vector2 position, out float yaw)
+        {
             var pose = msg.pose.pose;
-            var position = new Vector2((float)pose.position.x, (float)pose.position.y);
+            position = new Vector2((float)pose.position.x, (float)pose.position.y);
+            yaw = 0f;
             var q = pose.orientation;
             double norm = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
             if (!float.IsFinite(position.x) || !float.IsFinite(position.y)
-                || !double.IsFinite(norm) || norm < 1e-12) return;
+                || !double.IsFinite(norm) || norm < 1e-12) return false;
 
-            float yaw = (float)System.Math.Atan2(2 * (q.w * q.z + q.x * q.y),
+            yaw = (float)System.Math.Atan2(2 * (q.w * q.z + q.x * q.y),
                 norm - 2 * (q.y * q.y + q.z * q.z)) * Mathf.Rad2Deg;
+            return true;
+        }
+
+        bool ApplyOdometry(OdometryMsg msg)
+        {
+            if (!TryReadPose(msg, out Vector2 position, out float yaw)) return false;
             if (!m_HasOdometryOrigin)
             {
                 m_OdometryOrigin = position;
@@ -208,6 +235,49 @@ namespace ToyFactory.Robot
             LinearMps = float.IsFinite(speed) ? speed : 0f;
             m_OdometryAngularRadps = float.IsFinite(yawRate) ? yawRate : 0f;
             m_LastMessageTime = Time.timeAsDouble;
+            return true;
+        }
+
+        public void BeginReplay()
+        {
+            if (m_Replaying) return;
+            m_Replaying = true;
+            m_LiveOrigin = (m_HasOdometryOrigin, m_OdometryOrigin, m_OdometryOriginYaw);
+            // 녹화의 출발점을 받기 전에는 어디에 놓을지 알 수 없다.
+            m_HasOdometryOrigin = false;
+        }
+
+        /// <summary>녹화의 첫 위치. 씬의 출발점에 해당한다</summary>
+        public void SetReplayOrigin(OdometryMsg msg)
+        {
+            if (!m_Replaying || !TryReadPose(msg, out Vector2 position, out float yaw)) return;
+            m_OdometryOrigin = position;
+            m_OdometryOriginYaw = yaw;
+            m_HasOdometryOrigin = true;
+        }
+
+        public void ShowReplayOdometry(OdometryMsg msg)
+        {
+            if (m_FollowOdometry && m_Replaying && m_HasOdometryOrigin && isActiveAndEnabled) ApplyOdometry(msg);
+        }
+
+        /// <summary>실시간의 출발점을 되살리고 마지막 실물 위치로 옮긴다</summary>
+        public void EndReplay()
+        {
+            if (!m_Replaying) return;
+            m_Replaying = false;
+            (m_HasOdometryOrigin, m_OdometryOrigin, m_OdometryOriginYaw) = m_LiveOrigin;
+            if (m_FollowOdometry && m_LastLiveOdometry != null) ApplyOdometry(m_LastLiveOdometry);
+        }
+
+        /// <summary>씬에서 odometry 를 따라가는 LIMO. 없으면 null</summary>
+        public static LimoDriver FindFollowingOdometry()
+        {
+            foreach (LimoDriver limo in FindObjectsByType<LimoDriver>(FindObjectsInactive.Exclude))
+            {
+                if (limo.FollowsOdometry) return limo;
+            }
+            return null;
         }
 
         [ContextMenu("Log Odometry Alignment")]

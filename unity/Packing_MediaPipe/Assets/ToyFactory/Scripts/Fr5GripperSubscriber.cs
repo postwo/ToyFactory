@@ -22,8 +22,32 @@ namespace ToyFactory.Robot
         InputWatchdog m_Watchdog;
         ROSConnection m_Ros;
 
+        /// <summary>마지막으로 받은 시각(Time.realtimeSinceStartupAsDouble). 받은 적 없으면 null</summary>
+        public double? LastReceivedRealtime { get; private set; }
+
+        float? m_LastLivePercent;
+        bool m_Replaying;
+
+        public void BeginReplay() => m_Replaying = true;
+
+        public void ShowReplay(float percent)
+        {
+            if (m_Gripper != null) m_Gripper.SetOpening(percent);
+        }
+
+        /// <summary>실시간으로 돌아가 마지막 실물 위치로 옮긴다</summary>
+        public void EndReplay()
+        {
+            if (!m_Replaying) return;
+            m_Replaying = false;
+            if (m_LastLivePercent.HasValue) ShowReplay(m_LastLivePercent.Value);
+        }
+
         void Start()
         {
+            LastReceivedRealtime = null;
+            m_LastLivePercent = null;
+            m_Replaying = false;
             if (m_Gripper == null)
             {
                 Debug.LogError($"{name}: 그리퍼가 연결되지 않았습니다", this);
@@ -52,7 +76,9 @@ namespace ToyFactory.Robot
 
         void OnPosition(Float32Msg msg)
         {
-            m_Gripper.SetOpening(msg.data);
+            m_LastLivePercent = msg.data;
+            if (!m_Replaying) m_Gripper.SetOpening(msg.data);
+            LastReceivedRealtime = Time.realtimeSinceStartupAsDouble;
             m_Watchdog.Received(Time.time);
         }
     }

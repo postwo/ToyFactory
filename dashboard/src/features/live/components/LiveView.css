@@ -1,7 +1,20 @@
-.live-view { display: flex; flex-direction: column; gap: 12px; }
-.live-main { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 12px; align-items: stretch; }
-.live-lower { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+/* 위쪽 공정 영역과 같은 밝은 바탕을 쓴다 (다크 모드에서도 한 화면으로 보이게) */
+.live-view {
+  --sheet: #f4f3ee; --sunk: #dedcd4; --ink: #1b1b19; --ink-2: #41474b; --ink-3: #5e5c55; --rule: #cfcdc4; --rule-2: #a8a59b;
+  --go: #1d7a4c; --wait: #8a6100; --alert: #b4490a; --fault: #c4243a; --hold: #4a5866;
+  display: flex; flex-direction: column; gap: 12px; color: var(--ink);
+}
+.live-main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); gap: 12px; align-items: stretch; }
+.live-main > .sheet { display: flex; }
+/* 왼쪽 FR5 는 16:9, 오른쪽 LIMO 는 4:3 영상이라 폭을 4:3 으로 나누면 두 화면의 높이가 같아집니다. */
+.live-cameras { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 12px; }
+/* 칸을 영상과 같은 비율로 두면 여백도 잘림도 없습니다. 칸 안쪽 여백 때문에 남는 몇 px 만 채워 자릅니다. */
+.live-cameras .camera-view { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+.live-cameras > :nth-child(2) .camera-view { aspect-ratio: 4 / 3; }
 
 @media (max-width: 1100px) {
-  .live-main, .live-lower { grid-template-columns: minmax(0, 1fr); }
+  .live-main { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .live-cameras { grid-template-columns: minmax(0, 1fr); }
 }

@@ -24,6 +24,10 @@ export class EnvReader {
     return value;
   }
 
+  optionalNumber(key: string, fallback: number): number {
+    return this.source[key]?.trim() ? this.number(key) : fallback;
+  }
+
   boolean(key: string): boolean {
     const value = this.string(key).toLowerCase();
     if (value === 'true' || value === '1') return true;
@@ -97,7 +101,32 @@ export interface UnityCameraConfig {
   readonly panLimitM: number;
 }
 
+/** 공정 관제: /state_event · /operator_command · 비상 정지 */
+export interface ProcessConfig {
+  readonly stateTopic: string;
+  readonly commandTopic: string;
+  /** 인식한 주문 카드 (glr_interfaces/CardOrder) */
+  readonly cardTopic: string;
+  /** 정지 확인에 쓰는 로봇 값 */
+  readonly odometryTopic: string;
+  readonly jointStatesTopic: string;
+  /** Unity 가 보내는 디지털트윈 동기화 값 */
+  readonly twinTopic: string;
+  /** FR5 카메라의 초당 장수를 세는 토픽 (sensor_msgs/CameraInfo) */
+  readonly cameraInfoTopic: string;
+  /** LIMO 라인 위치 (limo_msgs/LineError) */
+  readonly lineErrorTopic: string;
+  /** 인식 카메라 서버의 상태 (glr_interfaces/Health) */
+  readonly cameraHealthTopic: string;
+  /** 명령을 보낸 뒤 이 시간(ms) 안에 확인 사건이 없으면 응답 없음 */
+  readonly commandTimeoutMs: number;
+  readonly requestTimeoutMs: number;
+  /** 메인 서버로 가는 프록시 경로 (vite.config.ts) */
+  readonly mainServerPath: string;
+}
+
 export interface AppConfig {
+  readonly process: ProcessConfig;
   readonly ollama: OllamaConfig;
   readonly bridge: BridgeConfig;
   readonly aiServer: AiServerConfig;
@@ -105,7 +134,7 @@ export interface AppConfig {
   readonly unity: UnityLinkConfig;
   readonly unityVideo: UnityVideoConfig;
   readonly unityCamera: UnityCameraConfig;
-  /** 로봇 카메라. 형식과 주기는 전체 보기 영상(unityVideo)과 같고 토픽만 다릅니다. */
+  /** 로봇 카메라. 형식은 전체 보기 영상(unityVideo)과 같고, FR5 는 받는 간격을 따로 둡니다. */
   readonly limoCamera: UnityVideoConfig;
   readonly fr5Camera: UnityVideoConfig;
 }
@@ -114,6 +143,7 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
   const unityLink = loadUnityLink(env);
   const unityVideo = loadUnityVideo(env, unityLink.enabled);
   return {
+    process: loadProcess(env),
     ollama: {
       host: env.string('VITE_OLLAMA_HOST'),
       model: env.string('VITE_OLLAMA_MODEL'),
@@ -141,7 +171,30 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
     unityVideo,
     unityCamera: loadUnityCamera(env, unityLink.enabled),
     limoCamera: { ...unityVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
-    fr5Camera: { ...unityVideo, topic: env.string('VITE_FR5_CAMERA_TOPIC') },
+    fr5Camera: {
+      ...unityVideo,
+      topic: env.string('VITE_FR5_CAMERA_TOPIC'),
+      // 실물 영상은 1920x1080 이라 제한 없이 받으면 데이터가 너무 많습니다.
+      throttleMs: env.optionalNumber('VITE_FR5_CAMERA_THROTTLE_MS', 200),
+    },
+  };
+}
+
+/** 이미 쓰던 .env 가 그대로 동작하도록 모두 기본값을 둡니다. */
+function loadProcess(env: EnvReader): ProcessConfig {
+  return {
+    stateTopic: env.optionalString('VITE_STATE_EVENT_TOPIC', '/state_event'),
+    commandTopic: env.optionalString('VITE_OPERATOR_COMMAND_TOPIC', '/operator_command'),
+    cardTopic: env.optionalString('VITE_CARD_ORDER_TOPIC', '/perception/card_order'),
+    odometryTopic: env.optionalString('VITE_ODOMETRY_TOPIC', '/odometry/filtered'),
+    jointStatesTopic: env.optionalString('VITE_FR5_JOINT_STATES_TOPIC', '/fr5/joint_states'),
+    twinTopic: env.optionalString('VITE_TWIN_METRICS_TOPIC', '/twin/metrics'),
+    cameraInfoTopic: env.optionalString('VITE_FR5_CAMERA_INFO_TOPIC', '/fr5/real/camera/camera_info'),
+    lineErrorTopic: env.optionalString('VITE_LINE_ERROR_TOPIC', '/line_error'),
+    cameraHealthTopic: env.optionalString('VITE_CAMERA_HEALTH_TOPIC', '/health/camera_server'),
+    commandTimeoutMs: env.optionalNumber('VITE_COMMAND_TIMEOUT_MS', 5000),
+    requestTimeoutMs: env.optionalNumber('VITE_MAIN_SERVER_TIMEOUT_MS', 3000),
+    mainServerPath: '/main-server',
   };
 }
 
