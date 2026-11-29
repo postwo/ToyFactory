@@ -26,6 +26,7 @@
 #include <iostream>
 #include <string>
 
+#include "tool_main.hpp"
 #include "command_line.hpp"
 #include "motion_controller.hpp"
 #include "packing_logic.hpp"
@@ -314,7 +315,7 @@ class NudgeTool {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+FR5_TOOL_MAIN(nudge_tool) {
   fr5::CommandLine cli;
   cli.AddValue("ip", "로봇 컨트롤러 IP", "FR5_IP", "")
       .AddValue("pose-file", "자세를 저장하는 CSV 파일", "FR5_POSE_FILE", "taught_poses.csv")

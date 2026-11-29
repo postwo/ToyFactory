@@ -23,6 +23,8 @@
   python3 kitting/pick_item.py grape --confirm-motion   # 실제로 집는다
   python3 kitting/pick_item.py grape --confirm-motion --allow-flip   # 팔이 2번 모양이면 5번으로 크게 돌린 뒤 집는다
 기록: results/kitting/pick_<시각>_<재료>/ (단계별 사진·보정량·위치, log.json)
+     FR5 실행 로그가 켜져 있으면(python3 -m analysis.fr5_run start kitting) 인식 결과는 vision.jsonl,
+     멈춘 이유는 events.jsonl 에도 남기고, C++ 도구에 단계 이름(GLR_STEP)과 재료(GLR_ITEM)를 넘긴다.
 """
 import argparse
 import json
@@ -42,6 +44,8 @@ sys.path.insert(0, str(VISION))
 sys.path.insert(0, str(HERE))
 
 import box_correct as B  # noqa: E402
+import fr5_client  # noqa: E402  (상주 서버가 켜져 있으면 그쪽으로, 아니면 도구를 따로 실행)
+import runlog  # noqa: E402
 import find_items as F  # noqa: E402
 from handeye import HandEye, rpy_to_matrix  # noqa: E402
 from settings import VisionSettings  # noqa: E402
@@ -49,7 +53,7 @@ from taught_poses import TaughtPoses  # noqa: E402
 
 # 재료별 높이(규격표 docs/kitbox/구격.png, 폭 x 높이 cm)와 잡는 TCP z. 2026-11-26 블루베리·포도로 실제 확인.
 FRUITS = {
-    "blueberry": {"height": 27.0, "grasp_z": -66.0},   # 3.2 x 2.7, 확인
+    "blueberry": {"height": 27.0, "grasp_z": -61.0},   # 3.2 x 2.7. 11-27·11-28 사용자 요청으로 −66 에서 5 mm 덜 내려 −61 (76%)
     "grape": {"height": 33.0, "grasp_z": -58.0},       # 3.4 x 3.3, 확인
     "strawberry": {"height": 32.0, "grasp_z": -58.0},  # 3.4 x 3.2, 확인
     "watermelon": {"height": 32.0, "grasp_z": -58.0},  # 3.3 x 3.2, 확인
@@ -81,20 +85,49 @@ MAX_JUMP_MM = 30.0            # scan 위치에서 이보다 멀리 바뀌면 다
 SCAN_TOL_MM = 5.0             # 계획만 모드에서 팔이 scan_workbox 에 있는지 볼 때
 
 
+def tray_pick_offset() -> np.ndarray:
+    """카메라로 찾은 집기 위치에 더할 보정 (x, y) [mm]. 환경 변수 FR5_TRAY_PICK_OFFSET="dx,dy" (기본 -10,3).
+    2026-11-28: 손목 카메라 위치가 바뀌어 hover 에서 사람이 매번 고쳤다 (포도 −7/0, 블루베리 −15/0, 오렌지 −10/+3,
+    딸기 −10/0, 딸기 −10/+10 → 평균 −10, +3). 손-눈 보정을 다시 하면 "0,0" 으로 돌린다."""
+    import os
+    raw = os.environ.get("FR5_TRAY_PICK_OFFSET", "-10,3")
+    try:
+        dx, dy = (float(v) for v in raw.split(","))
+    except ValueError:
+        raise Stop(f"FR5_TRAY_PICK_OFFSET='{raw}' 는 'dx,dy' 형식이 아닙니다.", "CONFIG_ERROR")
+    return np.array([dx, dy])
+
+
 class Stop(Exception):
-    pass
+    """멈춤. code 는 실행 로그의 원인 코드다 (AI 분석이 읽는다)."""
+
+    def __init__(self, msg: str, code: str = "PICK_STOPPED"):
+        super().__init__(msg)
+        self.code = code
 
 
 # ---------------------------------------------------------------- 팔 (C++ 도구 호출)
-def run_tool(args, what: str, confirm: bool) -> str:
+def ik_refused(out: str) -> bool:
+    """도구가 역운동학 해가 없어 움직이지 않고 거절했는지. 정확한 거절 문구만 본다
+    (nudge_tool 은 성공할 때도 "역운동학 해: 있음" 을 찍으므로 "역운동학 해" 만 보면 비상정지 같은 실패도 여기에 걸린다).
+    motion_controller: "목표 위치에 역운동학 해가 없습니다 ... 움직이지 않았습니다"
+    tray_pick_tool:    "목표 위에 수직 자세로 닿지 않습니다 (역운동학 해 없음). 움직이지 않았습니다." """
+    return ("역운동학 해가 없습니다" in out or "역운동학 해 없음" in out) and "움직이지 않았습니다" in out
+
+
+def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
+    """C++ 도구 실행. step 은 실행 로그의 단계 이름이다 (C++ 도구가 GLR_STEP 으로 받아 이동·그리퍼 기록에 붙인다)."""
     cmd = [str(TOOLS / args[0])] + args[1:] + (["--confirm-motion"] if confirm else [])
     print(f"  $ {' '.join(cmd[0:1]).split('/')[-1]} {' '.join(cmd[1:])}")
+    env = runlog.env(step)
     for attempt in range(3):
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=TOOLS.parent)   # taught_poses.csv 는 manipulator 기준
+        r = fr5_client.run([args[0]] + cmd[1:], env=env)   # 따로 실행할 때 cwd 는 manipulator (taught_poses.csv 기준)
         out = r.stdout + r.stderr
         # FR5 연결이 가끔 끊긴다 (2026-11-26 하루 3번, RPC=-2). 움직이기 전에 연결부터 실패했을 때만 다시 시도한다.
         if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < 2:
             print("    (연결 실패, 2 초 뒤 다시 시도)")
+            runlog.event(step or "move", result="retry", cause_code="CONNECT_FAIL",
+                         detail={"cmd": args[0], "what": what, "attempt": attempt + 1})
             time.sleep(2.0)
             continue
         break
@@ -102,30 +135,39 @@ def run_tool(args, what: str, confirm: bool) -> str:
         if any(s in line for s in ("[이동]", "[오류]", "[실패]", "집기 성공", "도착", "그리퍼 위치")):
             print("    " + line)
     if r.returncode != 0:
-        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})")
+        # 도구가 스스로 거절한 경우(역운동학 해 없음 등)는 C++ 이동 기록에 남지 않으므로 여기서 남긴다.
+        errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
+        # 이동 도구는 움직이기 전에 역운동학을 확인하고 닿지 않으면 움직이지 않고 거절한다 → 원인 코드 UNREACHABLE.
+        # (그래서 Python 에서 미리 reachable() 로 확인하지 않는다. 확인 한 번이 FR5 접속 약 4 초. 2026-11-29)
+        code = "UNREACHABLE" if ik_refused(out) else "TOOL_FAILED"
+        runlog.event(step or "move", result="fail", cause_code=code,
+                     detail={"cmd": " ".join([args[0]] + args[1:]), "what": what, "exit_code": r.returncode,
+                             "errors": errors, "moved": code != "UNREACHABLE"})
+        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
+                   code)
     return out
 
 
 def read_tcp(tries: int = 3):
     """FR5 연결이 가끔 끊긴다 (2026-11-26: RPC=-2). 1 초 간격으로 다시 시도한다."""
     for i in range(tries):
-        out = subprocess.run([str(TOOLS / "pose_tool"), "show"], capture_output=True, text=True, cwd=TOOLS.parent).stdout
+        out = fr5_client.run(["pose_tool", "show"]).stdout
         m1 = re.search(r"TCP 위치 \[mm\]: x (\S+), y (\S+), z (\S+)", out)
         m2 = re.search(r"TCP 자세 \[deg\]: rx (\S+), ry (\S+), rz (\S+)", out)
         if m1 and m2:
             return [float(v) for v in m1.groups()], [float(v) for v in m2.groups()]
         time.sleep(1.0)
-    raise Stop("TCP 를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.")
+    raise Stop("TCP 를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.", "RPC_READ_FAIL")
 
 
 def read_joints(tries: int = 3):
     for i in range(tries):
-        out = subprocess.run([str(TOOLS / "pose_tool"), "show"], capture_output=True, text=True, cwd=TOOLS.parent).stdout
+        out = fr5_client.run(["pose_tool", "show"]).stdout
         m = re.search(r"관절 \[deg\]\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", out)
         if m:
             return [float(v) for v in m.groups()]
         time.sleep(1.0)
-    raise Stop("관절 각도를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.")
+    raise Stop("관절 각도를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.", "RPC_READ_FAIL")
 
 
 def reachable(x: float, y: float, z: float, yaw: float) -> bool:
@@ -133,14 +175,14 @@ def reachable(x: float, y: float, z: float, yaw: float) -> bool:
     cmd = [str(TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={VERTICAL_RX}",
            "--ary=0", f"--arz={yaw:.2f}", f"--min-z={B.FLOOR_Z + 2:.0f}", "--max-travel=1000"]
     for _ in range(3):
-        out = subprocess.run(cmd, capture_output=True, text=True, cwd=TOOLS.parent)
+        out = fr5_client.run(["nudge_tool"] + cmd[1:])
         text = out.stdout + out.stderr
         if "역운동학 해: 있음" in text:
             return True
         if "역운동학 해: 없음" in text:
             return False
         time.sleep(1.0)
-    raise Stop("역운동학 확인 중 FR5 연결 실패")
+    raise Stop("역운동학 확인 중 FR5 연결 실패", "RPC_READ_FAIL")
 
 
 def choose_yaw(x: float, y: float, grasp_z: float, default: float, flat: bool = False):
@@ -158,12 +200,15 @@ def choose_yaw(x: float, y: float, grasp_z: float, default: float, flat: bool = 
     return None
 
 
-def capture(tag: str, logdir: Path, settle_s: float = 1.0):
-    """팔이 멈춘 뒤 들어온 프레임만 쓴다 (멈추고 settle_s 기다린 뒤 깊이 15장 중앙값)."""
+def capture(tag: str, logdir: Path, settle_s: float = 1.0, frames: int = 15):
+    """팔이 멈춘 뒤 들어온 프레임만 쓴다 (멈추고 settle_s 기다린 뒤 깊이 frames 장 중앙값).
+    깊이를 쓰지 않는 곳(키트박스 칸 찾기)은 frames 를 줄인다 (6 fps 라 15 장이면 약 3 초)."""
     time.sleep(settle_s)
     xyz, rpy = read_tcp()
-    color, depth = F.grab(15)
-    np.savez_compressed(logdir / f"{tag}.npz", color=color, depth=depth, tcp_xyz=xyz, tcp_rpy=rpy)
+    color, depth = F.grab(frames)
+    # source_wh: 카메라가 보낸 원래 크기. color/depth 는 1920x1080 으로 키운 것일 수 있다 (find_items.to_working_size).
+    np.savez_compressed(logdir / f"{tag}.npz", color=color, depth=depth, tcp_xyz=xyz, tcp_rpy=rpy,
+                        source_wh=np.array(F.LAST_SOURCE_WH))
     return color, depth, xyz, rpy
 
 
@@ -198,9 +243,10 @@ def accept_unsure(rank, fruit: str) -> bool:
 def scan_find(color, depth, he: HandEye, xyz, rpy, fruit: str, refs):
     items, _ = F.detect(color, depth, he, xyz, rpy, refs)
     cam = B.CameraPose.from_handeye(he, xyz, rpy)
-    found = []
+    found, ranks = [], []
     for it in items:
         rank = color_rank(it.lab, refs)
+        ranks.append(dict(rank))
         name, status = it.fruit, it.status
         if status != "ok" and accept_unsure(rank, fruit):
             name, status = fruit, "unsure"
@@ -215,6 +261,20 @@ def scan_find(color, depth, he: HandEye, xyz, rpy, fruit: str, refs):
         found.append({"fruit": name, "status": status, "color_dist": round(rank[0][1], 1), "best": rank[0][0],
                       "second": rank[1][0], "second_dist": round(rank[1][1], 1),
                       "hole": it.hole_visible, "uv": [round(float(v), 1) for v in uv], "xy": xy.round(1).tolist()})
+    # 작업박스에는 같은 재료가 하나씩만 있다. 목표가 확실(ok)하게 안 잡혔으면 덩어리와 재료를 1:1 로 짝짓고
+    # (색 거리 합이 가장 작게, 헝가리안), 목표에 짝지어진 덩어리가 거리 UNSURE_MAX_DIST 안이면 목표로 본다.
+    # 2026-11-29: 스타푸르트가 "키위 9.1 / 스타푸르트 9.6", 다른 사진에서 "스타푸르트 8.9 / 키위 9.7",
+    # 레몬이 "레몬 8.8 / 스타푸르트 9.0" 으로 빠졌다. 진짜 키위는 따로 확실하게 잡혀 있었다.
+    if found and not any(f["fruit"] == fruit and f["status"] == "ok" for f in found):
+        from scipy.optimize import linear_sum_assignment
+        names = sorted(refs)
+        cost = np.array([[min(ranks[i].get(n, 1e3), 1e3) for n in names] for i in range(len(found))])
+        rows, cols = linear_sum_assignment(np.where(cost <= UNSURE_MAX_DIST, cost, 1e3))
+        for i, j in zip(rows, cols):
+            f = found[i]
+            if names[j] == fruit and cost[i, j] <= UNSURE_MAX_DIST and f["status"] not in ("ok", "unsure"):
+                f.update(fruit=fruit, status="unsure", assigned_dist=round(float(cost[i, j]), 1),
+                         why="재료는 하나씩: 덩어리-재료 1:1 짝짓기에서 목표로 배정")
     return found
 
 
@@ -289,6 +349,7 @@ def main() -> None:
     if flat and a.face_dir is None:
         ap.error(f"{a.fruit} 는 납작한 재료라 --face-dir 이 필요합니다 (무늬 면이 바라보는 방향, 예: 90 = ±y).")
 
+    runlog.set_item(a.fruit)
     settings = VisionSettings.from_env()
     refs = F.load_refs()
     box_ref = B.load_ref()
@@ -312,20 +373,22 @@ def main() -> None:
             if dj1 > FLIP_J1_DEG:
                 if not a.allow_flip:
                     raise Stop(f"{SCAN_POSE} 로 가려면 J1 이 {dj1:.0f}° 돌아 팔 모양이 바뀝니다 (팔이 수직으로 섰다가 반대로 내려옴). "
-                               "주변과 케이블을 확인하고 --allow-flip 을 붙여 다시 실행하세요.")
+                               "주변과 케이블을 확인하고 --allow-flip 을 붙여 다시 실행하세요.", "ARM_CONFIG_FLIP_NEEDED")
                 # 회전 경로는 scan_workbox(같은 TCP, 2번 모양)에서 출발할 때만 계산해 봤다: TCP 가 내내 z +325 위.
                 # 박스 가까이서 바로 돌면 그리퍼가 박스를 쓸고 지나갈 수 있어 먼저 scan_workbox 로 간다.
-                run_tool(["pose_tool", "goto", FLIP_FROM, "--auto-mode"], f"{FLIP_FROM} 로 이동 (회전 준비)", True)
+                run_tool(["pose_tool", "goto", FLIP_FROM, "--auto-mode"], f"{FLIP_FROM} 로 이동 (회전 준비)", True, "move")
                 print(f"  [주의] 팔 모양을 바꿉니다: J1 {dj1:.0f}° 회전, 중간에 팔이 수직으로 섭니다 (그리퍼 최고 약 z 1080).")
-            run_tool(["pose_tool", "goto", SCAN_POSE, "--auto-mode"], f"{SCAN_POSE} 로 이동", True)
+            run_tool(["pose_tool", "goto", SCAN_POSE, "--auto-mode"], f"{SCAN_POSE} 로 이동", True, "scan")
         else:
             if dj1 > 5.0:
                 raise Stop(f"계획만 모드는 팔이 {SCAN_POSE} 의 팔 모양이어야 합니다 (J1 차이 {dj1:.0f}°). "
-                           "닿는지 계산이 지금 관절을 기준으로 하기 때문입니다.")
+                           "닿는지 계산이 지금 관절을 기준으로 하기 때문입니다.", "PLAN_PRECONDITION")
             xyz, _ = read_tcp()
             want = TaughtPoses(settings.pose_file).tcp(SCAN_POSE)[0]
             if np.linalg.norm(np.array(xyz) - np.array(want)) > SCAN_TOL_MM:
-                raise Stop(f"계획만 모드는 팔이 {SCAN_POSE} 에 있어야 합니다 (지금 {np.round(xyz, 1).tolist()}).")
+                raise Stop(f"계획만 모드는 팔이 {SCAN_POSE} 에 있어야 합니다 (지금 {np.round(xyz, 1).tolist()}).",
+                           "PLAN_PRECONDITION")
+        t_scan = time.monotonic()
         color, depth, xyz, rpy = capture("scan", logdir)
         he0 = HandEye.load(settings.handeye_path, width=color.shape[1])
         corr = B.correct(color, depth, B.CameraPose.from_handeye(he0, xyz, rpy), box_ref, use_walls=a.walls)
@@ -337,9 +400,19 @@ def main() -> None:
         for f in found:
             print(f"  {f['fruit'] or '?':10s} {f['status']:9s} 색거리 {f['color_dist']:5.1f} (1등 {f['best']}, 2등 {f['second']} {f['second_dist']:5.1f})"
                   f"  구멍 {'위' if f['hole'] else '안 보임'}  xy {f['xy']}")
+        target = (min(cands, key=lambda f: (f["status"] != "ok", not f["hole"], f["xy"][1]))   # 색 확실, 구멍 보이는 것 먼저
+                  if cands else None)
+        vision_cause = (None if target and target["status"] == "ok" and target["hole"]
+                        else "VISION_NOT_FOUND" if target is None
+                        else "VISION_LOW_CONFIDENCE" if target["status"] != "ok" else "VISION_HOLE_HIDDEN")
+        runlog.vision("tray_scan", "found" if target else "not_found",
+                      score=target["color_dist"] if target else None, latency_s=time.monotonic() - t_scan,
+                      cause_code=vision_cause,
+                      detail={"target": target, "candidates": len(cands), "items": found,
+                              "correction": corr.summary(), "tcp": [xyz, rpy], "walls": a.walls,
+                              "photo": str(logdir / "scan.npz")})
         if not cands:
-            raise Stop(f"{a.fruit} 를 찾지 못했습니다.")
-        target = min(cands, key=lambda f: (f["status"] != "ok", not f["hole"], f["xy"][1]))   # 색 확실, 구멍 보이는 것 먼저
+            raise Stop(f"{a.fruit} 를 찾지 못했습니다.", "VISION_NOT_FOUND")
         if not target["hole"]:
             print("  [주의] 구멍이 안 보여 덩어리 중심(공 가운데 높이)으로 위치를 정했습니다.")
         if target["status"] == "unsure":
@@ -361,28 +434,34 @@ def main() -> None:
                 log["result"] = "plan_only"
                 return
             run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}",
-                      f"--hover-clear={hover_clear_look:.1f}"], "관찰 자세로 이동", True)
+                      f"--hover-clear={hover_clear_look:.1f}"], "관찰 자세로 이동", True, "look")
             color, depth, lxyz, lrpy = capture(f"look{i + 1}", logdir)
             lc = B.correct(color, depth, B.CameraPose.from_handeye(he, lxyz, lrpy), box_ref, use_walls=False)
             seen = find_near(color, depth, lc.cam, xy, a.fruit, refs)
             step = {"step": f"look{i + 1}", "tcp": [lxyz, lrpy], "correction": lc.summary(), "seen": seen}
             log["steps"].append(step)
+            runlog.vision("tray_look", "found" if seen else "not_found", score=seen["color_dist"] if seen else None,
+                          cause_code=None if seen else "VISION_NOT_FOUND", attempt=i + 1,
+                          detail={"seen": seen, "expect_xy": xy.round(1).tolist(),
+                                  "delta_mm": round(float(np.linalg.norm(np.array(seen["xy"]) - xy)), 1) if seen else None,
+                                  "correction": lc.summary(), "photo": str(logdir / f"look{i + 1}.npz")})
             if seen is None:
-                raise Stop(f"관찰 사진에서 예상 위치 {SEARCH_MM:.0f} mm 안에 재료가 없습니다.")
+                raise Stop(f"관찰 사진에서 예상 위치 {SEARCH_MM:.0f} mm 안에 재료가 없습니다.", "VISION_NOT_FOUND")
             new = np.array(seen["xy"], float)
             delta = float(np.linalg.norm(new - xy))
             print(f"  보임: {seen['fruit'] or '?'} ({seen['status']}, 색거리 {seen['color_dist']}) xy {new.tolist()}  수정 {delta:.1f} mm")
             if seen["fruit"] and seen["fruit"] != a.fruit:
                 print(f"  [주의] 가까이서 본 색이 {seen['fruit']} 에 더 가깝습니다. scan 판단({a.fruit})을 따릅니다.")
             if np.linalg.norm(new - xy_scan) > MAX_JUMP_MM:
-                raise Stop(f"scan 위치에서 {np.linalg.norm(new - xy_scan):.0f} mm 떨어진 것을 봤습니다. 다른 재료일 수 있어 멈춥니다.")
+                raise Stop(f"scan 위치에서 {np.linalg.norm(new - xy_scan):.0f} mm 떨어진 것을 봤습니다. 다른 재료일 수 있어 멈춥니다.",
+                           "VISION_JUMP")
             xy = new
             step["delta_mm"] = round(delta, 1)
             if delta < TOL_MM:
                 break
         else:
             if a.look:
-                raise Stop(f"{MAX_LOOKS}번 다시 봐도 {TOL_MM} mm 안으로 수렴하지 않았습니다.")
+                raise Stop(f"{MAX_LOOKS}번 다시 봐도 {TOL_MM} mm 안으로 수렴하지 않았습니다.", "VISION_NOT_CONVERGED")
 
         if not confirm:
             gy = choose_yaw(xy[0], xy[1], FRUITS[a.fruit]["grasp_z"], yaw, flat)
@@ -393,28 +472,54 @@ def main() -> None:
             return
 
         # 3. 집기
+        off = tray_pick_offset()
+        if np.any(off != 0):
+            print(f"  카메라 위치 보정 {off.tolist()} mm 를 더합니다 (FR5_TRAY_PICK_OFFSET): {xy.round(1).tolist()} → {(xy + off).round(1).tolist()}")
+            log["steps"].append({"step": "offset", "camera_xy": xy.round(1).tolist(), "offset": off.tolist()})
+            runlog.event("approach", result="info", cause_code=None,
+                         detail={"pick_offset_mm": off.tolist(), "camera_xy": xy.round(1).tolist(),
+                                 "target_xy": (xy + off).round(1).tolist(), "why": "FR5_TRAY_PICK_OFFSET (손목 카메라 위치 보정)"})
+            xy = xy + off
         gz = FRUITS[a.fruit]["grasp_z"]
-        grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw, flat)
-        if grip_yaw is None:
-            raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 " + ("이 재료 방향으로" if flat else "그리퍼를 어느 방향으로 돌려도")
-                       + " 지금 팔 모양으로 닿지 않습니다 (관절 한계).")
-        print(f"[3] 집기: xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {gz}, 그리퍼 rz {grip_yaw:.1f}"
-              + ("" if grip_yaw == yaw else f" (기본 {yaw:.1f} 로는 닿지 않음)"))
+        # 기본 rz 로 바로 간다. tray_pick_tool approach 가 hover·잡는 높이의 역운동학을 먼저 보고 닿지 않으면 움직이지 않는다.
+        # 그때만 choose_yaw 로 다른 방향을 찾는다 (미리 찾으면 확인마다 FR5 접속 약 4 초).
+        grip_yaw = yaw
+        print(f"[3] 집기: xy ({xy[0]:.1f}, {xy[1]:.1f}), 잡는 z {gz}, 그리퍼 rz {grip_yaw:.1f}")
+        try:
+            run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--yaw={grip_yaw:.2f}"],
+                     "재료 위 hover 로 이동", True, "approach")
+        except Stop as e:
+            if e.code != "UNREACHABLE":
+                raise
+            grip_yaw = choose_yaw(xy[0], xy[1], gz, yaw, flat)
+            if grip_yaw is None:
+                raise Stop(f"({xy[0]:.1f}, {xy[1]:.1f}) 는 " + ("이 재료 방향으로" if flat else "그리퍼를 어느 방향으로 돌려도")
+                           + " 지금 팔 모양으로 닿지 않습니다 (관절 한계).", "UNREACHABLE")
+            print(f"  기본 rz {yaw:.1f} 로는 닿지 않아 rz {grip_yaw:.1f} 로 갑니다")
+            run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--yaw={grip_yaw:.2f}"],
+                     "재료 위 hover 로 이동", True, "approach")
         yaw_arg = [f"--yaw={grip_yaw:.2f}"]
-        run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}"] + yaw_arg, "재료 위 hover 로 이동", True)
         if a.hover_only:
             log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})
             log["result"] = "hover_only"
+            runlog.event("pick", result="ok", detail={"stage": "hover", "xy": xy.round(1).tolist(),
+                                                      "yaw": round(grip_yaw, 1), "grasp_z": gz, "log_dir": str(logdir)})
             print(f"hover 에서 멈춤. 이어서 잡으려면: tray_pick_tool grasp --x={xy[0]:.1f} --y={xy[1]:.1f} --grasp-z={gz} "
                   f"--yaw={grip_yaw:.2f} --confirm-motion")
             return
         out = run_tool(["tray_pick_tool", "grasp", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--grasp-z={gz}"] + yaw_arg,
-                       "집기", True)
+                       "집기", True, "grasp")
         log["steps"].append({"step": "grasp", "xy": xy.round(1).tolist(), "grasp_z": gz, "yaw": round(grip_yaw, 1)})
         log["result"] = "success" if "집기 성공" in out else "unknown"
+        runlog.event("pick", result="ok" if log["result"] == "success" else "fail",
+                     cause_code=None if log["result"] == "success" else "GRASP_UNCONFIRMED",
+                     detail={"stage": "grasp", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1), "grasp_z": gz,
+                             "log_dir": str(logdir)})
         print(f"완료: {a.fruit} 를 잡고 hover 높이에 있습니다." if log["result"] == "success" else "집기 결과를 확인하세요.")
     except Stop as e:
         log["result"] = f"stopped: {e}"
+        if confirm:     # 계획만 모드는 팔을 움직이지 않으므로 실행 로그에 남기지 않는다
+            runlog.event("pick", result="fail", cause_code=e.code, detail={"reason": str(e), "log_dir": str(logdir)})
         print(f"[멈춤] {e}")
         sys.exit(1)
     finally:

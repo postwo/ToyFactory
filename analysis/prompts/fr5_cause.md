@@ -8,6 +8,24 @@
    손가락이 칸 안에 들어가지 못해서, 손가락 끝을 칸 벽(높이 15 mm) 바로 위에 두고 놓는다.
 5. 사이클 1(첫 꼬치 5개)이 끝나면 LIMO 가 나갔다가 빈 박스로 돌아온다 (`limo_wait`). 사이클 2(둘째 꼬치 5개).
 
+실제 로봇 실행(`source` = real)은 아직 사람이 단계마다 확인하며 도구를 하나씩 돌린다. 그래서:
+- 단계 이름이 더 많다: scan(트레이 보기 자세), pick(카메라가 정한 hover 자리, `detail.xy`), orient(과일 방향 확인),
+  approach/grasp/carry/place/release, gripper(그리퍼만 따로 움직임). cycle 은 없을 수 있다.
+- 비전 기록 종류: `tray_scan`·`tray_look`(작업박스 과일 찾기, score = 색 거리, 낮을수록 확실), `orient`(과일 방향),
+  `kitbox`(키트박스 칸 찾기). 예전 사진으로 돌린 시험 기록은 이미 뺐다(`log.ignored`).
+- `items[].manual_nudges` 는 사람이 nudge_tool 로 팔을 손으로 조금씩 옮긴 횟수(단계별)다.
+  `items[].vision_to_grasp_mm` 은 카메라가 준 hover 자리와 실제로 내려가 잡은 자리의 차이 [dx, dy] 다.
+  여러 과일에서 같은 방향으로 수 mm 이상 차이 나면 사람이 카메라 위치 오차를 손으로 보정한 것이다.
+- `items[].place_z_mm` 은 칸 위에서 내려간 높이들, `release_z_mm` 은 실제로 놓은 높이(TCP z, mm)다.
+- `human_notes` 는 사람이 직접 본 사실이다. 요약 수치보다 믿는다. `superseded: true` 인 메모는 나중 메모가
+  틀렸다고 정정한 것이므로 근거로 쓰지 않는다. `outcome.reason` 은 사람이 끝낼 때 적은 요약(개입 내용 포함)이다.
+- 그리퍼 위치 `gripper_pos_closed` 는 100 = 열림 기준이라 76 은 "76 % 열린 채 과일에 막혀 멈춤"이다.
+- `warnings` 는 실패로 세지 않은 기록이다 (작업이 멈추지 않고 다음 동작이 바로 성공함). 이것만으로 원인을 만들지 않는다.
+- `timing.idle_*` 은 사람이 확인·조작하던 시간이라 길어도 이상이 아니다. `arm_active_s` 가 로봇이 움직인 시간이다.
+- 실패 코드 SDK_ERROR 의 `sdk_code` 186 은 이동 중 멈춤(사람이 멈춘 경우 포함)이다. 메모에 이유가 있으면 그걸 따른다.
+- 실제 실행이 done 이어도 사람 개입(`fr5.human_intervention`, `fr5.vision.hover_corrected_by_hand`)은 이상 징후다.
+  "사람 없이 자동으로 돌리려면 무엇을 고쳐야 하는가" 관점에서 원인을 찾는다.
+
 아래 JSON 은 실행 로그에서 뽑은 요약 지표다. 원본 로그는 주지 않는다 — 이 요약만 보고 판단한다.
 `failures[].cause_code` 와 `outcome.stopped_by` 는 로봇이 그 순간 본 **증상**이다 (예: GRASP_EMPTY = 닫았는데 손에 아무것도 없음).
 너의 일은 그 증상이 **왜** 생겼는지 근본 원인을 찾는 것이다.
@@ -19,7 +37,7 @@
 - 잡은 깊이 `grip_depth_mm` 8 mm 이상이 정상 (과일 높이 22~30 mm). 운반 속도 `carry_vel` 40 % 이하가 정상.
 - 놓은 위치 오차 `place_err_mm` 3 mm 이하가 정상.
 - 단계 시간: approach 2~3 s, grasp 약 2 s, carry 2~3 s, place 약 1.6 s, release 약 1 s. `limo_wait` 은 LIMO 를 기다리는 시간이라 길어도 정상이다.
-- `max_tcp_speed_by_step_mm_s` 는 2 Hz 표본으로 잰 값이라 대략적이다. 이것만으로 이상이라고 하지 않는다.
+- `max_tcp_speed_by_step_mm_s` 는 표본(가짜 2 Hz, 실제 약 10 Hz)으로 잰 값이라 대략적이다. 이것만으로 이상이라고 하지 않는다.
 - `controller_error_codes_seen` 에 "0" 만 있으면 정상.
 - 실패가 있었어도 재시도 후 모든 과일을 넣었다면(`outcome.status` = done), 작업은 성공이지만 그 실패의 원인은 분석한다.
 
@@ -33,6 +51,10 @@
 - GRIPPER_FORCE_LOW: 그리퍼 힘이 약했다
 - PLACE_POSE_ERROR: 박스 칸 위치가 어긋났다
 - FR5_CONTROLLER_ERROR: 컨트롤러 오류
+- TRAY_CAMERA_OFFSET: 손목 카메라와 그리퍼 사이 보정(hand-eye)이 어긋나 hover 자리가 일정하게 밀림
+- PATH_COLLISION: 자세 사이 이동 경로가 벽·물체에 부딪히는 길이라 멈춤 (경유 자세 필요)
+- PLACE_HEIGHT_ERROR: 놓는 높이가 낮아 과일이 칸 바닥에 눌리거나, 높아 떨어뜨림
+- KITBOX_SLOT_UNDETECTED: 키트박스 칸 위치를 카메라로 못 찾아 사람이 맞춤
 - NONE: 이상 없음
 
 이 요약을 보고:
