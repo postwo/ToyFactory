@@ -395,11 +395,36 @@ def results_dir() -> Path:
     return d
 
 
+# 마지막 grab 에서 카메라가 보낸 원래 크기 (폭, 높이). 키워서 넘겼는지 기록에 남기는 데 쓴다.
+LAST_SOURCE_WH: Tuple[int, int] = (0, 0)
+
+
+def to_working_size(color: np.ndarray, depth: np.ndarray, size: Tuple[int, int]):
+    """키팅 인식은 1920x1080 기준 픽셀 값(넓이·커널·화면 위치)으로 맞춰 놓았다. 카메라가 같은 화면비의 더 작은
+    영상(예: 1280x720, 2026-11-28 팀 설정. 1920 영상의 YOLO 화면이 버벅여 낮춤)을 보내면 그 크기로 키운다.
+    D435 컬러 1280 과 1920 은 같은 화각이다 (handeye.json 내부값 fx·fy·cx·cy 가 정확히 2/3) → 키운 영상에 1920 내부값을 쓴다.
+    컬러는 보간, 깊이는 가장 가까운 값 (깊이를 섞으면 물체 가장자리에 없는 높이가 생긴다). 세부가 늘지는 않는다."""
+    w, h = size
+    ch, cw = color.shape[:2]
+    if (cw, ch) == (w, h):
+        return color, depth
+    if abs(cw * h - ch * w) > max(w, h) or cw > w:
+        raise SystemExit(f"카메라 영상 {cw}x{ch} 를 {w}x{h} 로 맞출 수 없습니다 (화면비가 다르거나 더 큼). "
+                         "realsense 실행 값(rgb_camera.color_profile)을 확인하세요.")
+    if depth.shape[:2] != (ch, cw):
+        raise SystemExit(f"깊이 {depth.shape[1]}x{depth.shape[0]} 가 컬러 {cw}x{ch} 와 다릅니다. "
+                         "align_depth.enable:=true 로 컬러에 정렬된 깊이를 쓰세요.")
+    return (cv2.resize(color, (w, h), interpolation=cv2.INTER_LINEAR),
+            cv2.resize(depth, (w, h), interpolation=cv2.INTER_NEAREST))
+
+
 def grab(count: int = 15):
+    global LAST_SOURCE_WH
     import rclpy
     from camera_stream import CameraStream
+    settings = VisionSettings.from_env()
     rclpy.init()
-    s = CameraStream(VisionSettings.from_env())
+    s = CameraStream(settings)
     try:
         deadline = time.time() + 10
         while not s.has_frames():
@@ -410,7 +435,9 @@ def grab(count: int = 15):
         ds[ds == 0] = np.nan
         with np.errstate(all="ignore"):
             depth = np.nan_to_num(np.nanmedian(ds, 0)).astype(np.uint16)
-        return s.color.copy(), depth
+        color = s.color.copy()
+        LAST_SOURCE_WH = (color.shape[1], color.shape[0])
+        return to_working_size(color, depth, (settings.color_width, settings.color_height))
     finally:
         s.destroy_node()
         rclpy.shutdown()

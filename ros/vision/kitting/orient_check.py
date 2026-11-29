@@ -8,7 +8,8 @@
   틀렸으면 --rz=<rz±90> 로 1) 없이 2) 만 다시 한다.
 실행 (ros/vision, manipulator/.env 를 불러오고 ROS_DOMAIN_ID=87, PYTHONNOUSERSITE=1, FR5_POSE_FILE 빼고):
   python3 kitting/orient_check.py orange 571.6 -54.3 --confirm-motion
-  python3 kitting/orient_check.py orange 571.6 -54.3 --rz=-20.5 --confirm-motion"""
+  python3 kitting/orient_check.py orange 571.6 -54.3 --rz=-20.5 --confirm-motion
+FR5 실행 로그가 켜져 있으면 방향 판정을 vision.jsonl(kind orient)에, 팔 이동은 단계 orient 로 events.jsonl 에 남긴다."""
 import sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -16,6 +17,7 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import time
 import numpy as np
 import pick_item as P
+import runlog
 import flat_pose as FP
 from handeye import HandEye
 from settings import VisionSettings
@@ -25,29 +27,43 @@ if "--confirm-motion" not in sys.argv:
 import two_view_collect as T
 name, x, y = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
 rz_arg = next((float(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--rz=")), None)
+runlog.set_item(name)
+
+
+def stop(msg: str, code: str):
+    """멈춤: 실행 로그에 원인을 남기고 끝낸다."""
+    runlog.event("orient", result="fail", cause_code=code, detail={"reason": msg, "xy": [x, y]})
+    sys.exit(msg)
 
 
 def move_low(tx: float, ty: float, tz: float, yaw: float, what: str) -> None:
     """관찰 높이에서 바로 옮기고 돌린다 (직선 이동, 위로 올라갔다 내려오지 않음).
     2026-11-27 사용자: 관찰 높이(TCP z 40 = 재료 윗면보다 약 77 mm 위)에서 돌려도 걸리는 것이 없다."""
     if not P.reachable(tx, ty, tz, yaw):
-        sys.exit(f"{what}: ({tx:.1f}, {ty:.1f}, z {tz:.0f}) rz {yaw:.1f} 에 닿지 않습니다.")
+        stop(f"{what}: ({tx:.1f}, {ty:.1f}, z {tz:.0f}) rz {yaw:.1f} 에 닿지 않습니다.", "UNREACHABLE")
     P.run_tool(["nudge_tool", "to", f"--ax={tx:.1f}", f"--ay={ty:.1f}", f"--az={tz:.1f}", f"--arx={P.VERTICAL_RX}",
-                "--ary=0", f"--arz={yaw:.2f}", f"--min-z={P.B.FLOOR_Z + 2:.0f}", "--max-travel=200"], what, True)
+                "--ary=0", f"--arz={yaw:.2f}", f"--min-z={P.B.FLOOR_Z + 2:.0f}", "--max-travel=200"], what, True, "orient")
 base = -109.29
 s = VisionSettings.from_env(); he = HandEye.load(s.handeye_path, width=1920)
 out = P.F.results_dir() / time.strftime("orient_check_%Y%m%d"); out.mkdir(parents=True, exist_ok=True)
 if rz_arg is None:
     look = np.array([x, y]) - P.look_offset(he, base)
     P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={base}",
-                f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "관찰 자세", True)
+                f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "관찰 자세", True, "orient")
+    t0 = time.monotonic()
     P.capture(name, out, settle_s=0.8)
     r = FP.analyze(str(out / f"{name}.npz"), name)
     if r is None or "normal" not in r:
-        print("방향을 못 쟀습니다:", r and r.get("segs")); sys.exit(1)
+        runlog.vision("orient", "not_measured", latency_s=time.monotonic() - t0, cause_code="ORIENT_NOT_MEASURED",
+                      detail={"stage": "measure", "segs": r and r.get("segs"), "photo": str(out / f"{name}.npz")})
+        print("방향을 못 쟀습니다:", r and r.get("segs"))
+        stop("방향을 못 쟀습니다", "ORIENT_NOT_MEASURED")
     ang = r["normal"]
     cands = [ang - 180.0, ang, ang - 360.0]
     rz = min(cands, key=lambda a: abs(a - base))
+    runlog.vision("orient", "measured", score=r.get("plain_pattern"), latency_s=time.monotonic() - t0,
+                  detail={"stage": "measure", "normal_deg": round(ang, 1), "grip_rz": round(rz, 2), "base_rz": base,
+                          "photo": str(out / f"{name}.npz")})
     print(f"[1] 무늬 면 방향 {ang:.1f}° (무늬 점수 {r['plain_pattern']:.2f}) → 잡을 rz {rz:.1f} (기본 {base} 대비 {rz - base:+.1f}°)")
 else:
     rz = rz_arg
@@ -61,13 +77,13 @@ first = look.copy(); track = np.array([x, y])
 tag = f"{name}_check_{time.strftime('%H%M%S')}"
 for k in range(3):
     if not P.reachable(look[0], look[1], P.LOOK_Z, rz):
-        sys.exit(f"관찰 자세 ({look[0]:.1f}, {look[1]:.1f}) rz {rz:.1f} 에 닿지 않습니다.")
+        stop(f"관찰 자세 ({look[0]:.1f}, {look[1]:.1f}) rz {rz:.1f} 에 닿지 않습니다.", "UNREACHABLE")
     print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
     if P.read_tcp()[0][2] < P.LOOK_Z + 30:      # 이미 관찰 높이 → 그 높이에서 바로 옮기고 돌린다
         move_low(look[0], look[1], P.LOOK_Z, rz, "확인 자세 (관찰 높이에서 바로)")
     else:                                        # scan 자세 등 높은 곳에서 시작 (--rz)
         P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={rz:.2f}",
-                    f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True)
+                    f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True, "orient")
     color, depth, lxyz, lrpy = P.capture(tag, out, settle_s=1.5)
     seen, cam = T.locate(color, he, lxyz, lrpy, name, track, refs)
     if seen is None:
@@ -85,13 +101,20 @@ for k in range(3):
 # 맞는지(정면이 민무늬인지)는 아직 사람이 화면으로 본다.
 r2 = FP.analyze(str(out / f"{tag}.npz"), name)
 grip = (rz + 180.0) % 180.0
+check = {"stage": "check", "grip_rz": round(rz, 2), "look_tcp": look.round(1).tolist(), "photo": str(out / f"{tag}.npz"),
+         "seen": seen is not None}
 if r2 and r2.get("segs"):
     e = r2["segs"][0]["ang"]
     off = (e - grip + 90.0) % 180.0 - 90.0
     print(f"[3] 앞 테두리 {e:.1f}°, 손가락 닫힘 방향 {grip:.1f}° → 차이 {off:+.1f}°"
           + ("" if abs(off) <= 5 else f"  (5° 넘음: rz {rz + off:.1f} 로 고치는 것을 검토)"))
+    check.update(edge_deg=round(e, 1), grip_axis_deg=round(grip, 1), edge_off_deg=round(off, 1))
+    runlog.vision("orient", "checked", score=abs(round(off, 1)),
+                  cause_code=None if abs(off) <= 5 else "ORIENT_EDGE_OFF", detail=check)
 else:
     print("[3] 앞 테두리를 못 찾음")
+    runlog.vision("orient", "edge_not_found", cause_code="ORIENT_EDGE_NOT_FOUND", detail=check)
+# 정면이 민무늬인지(방향이 맞는지)는 아직 사람이 본다 → 틀렸으면 fr5_run note "... 무늬면이 정면" --item <재료> --fail
 print(f"확인 자세에서 멈춤. 사진: {out / (tag + '.npz')}")
 print(f"  정면이 민무늬 면(무늬 면은 양옆)이면 → hover (관찰 높이에서 바로): nudge_tool to --ax={x} --ay={y} --az={P.B.FLOOR_Z + P.HOVER_CLEAR:.0f} --arz={rz:.2f}")
 print(f"  정면이 무늬 면이면 → 90° 돌려 다시: --rz={rz + 90 if rz + 90 <= 180 else rz - 270:.1f} 또는 --rz={rz - 90:.1f}")
