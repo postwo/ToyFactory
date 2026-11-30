@@ -235,6 +235,19 @@ bool MotionController::HasIkSolution(const DescPose& target_tcp) {
   return has_solution != 0;
 }
 
+bool MotionController::SolveIkNearCurrent(const DescPose& target_tcp, TaughtPose& out) {
+  if (!HasIkSolution(target_tcp)) return false;
+  TaughtPose now;
+  if (!ReadCurrent(now)) return false;
+  DescPose target = target_tcp;
+  JointPos joints;
+  if (!Check("GetInverseKinRef", robot_.GetInverseKinRef(0, &target, &now.joints, &joints))) return false;
+  out = now;
+  out.tcp = target_tcp;
+  out.joints = joints;
+  return true;
+}
+
 bool MotionController::MoveLinearTo(const DescPose& target_tcp, int vel_percent) {
   MoveRecord rec(robot_, "MoveL", vel_percent);
   rec.SetTarget(target_tcp);

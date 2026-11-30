@@ -14,6 +14,7 @@ namespace {
 constexpr double kMaxPixel = 10000;   // far beyond any frame this camera delivers
 constexpr double kMaxMm = 5000;       // far beyond the FR5 reach
 constexpr const char* kStickerKeys[] = {"box_left", "box_right", "lid_left", "lid_right"};
+constexpr const char* kPairKeys[] = {"left", "right"};
 
 // Position just past the colon that follows "key", searching from `from`.
 std::optional<std::size_t> field(const std::string& text, const std::string& key,
@@ -87,20 +88,24 @@ bool read_sticker(const std::string& text, std::size_t from, std::size_t until,
 bool save_reference(const std::string& path, const Reference& reference) {
   std::ostringstream text;
   text << std::setprecision(10);
-  text << "{\n  \"stickers\": [\n";
-  for (std::size_t i = 0; i < reference.stickers.size(); ++i) {
+  if (reference.count != 2 && reference.count != 4) return false;
+  const std::size_t pairs = reference.count / 2;
+  text << "{\n  \"count\": " << reference.count << ",\n  \"stickers\": [\n";
+  for (std::size_t i = 0; i < reference.count; ++i) {
     const auto& sticker = reference.stickers[i];
-    text << "    {\"name\": \"" << kStickerKeys[i] << "\""
+    text << "    {\"name\": \"" << (reference.count == 2 ? kPairKeys[i] : kStickerKeys[i]) << "\""
          << ", \"x_px\": " << sticker.x_px << ", \"y_px\": " << sticker.y_px
          << ", \"hsv\": [" << sticker.hsv[0] << ", " << sticker.hsv[1] << ", "
          << sticker.hsv[2] << "]"
          << ", \"area_px\": " << sticker.area_px << "}"
-         << (i + 1 < reference.stickers.size() ? "," : "") << "\n";
+         << (i + 1 < reference.count ? "," : "") << "\n";
   }
   text << "  ],\n  \"pose\": {\"dx_px\": " << reference.pose[0]
        << ", \"dy_px\": " << reference.pose[1]
        << ", \"angle_deg\": " << reference.pose[2] << "},\n"
-       << "  \"spans_px\": [" << reference.spans[0] << ", " << reference.spans[1] << "]";
+       << "  \"spans_px\": [" << reference.spans[0];
+  if (pairs == 2) text << ", " << reference.spans[1];
+  text << "]";
   if (reference.tcp) {
     const auto& tcp = *reference.tcp;
     text << ",\n  \"tcp\": {\"x_mm\": " << tcp.x_mm << ", \"y_mm\": " << tcp.y_mm
@@ -122,10 +127,18 @@ std::optional<Reference> load_reference(const std::string& path) {
   if (text.empty()) return std::nullopt;
 
   Reference reference;
+  // Files written before the wrist camera have no count: they hold four stickers.
+  double count = 4;
+  if (field(text, "count") && !read_field(text, "count", count)) return std::nullopt;
+  if (count != 2 && count != 4) return std::nullopt;
+  reference.count = static_cast<std::size_t>(count);
+  const std::size_t pairs = reference.count / 2;
+
   const auto stickers_at = field(text, "stickers");
   if (!stickers_at) return std::nullopt;
   std::size_t cursor = *stickers_at;
-  for (auto& sticker : reference.stickers) {
+  for (std::size_t i = 0; i < reference.count; ++i) {
+    auto& sticker = reference.stickers[i];
     const std::size_t open = text.find('{', cursor);
     const std::size_t close = open == std::string::npos ? std::string::npos
                                                         : text.find('}', open);
@@ -139,14 +152,14 @@ std::optional<Reference> load_reference(const std::string& path) {
   const auto spans_at = field(text, "spans_px");
   if (!read_field(text, "dx_px", pose[0]) || !read_field(text, "dy_px", pose[1])
       || !read_field(text, "angle_deg", pose[2])
-      || !spans_at || !read_numbers(text, *spans_at, spans, 2)) {
+      || !spans_at || !read_numbers(text, *spans_at, spans, pairs)) {
     return std::nullopt;
   }
   if (!in_range(pose[0], kMaxPixel) || !in_range(pose[1], kMaxPixel)
       || !in_range(pose[2], 360)) {
     return std::nullopt;
   }
-  for (std::size_t i = 0; i < reference.spans.size(); ++i) {
+  for (std::size_t i = 0; i < pairs; ++i) {
     if (!(spans[i] > 0) || spans[i] > kMaxPixel) return std::nullopt;
     reference.spans[i] = spans[i];
   }

@@ -19,7 +19,7 @@ struct Report {
   // 밀림 감시가 정지로 걸렸나 (한 번 걸리면 유지).
   bool stopped = false;
 
-  // CLOSURE 판정값. 기준은 틈 5 mm, 기울기 3° (assess_closure).
+  // CLOSURE 판정값. 기준은 틈 5 mm, 기울기 4° (assess_closure).
   std::optional<double> gap_mm;
   std::optional<double> tilt_deg;
 

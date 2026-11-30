@@ -5,9 +5,12 @@
 #include <initializer_list>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace packing {
 namespace {
+
+constexpr double kPi = 3.14159265358979323846;
 constexpr std::size_t kSampleCount = 5;
 // Below this the next step would be shorter than the controller's own repeatability.
 constexpr double kSeatReachedMm = 0.5;
@@ -140,6 +143,20 @@ const char* check_on_approach_path(const TcpPose& now, const TcpPose& approach,
   return "ON_PATH";
 }
 
+TcpPose transfer_alignment(const TcpPose& scan_reference, const TcpPose& scan_aligned,
+                           const TcpPose& approach_taught) {
+  // RPY 가 Rz·Ry·Rx 순서라 베이스 z축으로 turn 만큼 돌리면 rz 에만 turn 이 더해진다.
+  const double turn = std::remainder(scan_aligned.rz_deg - scan_reference.rz_deg, 360.0);
+  const double rad = turn * kPi / 180.0;
+  const double dx = approach_taught.x_mm - scan_reference.x_mm;
+  const double dy = approach_taught.y_mm - scan_reference.y_mm;
+  TcpPose out = approach_taught;
+  out.x_mm = scan_aligned.x_mm + std::cos(rad) * dx - std::sin(rad) * dy;
+  out.y_mm = scan_aligned.y_mm + std::sin(rad) * dx + std::cos(rad) * dy;
+  out.rz_deg = std::remainder(approach_taught.rz_deg + turn, 360.0);
+  return out;
+}
+
 PlacementDecision plan_descent_step(const TcpPose& now, const TcpPose& approach,
                                     std::optional<double> seat_z_mm,
                                     const DescentLimits& limits) {
@@ -237,7 +254,11 @@ const char* FollowMonitor::observe(std::optional<LidPixels> lid, double descende
     if (std::min(length_left, length_right) / descended_mm < limits_.min_px_per_mm) {
       return stop("STOP_LID_STALLED");
     }
-    if (skew_px_ > std::max(limits_.skew_px, 0.5 * std::max(length_left, length_right))) {
+    // A box seen from the descending wrist camera spreads apart: its two stickers move in
+    // opposite directions by nature, so this check is for a lid seen by a fixed camera
+    // only. The first step is far above the box, where nothing can touch it yet.
+    if (!limits_.expect_from_last_step
+        && skew_px_ > std::max(limits_.skew_px, 0.5 * std::max(length_left, length_right))) {
       return stop("STOP_LID_SKEW");
     }
     tilt_deg_ = std::remainder(line_angle(*lid) - line_angle(*first_), 360.0);
@@ -245,19 +266,30 @@ const char* FollowMonitor::observe(std::optional<LidPixels> lid, double descende
     if (std::abs(tilt_deg_) > limits_.tilt_deg) return stop("STOP_LID_TILT");
     expected_left_ = Pixel{left.x / descended_mm, left.y / descended_mm};
     expected_right_ = Pixel{right.x / descended_mm, right.y / descended_mm};
+    last_left_ = expected_left_;
+    last_right_ = expected_right_;
     px_per_mm_ = (length_left + length_right) / 2 / descended_mm;
     ratio_ = 1.0;
     return state_ = "LID_HELD";
   }
 
-  // Expected motion per millimeter from everything seen so far (first frame to the
-  // previous one). It follows the slow perspective change as the lid nears the box, and
-  // averages out the pixel noise of any single step.
-  const double before_mm = descended_total_mm_ - descended_mm;
-  expected_left_ = Pixel{(previous->left.x - first_->left.x) / before_mm,
-                         (previous->left.y - first_->left.y) / before_mm};
-  expected_right_ = Pixel{(previous->right.x - first_->right.x) / before_mm,
-                          (previous->right.y - first_->right.y) / before_mm};
+  if (limits_.expect_from_last_step) {
+    // The wrist camera closing in on the box: each step moves the stickers a little more
+    // than the one before, so the last step predicts this one better than the average.
+    expected_left_ = last_left_;
+    expected_right_ = last_right_;
+  } else {
+    // Expected motion per millimeter from everything seen so far (first frame to the
+    // previous one). It follows the slow perspective change as the lid nears the box, and
+    // averages out the pixel noise of any single step.
+    const double before_mm = descended_total_mm_ - descended_mm;
+    expected_left_ = Pixel{(previous->left.x - first_->left.x) / before_mm,
+                           (previous->left.y - first_->left.y) / before_mm};
+    expected_right_ = Pixel{(previous->right.x - first_->right.x) / before_mm,
+                            (previous->right.y - first_->right.y) / before_mm};
+  }
+  last_left_ = Pixel{left.x / descended_mm, left.y / descended_mm};
+  last_right_ = Pixel{right.x / descended_mm, right.y / descended_mm};
 
   // Tilt in this step: the sticker line against where the expected motion would put it.
   // A lid that catches turns suddenly; the total from the first frame has a wider limit
@@ -295,13 +327,152 @@ const char* FollowMonitor::observe(std::optional<LidPixels> lid, double descende
   return state_ = "LID_HELD";
 }
 
+TorqueMonitor::TorqueMonitor(const TorqueLimits& limits) : limits_(limits) {
+  if (!finite({limits.step_nm, limits.total_nm}) || limits.step_nm <= 0
+      || limits.total_nm < limits.step_nm) {
+    throw std::invalid_argument("Provide positive torque limits with step_nm <= total_nm.");
+  }
+}
+
+const char* TorqueMonitor::stop(const char* state) {
+  stopped_ = true;
+  return state_ = state;
+}
+
+const char* TorqueMonitor::observe(std::optional<std::array<double, 6>> torques_nm) {
+  if (stopped_) return state_;
+  if (!torques_nm || !std::all_of(torques_nm->begin(), torques_nm->end(),
+                                  [](double v) { return std::isfinite(v); })) {
+    return stop("STOP_TORQUE_UNREAD");
+  }
+  const auto previous = previous_;
+  previous_ = torques_nm;
+  if (!first_) {
+    first_ = torques_nm;
+    return state_ = "TORQUE_OK";
+  }
+  step_nm_ = 0;
+  total_nm_ = 0;
+  for (std::size_t j = 0; j < torques_nm->size(); ++j) {
+    const double step = std::abs((*torques_nm)[j] - (*previous)[j]);
+    if (step > step_nm_) {
+      step_nm_ = step;
+      step_joint_ = static_cast<int>(j) + 1;
+    }
+    total_nm_ = std::max(total_nm_, std::abs((*torques_nm)[j] - (*first_)[j]));
+  }
+  worst_step_nm_ = std::max(worst_step_nm_, step_nm_);
+  worst_total_nm_ = std::max(worst_total_nm_, total_nm_);
+  if (step_nm_ > limits_.step_nm) return stop("STOP_TORQUE_STEP");
+  if (total_nm_ > limits_.total_nm) return stop("STOP_TORQUE_TOTAL");
+  return state_ = "TORQUE_OK";
+}
+
 const char* assess_closure(std::optional<double> gap_mm, std::optional<double> tilt_deg,
                            bool retry_used) {
   if (!gap_mm || !tilt_deg || !std::isfinite(*gap_mm) || !std::isfinite(*tilt_deg) || *gap_mm < 0) {
     return "HOLD_CLOSURE_CHECK";
   }
-  if (*gap_mm <= 5 && std::abs(*tilt_deg) <= 3) return "KIT_READY";
+  // 기울기 4°: 리모 위 박스가 원래 조금 기울어 있어 3° 로는 덮인 것도 경계에 걸렸다 (2026-11-30).
+  if (*gap_mm <= 5 && std::abs(*tilt_deg) <= 4) return "KIT_READY";
   return retry_used ? "PACK_FAILED" : "RETRY_CLOSURE";
 }
 
+namespace {
+
+std::optional<DepthPlane> solve_plane(const std::vector<Point3>& points) {
+  // 정규방정식 [Σxx Σxy Σx; Σxy Σyy Σy; Σx Σy n] [a b c] = [Σxz Σyz Σz]. 평균을 빼서 푼다
+  // (mm 단위 큰 값의 곱이 쌓여 생기는 반올림 오차를 줄인다).
+  const double n = static_cast<double>(points.size());
+  double mx = 0, my = 0, mz = 0;
+  for (const auto& p : points) mx += p.x, my += p.y, mz += p.z;
+  mx /= n, my /= n, mz /= n;
+  double sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
+  for (const auto& p : points) {
+    const double x = p.x - mx, y = p.y - my, z = p.z - mz;
+    sxx += x * x, sxy += x * y, syy += y * y, sxz += x * z, syz += y * z;
+  }
+  const double det = sxx * syy - sxy * sxy;
+  if (!(std::abs(det) > 1e-9 * (sxx * syy + 1))) return std::nullopt;
+  const double a = (sxz * syy - syz * sxy) / det;
+  const double b = (syz * sxx - sxz * sxy) / det;
+  return DepthPlane{a, b, mz - a * mx - b * my};
+}
+
+// 평면에서 카메라 쪽(+)으로 떨어진 거리.
+double toward_camera_mm(const DepthPlane& plane, const Point3& p) {
+  return (plane.a * p.x + plane.b * p.y + plane.c - p.z) /
+         std::sqrt(plane.a * plane.a + plane.b * plane.b + 1);
+}
+
+double median_of(std::vector<double> values) {
+  std::nth_element(values.begin(), values.begin() + values.size() / 2, values.end());
+  return values[values.size() / 2];
+}
+
+// 맞춘 평면과 그 평면에 남은 점들.
+std::optional<std::pair<DepthPlane, std::vector<Point3>>> fit_trimmed(
+    std::vector<Point3> points, std::size_t min_points) {
+  points.erase(std::remove_if(points.begin(), points.end(),
+                              [](const Point3& p) {
+                                return !std::isfinite(p.x) || !std::isfinite(p.y) ||
+                                       !std::isfinite(p.z) || p.z <= 0;
+                              }),
+               points.end());
+  for (int round = 0; round < 4; ++round) {
+    if (points.size() < std::max<std::size_t>(min_points, 3)) return std::nullopt;
+    const auto plane = solve_plane(points);
+    if (!plane) return std::nullopt;
+    std::vector<double> residual;
+    residual.reserve(points.size());
+    for (const auto& p : points) residual.push_back(toward_camera_mm(*plane, p));
+    std::vector<double> spread;
+    const double mid = median_of(residual);
+    for (double r : residual) spread.push_back(std::abs(r - mid));
+    // 뎁스 잡음은 이 거리에서 1~2 mm 라 1.5 mm 아래로는 거르지 않는다.
+    const double keep = std::max(1.5, 3 * 1.4826 * median_of(spread));
+    std::vector<Point3> kept;
+    kept.reserve(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      if (std::abs(residual[i] - mid) <= keep) kept.push_back(points[i]);
+    }
+    if (kept.size() == points.size() || round == 3) {
+      if (kept.size() < std::max<std::size_t>(min_points, 3)) return std::nullopt;
+      const auto final_plane = solve_plane(kept);
+      if (!final_plane) return std::nullopt;
+      return std::make_pair(*final_plane, kept);
+    }
+    points.swap(kept);
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+std::optional<DepthPlane> fit_depth_plane(const std::vector<Point3>& points,
+                                          std::size_t min_points) {
+  const auto fit = fit_trimmed(points, min_points);
+  if (!fit) return std::nullopt;
+  return fit->first;
+}
+
+std::optional<ClosureMeasure> measure_closure(const DepthPlane& reference,
+                                              const std::vector<Point3>& points,
+                                              std::size_t min_points) {
+  const auto fit = fit_trimmed(points, min_points);
+  if (!fit) return std::nullopt;
+  const auto& [plane, kept] = *fit;
+  std::vector<double> offsets;
+  offsets.reserve(kept.size());
+  for (const auto& p : kept) offsets.push_back(toward_camera_mm(reference, p));
+  const double offset = median_of(offsets);
+  // 두 평면의 법선 (a, b, -1) 사이 각도.
+  const double dot = reference.a * plane.a + reference.b * plane.b + 1;
+  const double norms = std::sqrt(reference.a * reference.a + reference.b * reference.b + 1) *
+                       std::sqrt(plane.a * plane.a + plane.b * plane.b + 1);
+  const double tilt = std::acos(std::clamp(dot / norms, -1.0, 1.0)) * 180.0 / kPi;
+  return ClosureMeasure{offset, std::abs(offset), tilt, kept.size()};
+}
+
 }  // namespace packing
+

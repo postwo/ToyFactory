@@ -18,17 +18,20 @@ string phase
 #   DESCEND  LID_HELD, DESCENT_STEP, SEATED,
 #            STOP_LID_SLIP, STOP_LID_LOST, STOP_LID_SKEW, STOP_LID_TILT, STOP_LID_STALLED,
 #            ON_PATH, OFF_PATH_XY, OFF_PATH_HEIGHT, OFF_PATH_ANGLE, INVALID_POSE
+#            손목 카메라(박스를 본다): BOX_HELD, BOX_HIDDEN,
+#            STOP_BOX_SLIP, STOP_BOX_LOST, STOP_BOX_SKEW, STOP_BOX_TILT, STOP_BOX_STALLED,
+#            STOP_TORQUE_STEP, STOP_TORQUE_TOTAL, STOP_TORQUE_UNREAD
 #   CLOSURE  KIT_READY, RETRY_CLOSURE, PACK_FAILED, HOLD_CLOSURE_CHECK
 string state
 # 밀림 감시가 정지로 걸렸나. 한 번 걸리면 reset 전까지 유지된다.
 bool stopped
 
-# CLOSURE 판정에 쓰는 값. 기준은 틈 5 mm, 기울기 3° (packing_logic.cpp assess_closure)
+# CLOSURE 판정에 쓰는 값. 기준은 틈 5 mm, 기울기 4° (packing_logic.cpp assess_closure)
 float64 gap_mm
 float64 tilt_deg
 
 # DESCEND 중에 보는 값
 float64 descended_mm      # 이번 동작에서 내려온 거리
-float64 travel_px         # 뚜껑 스티커가 기준 프레임에서 움직인 거리 (SlipMonitor)
+float64 travel_px         # 뚜껑 스티커가 기준 프레임에서 움직인 거리 (고정 카메라만, 손목은 NaN)
 float64 skew_px           # 좌우 스티커가 기대 이동에서 어긋난 차이 (FollowMonitor)
 float64 follow_ratio      # 실제 이동 / 기대 이동 (FollowMonitor)

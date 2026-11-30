@@ -22,10 +22,16 @@ struct StickerReference {
 };
 
 struct Reference {
-  // Box left, box right, lid left, lid right.
+  // 4 (fixed camera): box left, box right, lid left, lid right.
+  // 2 (wrist camera): left, right of the one object in view (the lid, or the box).
+  std::size_t count = 4;
+  // Only the first `count` entries are used.
   std::array<StickerReference, 4> stickers{};
-  Offset pose{};                  // lid offset in the box frame: dx px, dy px, angle deg
-  std::array<double, 2> spans{};  // box and lid sticker spacing in pixels
+  // count 4: lid offset in the box frame (dx px, dy px, angle deg).
+  // count 2: midpoint of the pair in the image (x px, y px) and its line angle (deg).
+  Offset pose{};
+  // Sticker spacing in pixels per pair: box and lid (count 4), or the one pair (count 2).
+  std::array<double, 2> spans{};
   // TCP the reference was taken at. The pixels only mean something from that viewpoint,
   // so a guarded descent refuses a reference without one.
   std::optional<TcpPose> tcp{};

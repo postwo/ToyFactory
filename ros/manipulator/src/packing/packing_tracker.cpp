@@ -11,6 +11,10 @@ const char* const kStickerLabels[kStickerCount] = {"BOX LEFT", "BOX RIGHT", "LID
                                                    "LID RIGHT"};
 
 namespace {
+const char* const kPairLabels[2] = {"LEFT", "RIGHT"};
+}  // namespace
+
+namespace {
 
 struct Candidate {
   cv::Point2d center;
@@ -127,10 +131,16 @@ std::optional<Candidate> reacquire(const cv::Mat& hsv, const cv::Mat& reduced,
 
 }  // namespace
 
-StickerTracker::StickerTracker(int min_area) : min_area_(std::max(1, min_area)) {}
+StickerTracker::StickerTracker(int min_area, std::size_t sticker_count)
+    : min_area_(std::max(1, min_area)), expected_(sticker_count == 2 ? 2 : kStickerCount) {}
+
+const char* StickerTracker::label(std::size_t i) const {
+  if (expected_ == 2) return i < 2 ? kPairLabels[i] : "";
+  return i < kStickerCount ? kStickerLabels[i] : "";
+}
 
 bool StickerTracker::add(const cv::Mat& hsv, int x, int y) {
-  if (markers_.size() == kStickerCount || hsv.empty()
+  if (markers_.size() == expected_ || hsv.empty()
       || !cv::Rect(0, 0, hsv.cols, hsv.rows).contains({x, y})) {
     return false;
   }
@@ -154,11 +164,14 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
   std::array<OpposingHues, kStickerCount> opposing{};
   cv::Mat reduced;
   for (std::size_t i = 0; i < markers_.size(); ++i) {
-    // Box stickers must not match the lid colors, and the other way round.
-    const std::size_t other = i < 2 ? 2 : 0;
+    // Box stickers must not match the lid colors, and the other way round. A lone pair
+    // has no other colors to keep apart from.
     opposing[i] = {-1, -1};
-    for (std::size_t j = 0; j < opposing[i].size() && other + j < markers_.size(); ++j) {
-      opposing[i][j] = markers_[other + j].color[0];
+    if (expected_ == kStickerCount) {
+      const std::size_t other = i < 2 ? 2 : 0;
+      for (std::size_t j = 0; j < opposing[i].size() && other + j < markers_.size(); ++j) {
+        opposing[i][j] = markers_[other + j].color[0];
+      }
     }
     // Once the sticker's size is known, smaller blobs of the same color (thin tape, edges)
     // are not candidates: following the nearest one would hop onto them.
@@ -167,7 +180,7 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
   }
   for (std::size_t i = 0; i < markers_.size(); ++i) {
     auto candidate = local[i];
-    if (!candidate && markers_.size() == kStickerCount) {
+    if (!candidate && markers_.size() == expected_) {
       if (reduced.empty()) {
         // Nearest-neighbor sampling preserves hue across the HSV wraparound.
         cv::resize(hsv, reduced, {}, 0.5, 0.5, cv::INTER_NEAREST);
@@ -182,7 +195,7 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
         const int hue = markers_[i].color[0];
         const bool colors_overlap = std::any_of(opposing[i].begin(), opposing[i].end(),
             [hue](int other_hue) { return other_hue >= 0 && hue_distance(hue, other_hue) <= 2; });
-        result.status = std::string(kStickerLabels[i])
+        result.status = std::string(label(i))
             + (colors_overlap ? ": box/lid colors too similar"
                               : matches > 1 ? ": multiple candidates" : ": no matching sticker");
       }
@@ -203,7 +216,8 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
       if (!markers_[i].area) markers_[i].area = areas[i];
     }
   }
-  for (std::size_t i = 0; i < result.points.size(); ++i) {
+  if (markers_.size() < expected_) return result;
+  for (std::size_t i = 0; i < expected_; ++i) {
     if (!result.points[i]) return result;
     for (std::size_t j = 0; j < i; ++j) {
       if (cv::norm(*result.points[i] - *result.points[j]) < 8) {
@@ -211,6 +225,23 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
         return result;
       }
     }
+  }
+
+  if (expected_ == 2) {
+    // The wrist camera sees one pair: where it sits and how it is turned in the image.
+    const cv::Point2d axis = *result.points[1] - *result.points[0];
+    if (cv::norm(axis) < 1) {
+      result.status = "Stickers too close to read an axis";
+      return result;
+    }
+    const double angle = std::atan2(axis.y, axis.x) * 180 / CV_PI;
+    if (reference_ && std::abs(std::remainder(angle - reference_->pose[2], 360)) >= 90) {
+      result.status = "Left and right stickers swapped against reference";
+      return result;
+    }
+    const cv::Point2d middle = (*result.points[0] + *result.points[1]) * 0.5;
+    result.pose = Offset{middle.x, middle.y, angle};
+    return result;
   }
 
   const cv::Point2d box_axis = *result.points[1] - *result.points[0];
@@ -234,15 +265,16 @@ TrackResult StickerTracker::track(const cv::Mat& hsv) {
 }
 
 bool StickerTracker::capture(const Offset& pose, std::optional<TcpPose> tcp) {
-  if (markers_.size() != kStickerCount) return false;
+  if (markers_.size() != expected_) return false;
   Reference reference;
-  for (std::size_t i = 0; i < kStickerCount; ++i) {
+  reference.count = expected_;
+  for (std::size_t i = 0; i < expected_; ++i) {
     reference.stickers[i] = {markers_[i].center.x, markers_[i].center.y,
                              {markers_[i].color[0], markers_[i].color[1], markers_[i].color[2]},
                              markers_[i].area};
   }
   reference.pose = pose;
-  for (std::size_t pair = 0; pair < reference.spans.size(); ++pair) {
+  for (std::size_t pair = 0; pair < expected_ / 2; ++pair) {
     reference.spans[pair] =
         cv::norm(markers_[pair * 2].center - markers_[pair * 2 + 1].center);
   }
@@ -253,7 +285,9 @@ bool StickerTracker::capture(const Offset& pose, std::optional<TcpPose> tcp) {
 
 void StickerTracker::restore(const Reference& reference) {
   markers_.clear();
-  for (const auto& sticker : reference.stickers) {
+  expected_ = reference.count == 2 ? 2 : kStickerCount;
+  for (std::size_t i = 0; i < expected_; ++i) {
+    const auto& sticker = reference.stickers[i];
     markers_.push_back({{sticker.x_px, sticker.y_px},
                         cv::Vec3b(static_cast<unsigned char>(sticker.hsv[0]),
                                   static_cast<unsigned char>(sticker.hsv[1]),
@@ -271,7 +305,7 @@ std::optional<Offset> StickerTracker::alignment_error(const std::optional<Offset
 }
 
 std::optional<double> StickerTracker::lid_travel_px(const TrackResult& result) const {
-  if (!reference_) return std::nullopt;
+  if (!reference_ || expected_ != kStickerCount) return std::nullopt;
   double worst = 0;
   for (std::size_t i = 2; i < kStickerCount; ++i) {
     if (!result.points[i]) return std::nullopt;
