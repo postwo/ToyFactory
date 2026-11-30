@@ -1,4 +1,4 @@
-import type { AppConfig, UnityVideoConfig } from '../config/env';
+import type { AppConfig, VideoConfig } from '../config/env';
 import { CompressedImageParser, VideoFeed, type RobotCamera } from '../features/live';
 import { createProcessServices, receptionTopics, type ProcessServices } from '../features/process';
 import {
@@ -51,7 +51,7 @@ function replaySession(config: AppConfig, live: ProcessServices): SessionFactory
   return (source, clock, timers) => {
     const process = createProcessServices({ config: config.process, rosbridge: source, search: '', clock, timers, replay: true });
     const cameras = CAMERAS.map(({ id, title, config: key }) => {
-      const settings: UnityVideoConfig = { ...config[key], enabled: true };
+      const settings: VideoConfig = { ...config[key], enabled: true };
       const feed = new VideoFeed(settings, source, new CompressedImageParser(), () => clock.now(), timers);
       feed.start();
       return { id, title, feed };

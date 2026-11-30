@@ -1,0 +1,4 @@
+# AI 대화의 음성 인식 (POST /voice/transcribe). 없어도 서버의 다른 기능은 동작한다.
+faster-whisper==1.2.1
+# 답 읽어 주기 (POST /voice/speak). 온라인 서비스(비공식)라 읽는 문장이 Microsoft 서버로 간다.
+edge-tts==7.4.1

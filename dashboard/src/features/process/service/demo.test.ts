@@ -9,7 +9,7 @@ import type { SafetyServer } from './MainServerClient';
 
 const CONFIG: ProcessConfig = {
   stateTopic: '/state_event', commandTopic: '/operator_command', odometryTopic: '/odom', jointStatesTopic: '/joints',
-  twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health',
+  twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', packingReportTopic: '/packing/report',
   cardTopic: '/card', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
 };
 

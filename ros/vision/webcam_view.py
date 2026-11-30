@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """PC 에 꽂은 고정 웹캠 보기 창. 최신 화면을 파일로도 써서 insert_tool 이 창을 켠 채 읽게 한다.
 
+창에는 꼬챙이 막대 끝과 과일 구멍 중심을 빨간 점으로 그린다 (webcam_marks.py). 저장 파일에는 넣지 않는다.
+
   python3 webcam_view.py            # q 또는 창 닫기로 종료
 설정은 환경 변수: FR5_WEBCAM_DEVICE, FR5_WEBCAM_FRAME (insert_recipes.yaml 의 camera.frame_file 과 같게),
-FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다).
+FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다), FR5_WEBCAM_MARKS (0 이면 표시를 끈다).
 """
 import os
 import sys
@@ -11,11 +13,14 @@ import time
 
 import cv2
 
+from webcam_marks import Marker
+
 DEVICE = os.environ.get("FR5_WEBCAM_DEVICE") or "/dev/v4l/by-id/usb-VNV_ABKO_APC930_QHD_WEBCAM-video-index0"
 FRAME = os.environ.get("FR5_WEBCAM_FRAME") or "/tmp/glr_webcam_latest.jpg"
 FOCUS = int(os.environ.get("FR5_WEBCAM_FOCUS") or 52)
 TITLE = "webcam (q: quit)"
 SAVE_PERIOD_S = 0.2
+MARKS = os.environ.get("FR5_WEBCAM_MARKS") != "0"
 
 
 def main() -> None:
@@ -30,6 +35,7 @@ def main() -> None:
     cv2.namedWindow(TITLE, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(TITLE, 960, 540)
     saved_at = 0.0
+    marker = Marker() if MARKS else None
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -38,7 +44,7 @@ def main() -> None:
             saved_at = time.time()
             cv2.imwrite(FRAME + ".tmp.jpg", frame)
             os.replace(FRAME + ".tmp.jpg", FRAME)   # 읽는 쪽이 반쯤 쓴 파일을 보지 않게
-        cv2.imshow(TITLE, frame)
+        cv2.imshow(TITLE, marker.draw(frame) if marker else frame)
         if cv2.waitKey(1) & 0xFF == ord("q") or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
             break
     cap.release()
