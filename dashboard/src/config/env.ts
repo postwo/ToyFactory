@@ -33,6 +33,12 @@ export class EnvReader {
     return this.source[key]?.trim() ? this.boolean(key) : fallback;
   }
 
+  /** 쉼표로 나눈 목록. 비어 있으면 fallback */
+  optionalList(key: string, fallback: readonly string[]): readonly string[] {
+    const items = this.optionalString(key).split(',').map((v) => v.trim()).filter(Boolean);
+    return items.length > 0 ? items : fallback;
+  }
+
   boolean(key: string): boolean {
     const value = this.string(key).toLowerCase();
     if (value === 'true' || value === '1') return true;
@@ -130,7 +136,48 @@ export interface ProcessConfig {
   readonly mainServerPath: string;
 }
 
+/** AI 대화 탭 */
+export interface VoiceConfig {
+  /** 현재 주문을 다시 읽는 간격(ms) */
+  readonly refreshMs: number;
+  /** 순서 변경을 승인하지 않으면 취소하기까지의 초 */
+  readonly confirmSeconds: number;
+  /** AI 서버 voice.max_chars 를 넘으면 안 됩니다. */
+  readonly maxChars: number;
+  /** 마이크로 들어온 소리에서 말을 가려내는 기준 (features/voice/audio/VoiceActivity.ts) */
+  readonly activity: {
+    readonly minLevel: number;
+    readonly noiseRatio: number;
+    readonly minSpeechMs: number;
+    readonly silenceMs: number;
+    readonly maxMs: number;
+  };
+  /** 계속 들을 때 이름을 부른 말만 처리 */
+  readonly requireName: boolean;
+  /** 음성 인식이 이름을 다르게 적는 경우 */
+  readonly nameAliases: readonly string[];
+  /** 이름만 부른 뒤 다음 말을 기다리는 초 */
+  readonly followUpSeconds: number;
+  /** 알아들은 말이 없으면 마이크를 끄기까지의 초 */
+  readonly idleStopSeconds: number;
+  /** 답을 소리 내어 읽기 (features/voice/audio/Speaker.ts) */
+  readonly speech: {
+    readonly enabled: boolean;
+    /** server: AI 서버가 만든 소리(voice.tts), browser: 브라우저 내장 음성. 아래 lang·voiceName·rate 는 browser 용 */
+    readonly engine: 'server' | 'browser';
+    readonly lang: string;
+    readonly voiceName: string;
+    readonly rate: number;
+    readonly tailMs: number;
+  };
+  /** 확인을 기다릴 때 승인·취소로 인정하는 말 */
+  readonly yes: readonly string[];
+  readonly no: readonly string[];
+  readonly examples: readonly string[];
+}
+
 export interface AppConfig {
+  readonly voice: VoiceConfig;
   readonly process: ProcessConfig;
   readonly ollama: OllamaConfig;
   readonly bridge: BridgeConfig;
@@ -152,6 +199,7 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
   const robotVideo = { ...unityVideo, enabled: robotCameraEnabled };
   return {
     process: loadProcess(env),
+    voice: loadVoice(env),
     ollama: {
       host: env.string('VITE_OLLAMA_HOST'),
       model: env.string('VITE_OLLAMA_MODEL'),
@@ -203,6 +251,37 @@ function loadProcess(env: EnvReader): ProcessConfig {
     commandTimeoutMs: env.optionalNumber('VITE_COMMAND_TIMEOUT_MS', 5000),
     requestTimeoutMs: env.optionalNumber('VITE_MAIN_SERVER_TIMEOUT_MS', 3000),
     mainServerPath: '/main-server',
+  };
+}
+
+/** 이미 쓰던 .env 가 그대로 동작하도록 모두 기본값을 둡니다. */
+function loadVoice(env: EnvReader): VoiceConfig {
+  return {
+    refreshMs: env.optionalNumber('VITE_VOICE_REFRESH_MS', 2000),
+    confirmSeconds: env.optionalNumber('VITE_VOICE_CONFIRM_SECONDS', 8),
+    maxChars: env.optionalNumber('VITE_VOICE_MAX_CHARS', 200),
+    activity: {
+      minLevel: env.optionalNumber('VITE_VOICE_MIN_LEVEL', 0.015),
+      noiseRatio: env.optionalNumber('VITE_VOICE_NOISE_RATIO', 3),
+      minSpeechMs: env.optionalNumber('VITE_VOICE_MIN_SPEECH_MS', 200),
+      silenceMs: env.optionalNumber('VITE_VOICE_SILENCE_MS', 900),
+      maxMs: env.optionalNumber('VITE_VOICE_MAX_SECONDS', 8) * 1000,
+    },
+    requireName: env.optionalBoolean('VITE_VOICE_REQUIRE_NAME', true),
+    nameAliases: env.optionalList('VITE_VOICE_NAME_ALIASES', []),
+    followUpSeconds: env.optionalNumber('VITE_VOICE_FOLLOWUP_SECONDS', 8),
+    idleStopSeconds: env.optionalNumber('VITE_VOICE_IDLE_STOP_SECONDS', 120),
+    speech: {
+      enabled: env.optionalBoolean('VITE_VOICE_SPEAK', true),
+      engine: env.optionalString('VITE_VOICE_SPEAK_ENGINE', 'server') === 'browser' ? 'browser' : 'server',
+      lang: env.optionalString('VITE_VOICE_SPEAK_LANG', 'ko-KR'),
+      voiceName: env.optionalString('VITE_VOICE_SPEAK_VOICE'),
+      rate: env.optionalNumber('VITE_VOICE_SPEAK_RATE', 1),
+      tailMs: env.optionalNumber('VITE_VOICE_UNMUTE_DELAY_MS', 400),
+    },
+    yes: env.optionalList('VITE_VOICE_YES_WORDS', ['네', '예', '응']),
+    no: env.optionalList('VITE_VOICE_NO_WORDS', ['아니', '아니요', '취소']),
+    examples: env.optionalList('VITE_VOICE_EXAMPLES', ['지금 뭐 하고 있어?', '꽂는 순서 알려줘']),
   };
 }
 

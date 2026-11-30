@@ -1,9 +1,10 @@
-export type Tab = 'live' | 'llm';
+export type Tab = 'live' | 'voice' | 'llm';
 
-/** 주소 # 조각으로 탭(#live, #llm)을 기억합니다. */
+/** 주소 # 조각으로 탭(#live, #voice, #llm)을 기억합니다. */
 export class HashRoute {
   static initialTab(): Tab {
     const hash = window.location.hash;
+    if (hash === '#voice') return 'voice';
     return hash === '#llm' ? 'llm' : 'live';
   }
 

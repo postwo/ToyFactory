@@ -1,6 +1,8 @@
 import { loadConfig, type AppConfig, type VideoConfig } from '../config/env';
 import { CameraControl, CompressedImageParser, VideoFeed, type RobotCamera } from '../features/live';
 import { LlmService } from '../features/llm';
+import { BrowserMicrophone, createSpeaker, OrderClient, VoiceAiClient, VoiceService } from '../features/voice';
+import { browserTimers } from '../shared/rosbridge';
 import { createProcessServices, type ProcessServices } from '../features/process';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
 import { ThemePalette } from '../shared/theme/ThemePalette';
@@ -16,6 +18,7 @@ export class AppServices {
   readonly replay: ReturnType<typeof createReplayServices>;
   private readonly rosbridge: RosbridgeClient;
   readonly llm: LlmService;
+  readonly voice: VoiceService;
 
   constructor(readonly config: AppConfig = loadConfig(), search: string = window.location.search) {
     this.palette = new ThemePalette();
@@ -34,6 +37,16 @@ export class AppServices {
     this.process.start();
     if (rosbridge.enabled) this.rosbridge.start();
     this.llm = new LlmService(config);
+    const voiceAi = new VoiceAiClient(config.aiServer);
+    this.voice = new VoiceService(
+      voiceAi,
+      new OrderClient(config.process.mainServerPath, config.process.requestTimeoutMs),
+      config.voice,
+      browserTimers,
+      undefined,
+      new BrowserMicrophone(config.voice.activity),
+      createSpeaker(config.voice.speech, voiceAi),
+    );
   }
 
   private createCamera(id: string, title: string, settings: VideoConfig): RobotCamera {

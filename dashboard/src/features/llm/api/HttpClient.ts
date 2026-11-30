@@ -23,10 +23,10 @@ export abstract class HttpClient {
     return (await response.json()) as T;
   }
 
-  protected async postJson<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+  protected async postJson<T>(path: string, body: unknown, timeoutMs: number, headers: Readonly<Record<string, string>> = {}): Promise<T> {
     const response = await this.request(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
     }, timeoutMs);
     return (await response.json()) as T;
