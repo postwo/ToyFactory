@@ -82,6 +82,7 @@ void WriteAll(int fd, const std::string& s) {
 // 요청한 단계 정보로 환경을 맞춘다. 단계 변수는 요청에 없으면 지운다 (앞 요청의 값이 남지 않게).
 void ApplyEnv(const Request& req) {
   for (const char* v : kStepVars) unsetenv(v);
+  unsetenv("FR5_PAUSE_FILE");   // 즉시 정지를 켠 실행의 요청에만 적용한다
   for (const std::string& kv : req.env) {
     const size_t eq = kv.find('=');
     if (eq == std::string::npos) continue;

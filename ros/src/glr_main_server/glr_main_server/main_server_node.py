@@ -7,6 +7,7 @@
 - 비상 정지: 두 도메인에 /emergency_stop(래치) 발행. 제어도 직접 구독한다.
 메인 서버는 mock 이면 실제 도메인(0/1)에 연결하지 않는다.
 """
+import json
 import logging
 import threading
 import uuid
@@ -14,8 +15,9 @@ import uuid
 import uvicorn
 from glr_interfaces.msg import Health
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
+from glr_main_server import operator_commands
 from glr_main_server.api import create_app
 from glr_main_server.limo_link import LimoLink
 from glr_main_server.order_log import OrderLog
@@ -38,6 +40,7 @@ class MainServer:
                  topics: dict[str, str]) -> None:
         self.bridge = bridge
         self.estop_topic = topics['emergency_stop']
+        self.state_event_topic = topics['state_event']
         self.store = store
         self.instance_id = store.instance_id
         self.limo = LimoLink(bridge.limo, store, topics)
@@ -69,6 +72,14 @@ class MainServer:
     def _on_health(self, msg: Health) -> None:
         self.store.on_health(msg.node_name, msg.status, msg.rate_hz, msg.latency_ms,
                              msg.mock, msg.detail)
+
+    def publish_state_event(self, event: dict) -> None:
+        """대시보드가 보는 도메인(제어)에 진행 사건을 보낸다."""
+        self.bridge.control.publish(String, self.state_event_topic, String(data=json.dumps(event, ensure_ascii=False)))
+
+    def listen_operator(self, topic: str, orders: OrderManager) -> None:
+        """대시보드(제어 도메인)의 작업자 명령을 받는다. 지난 명령은 다시 받지 않는다(래치 아님)."""
+        self.bridge.control.subscribe(String, topic, lambda m: operator_commands.handle(m.data, orders))
 
     def publish_estop(self, value: bool) -> None:
         for runner in (self.bridge.limo, self.bridge.control):
@@ -102,7 +113,9 @@ def main() -> None:
     orders = OrderManager(store, runner, server.limo.command, OrderLog(wf['log_dir']), policies,
                           list(wf['fruits']), close_lid=bool(wf['close_lid']),
                           needs_perception=wf.get('needs_perception'),
-                          perception_wait_s=float(wf['perception_wait_s']))
+                          perception_wait_s=float(wf['perception_wait_s']),
+                          on_event=server.publish_state_event)
+    server.listen_operator(cfg['topics']['operator_command'], orders)
     app = create_app(store, server.publish_estop, limo_cmd=server.limo.command, orders=orders,
                      mock_runner=runner if mock else None)
     bridge.start()
