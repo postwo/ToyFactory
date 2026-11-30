@@ -189,3 +189,20 @@ cmake --build build/packing
 `--calibration XX XY YX YY YAW_GAIN TOL_MM TOL_DEG MAX_MM MAX_DEG`에는 최종 카메라 위치에서 실측한 값을 넣는다. 앞의 네 값은 영상 오차에서 **보정 명령**을 계산하는 부호가 포함된 2×2 행렬(mm/px)이다. 허용 오차와 최대 보정량은 실물 끼움 여유에 맞춰 검증한다.
 
 카메라 없이 판정 라이브러리만 빌드하려면 CMake 구성 시 `-DBUILD_PACKING_PREVIEW=OFF`를 추가한다. `assess_closure`는 배치 후 실측한 틈(mm)과 기울기(°)를 입력받는다. 틈 5mm 이하, 절대 기울기 3° 이하에서 `KIT_READY`를 반환한다.
+
+## ROS 2 로 내보내기
+
+`packing_tool descend --ros` 를 주면 단계마다 진행 상태를 발행한다. 화면에 찍는 것과 같은 값이라 따로 재지 않는다.
+
+| 토픽 | 메시지 | 받는 쪽 |
+|---|---|---|
+| `/packing_status` | `limo_msgs/PackingStatus` | 상태 머신 (로봇이 판단에 씀) |
+| `/packing/report` | `std_msgs/String` (JSON) | Unity·대시보드 (보여 주기만) |
+
+**두 갈래인 이유**: Unity 는 커스텀 메시지를 받지 못한다. 생성된 C# 메시지가 한 개도 없고 지금 구독하는 것은 전부 표준 메시지다. 그래서 로봇이 쓰는 값은 커스텀 메시지로, 화면에 띄우는 값은 JSON 을 `std_msgs/String` 에 실어 보낸다 — `/twin/metrics` 가 같은 이유로 쓰는 방식이다.
+
+**안 잰 값은 `null`(메시지에서는 NaN) 로 보낸다.** 0 으로 보내면 "틈 0 mm" 처럼 정상으로 보인다. 받는 쪽도 그렇게 읽어야 한다. 특히 Unity 의 `JsonUtility` 는 `null` 을 숫자 칸에 넣지 못하고 0 으로 만들므로, `/packing/report` 를 읽을 때는 손으로 쓴 파서가 필요하다 (`TwinMetricsJson.cs` 가 같은 이유로 손으로 쓰여 있다).
+
+ROS 가 없는 PC 에서는 `rclcpp` 를 못 찾아 발행이 빠진 채로 빌드된다. `--ros` 를 줘도 아무 일도 일어나지 않는다. 빌드할 때 CMake 가 어느 쪽인지 알려 준다.
+
+`CLOSURE` 단계(`gap_mm`, `tilt_deg` → `KIT_READY`)는 **아직 발행하지 않는다.** 틈과 기울기를 재는 부분이 미구현이라 `assess_closure` 를 부르는 곳이 없다. 메시지와 JSON 에는 자리를 만들어 두었으니, 측정이 붙으면 `phase = "CLOSURE"` 로 같은 통로에 실으면 된다.
