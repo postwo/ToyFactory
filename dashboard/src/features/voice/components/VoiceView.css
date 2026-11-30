@@ -1,0 +1,72 @@
+/* AI 대화 탭. 다른 화면과 겹치지 않게 ai- 로 시작합니다. */
+.ai-page { display: flex; flex-direction: column; gap: 12px; }
+.ai-grid { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 12px; align-items: start; }
+
+.ai-strip { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr) auto; background: var(--sheet); border: 1px solid var(--rule); }
+.ai-state { background: var(--tone); color: var(--on); padding: 14px 18px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.ai-state b { font-size: 28px; line-height: 1.2; }
+.ai-state small { font-size: 12px; }
+.ai-steps { list-style: none; margin: 0; padding: 26px 18px 14px; display: grid; grid-template-columns: repeat(5, 1fr); }
+.ai-steps li { position: relative; display: flex; flex-direction: column; gap: 2px; padding-top: 18px; }
+.ai-steps li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--rule); }
+.ai-steps li:last-child::before { display: none; }
+.ai-steps i { position: absolute; top: 0; left: 0; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--rule-2); background: var(--sheet); }
+.ai-steps li.done i { background: var(--ink-2); border-color: var(--ink-2); }
+.ai-steps li.done::before { background: var(--ink-2); }
+.ai-steps li.active i { background: var(--manual); border-color: var(--manual); box-shadow: 0 0 0 4px color-mix(in srgb, var(--manual) 25%, transparent); }
+.ai-steps li.active b { color: var(--manual); }
+.ai-steps li.failed i { background: var(--fault); border-color: var(--fault); }
+.ai-steps li.failed b { color: var(--fault); }
+.ai-steps small, .ai-latency small { font-size: 11px; color: var(--ink-3); }
+.ai-latency { border-left: 1px solid var(--rule); padding: 12px 18px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.ai-latency p { margin: 0; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.ai-latency p b { font-size: 22px; color: var(--ink); }
+
+.ai-thread { list-style: none; margin: 0; padding: 0; height: 430px; overflow: auto; border-top: 1px solid var(--rule); }
+.ai-thread li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.ai-thread time, .ai-event span { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.ai-thread p { margin: 0 0 4px; }
+.ai-who span { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.ai-text { font-size: 15px; }
+
+.ai-text.ai-error { color: var(--fault); }
+.ai-text.ai-ignored { color: var(--ink-3); font-size: 13px; }
+
+.ai-talk { display: flex; gap: 14px; align-items: center; }
+.ai-talk p { margin: 0; font-size: 12px; }
+.ai-voice { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.ai-mic { flex: none; width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--ink); color: var(--paper); cursor: pointer; display: grid; place-items: center; }
+.ai-mic:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }
+.ai-mic.on { background: var(--manual); }
+.ai-mic.speaking { animation: ai-ring 1s ease-in-out infinite; }
+@keyframes ai-ring { 0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--manual) 45%, transparent); } 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--manual) 15%, transparent); } }
+
+.ai-input { display: flex; gap: 8px; }
+.ai-input input { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; border: 1px solid var(--rule-2); background: var(--paper); color: var(--ink); }
+.ai-examples { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--rule); padding-top: 10px; }
+
+.ai-cell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; border-bottom: 1px solid var(--rule); padding-bottom: 10px; }
+.ai-cell dt { color: var(--ink-3); font-size: 12px; }
+.ai-cell dd { margin: 0; }
+.ai-round p { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; font-size: 13px; }
+.ai-pending { min-height: 150px; }
+.ai-pending.waiting { border: 2px solid var(--manual); }
+.ai-change { display: flex; flex-direction: column; gap: 8px; }
+.ai-change p { margin: 0; font-size: 12px; }
+.ai-change > b { font-size: 18px; }
+.ai-line-label { width: 28px; }
+.ai-item.changed { border-color: var(--manual); box-shadow: inset 0 0 0 1px var(--manual); font-weight: 700; }
+.ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.ai-approve { background: var(--tone); border-color: var(--tone); color: var(--on); padding-inline: 18px; }
+.ai-count { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--manual); color: var(--manual); display: grid; place-items: center; font-family: var(--mono); }
+.ai-items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.ai-item { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--rule-2); padding: 3px 8px; }
+.ai-item small { font-family: var(--mono); color: var(--ink-3); }
+.ai-item.done { background: var(--sunk); color: var(--ink-3); }
+.ai-item.done i { opacity: .45; }
+.ai-item.now { border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--ink); font-weight: 700; }
+
+@media (max-width: 1100px) {
+  .ai-grid, .ai-strip { grid-template-columns: minmax(0, 1fr); }
+  .ai-latency { border-left: 0; border-top: 1px solid var(--rule); }
+}

@@ -28,6 +28,17 @@ export class EnvReader {
     return this.source[key]?.trim() ? this.number(key) : fallback;
   }
 
+  /** 비어 있으면 fallback 을 쓰는 참/거짓 값 */
+  optionalBoolean(key: string, fallback: boolean): boolean {
+    return this.source[key]?.trim() ? this.boolean(key) : fallback;
+  }
+
+  /** 쉼표로 나눈 목록. 비어 있으면 fallback */
+  optionalList(key: string, fallback: readonly string[]): readonly string[] {
+    const items = this.optionalString(key).split(',').map((v) => v.trim()).filter(Boolean);
+    return items.length > 0 ? items : fallback;
+  }
+
   boolean(key: string): boolean {
     const value = this.string(key).toLowerCase();
     if (value === 'true' || value === '1') return true;
@@ -66,15 +77,15 @@ export interface AnalysisConfig {
   readonly probeTimeoutMs: number;
 }
 
-export interface UnityLinkConfig {
+export interface RosbridgeConfig {
+  /** Unity 연동이나 로봇 카메라 중 하나라도 켜면 접속합니다. */
   readonly enabled: boolean;
   /** rosbridge_server WebSocket 주소 (PC 2) */
-  readonly rosbridgeUrl: string;
+  readonly url: string;
   readonly reconnectMs: number;
 }
 
-export interface UnityVideoConfig {
-  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+export interface VideoConfig {
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -84,7 +95,7 @@ export interface UnityVideoConfig {
 }
 
 export interface UnityCameraConfig {
-  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  /** VITE_UNITY_LINK_ENABLED 를 따릅니다. */
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -125,25 +136,70 @@ export interface ProcessConfig {
   readonly mainServerPath: string;
 }
 
+/** AI 대화 탭 */
+export interface VoiceConfig {
+  /** 현재 주문을 다시 읽는 간격(ms) */
+  readonly refreshMs: number;
+  /** 순서 변경을 승인하지 않으면 취소하기까지의 초 */
+  readonly confirmSeconds: number;
+  /** AI 서버 voice.max_chars 를 넘으면 안 됩니다. */
+  readonly maxChars: number;
+  /** 마이크로 들어온 소리에서 말을 가려내는 기준 (features/voice/audio/VoiceActivity.ts) */
+  readonly activity: {
+    readonly minLevel: number;
+    readonly noiseRatio: number;
+    readonly minSpeechMs: number;
+    readonly silenceMs: number;
+    readonly maxMs: number;
+  };
+  /** 계속 들을 때 이름을 부른 말만 처리 */
+  readonly requireName: boolean;
+  /** 음성 인식이 이름을 다르게 적는 경우 */
+  readonly nameAliases: readonly string[];
+  /** 이름만 부른 뒤 다음 말을 기다리는 초 */
+  readonly followUpSeconds: number;
+  /** 알아들은 말이 없으면 마이크를 끄기까지의 초 */
+  readonly idleStopSeconds: number;
+  /** 답을 소리 내어 읽기 (features/voice/audio/Speaker.ts) */
+  readonly speech: {
+    readonly enabled: boolean;
+    /** server: AI 서버가 만든 소리(voice.tts), browser: 브라우저 내장 음성. 아래 lang·voiceName·rate 는 browser 용 */
+    readonly engine: 'server' | 'browser';
+    readonly lang: string;
+    readonly voiceName: string;
+    readonly rate: number;
+    readonly tailMs: number;
+  };
+  /** 확인을 기다릴 때 승인·취소로 인정하는 말 */
+  readonly yes: readonly string[];
+  readonly no: readonly string[];
+  readonly examples: readonly string[];
+}
+
 export interface AppConfig {
+  readonly voice: VoiceConfig;
   readonly process: ProcessConfig;
   readonly ollama: OllamaConfig;
   readonly bridge: BridgeConfig;
   readonly aiServer: AiServerConfig;
   readonly analysis: AnalysisConfig;
-  readonly unity: UnityLinkConfig;
-  readonly unityVideo: UnityVideoConfig;
+  readonly rosbridge: RosbridgeConfig;
+  readonly unityVideo: VideoConfig;
   readonly unityCamera: UnityCameraConfig;
-  /** 로봇 카메라. 형식은 전체 보기 영상(unityVideo)과 같고, FR5 는 받는 간격을 따로 둡니다. */
-  readonly limoCamera: UnityVideoConfig;
-  readonly fr5Camera: UnityVideoConfig;
+  /** 로봇 카메라. 형식과 주기는 전체 보기 영상(unityVideo)과 같고, 토픽과 켜짐 여부가 다릅니다. */
+  readonly limoCamera: VideoConfig;
+  readonly fr5Camera: VideoConfig;
 }
 
 export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
-  const unityLink = loadUnityLink(env);
-  const unityVideo = loadUnityVideo(env, unityLink.enabled);
+  const unityEnabled = env.boolean('VITE_UNITY_LINK_ENABLED');
+  // 비워 두면 예전처럼 Unity 연동 값을 따릅니다.
+  const robotCameraEnabled = env.optionalBoolean('VITE_ROBOT_CAMERA_ENABLED', unityEnabled);
+  const unityVideo = loadVideo(env, unityEnabled);
+  const robotVideo = { ...unityVideo, enabled: robotCameraEnabled };
   return {
     process: loadProcess(env),
+    voice: loadVoice(env),
     ollama: {
       host: env.string('VITE_OLLAMA_HOST'),
       model: env.string('VITE_OLLAMA_MODEL'),
@@ -167,12 +223,12 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       minConfidence: env.number('VITE_ESCALATION_MIN_CONFIDENCE'),
       probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),
     },
-    unity: unityLink,
+    rosbridge: loadRosbridge(env, unityEnabled || robotCameraEnabled),
     unityVideo,
-    unityCamera: loadUnityCamera(env, unityLink.enabled),
-    limoCamera: { ...unityVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
+    unityCamera: loadUnityCamera(env, unityEnabled),
+    limoCamera: { ...robotVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
     fr5Camera: {
-      ...unityVideo,
+      ...robotVideo,
       topic: env.string('VITE_FR5_CAMERA_TOPIC'),
       // 실물 영상은 1920x1080 이라 제한 없이 받으면 데이터가 너무 많습니다.
       throttleMs: env.optionalNumber('VITE_FR5_CAMERA_THROTTLE_MS', 200),
@@ -198,17 +254,47 @@ function loadProcess(env: EnvReader): ProcessConfig {
   };
 }
 
-function loadUnityLink(env: EnvReader): UnityLinkConfig {
-  const enabled = env.boolean('VITE_UNITY_LINK_ENABLED');
+/** 이미 쓰던 .env 가 그대로 동작하도록 모두 기본값을 둡니다. */
+function loadVoice(env: EnvReader): VoiceConfig {
+  return {
+    refreshMs: env.optionalNumber('VITE_VOICE_REFRESH_MS', 2000),
+    confirmSeconds: env.optionalNumber('VITE_VOICE_CONFIRM_SECONDS', 8),
+    maxChars: env.optionalNumber('VITE_VOICE_MAX_CHARS', 200),
+    activity: {
+      minLevel: env.optionalNumber('VITE_VOICE_MIN_LEVEL', 0.015),
+      noiseRatio: env.optionalNumber('VITE_VOICE_NOISE_RATIO', 3),
+      minSpeechMs: env.optionalNumber('VITE_VOICE_MIN_SPEECH_MS', 200),
+      silenceMs: env.optionalNumber('VITE_VOICE_SILENCE_MS', 900),
+      maxMs: env.optionalNumber('VITE_VOICE_MAX_SECONDS', 8) * 1000,
+    },
+    requireName: env.optionalBoolean('VITE_VOICE_REQUIRE_NAME', true),
+    nameAliases: env.optionalList('VITE_VOICE_NAME_ALIASES', []),
+    followUpSeconds: env.optionalNumber('VITE_VOICE_FOLLOWUP_SECONDS', 8),
+    idleStopSeconds: env.optionalNumber('VITE_VOICE_IDLE_STOP_SECONDS', 120),
+    speech: {
+      enabled: env.optionalBoolean('VITE_VOICE_SPEAK', true),
+      engine: env.optionalString('VITE_VOICE_SPEAK_ENGINE', 'server') === 'browser' ? 'browser' : 'server',
+      lang: env.optionalString('VITE_VOICE_SPEAK_LANG', 'ko-KR'),
+      voiceName: env.optionalString('VITE_VOICE_SPEAK_VOICE'),
+      rate: env.optionalNumber('VITE_VOICE_SPEAK_RATE', 1),
+      tailMs: env.optionalNumber('VITE_VOICE_UNMUTE_DELAY_MS', 400),
+    },
+    yes: env.optionalList('VITE_VOICE_YES_WORDS', ['네', '예', '응']),
+    no: env.optionalList('VITE_VOICE_NO_WORDS', ['아니', '아니요', '취소']),
+    examples: env.optionalList('VITE_VOICE_EXAMPLES', ['지금 뭐 하고 있어?', '꽂는 순서 알려줘']),
+  };
+}
+
+function loadRosbridge(env: EnvReader, enabled: boolean): RosbridgeConfig {
   return {
     enabled,
     // 꺼져 있으면 주소가 비어 있어도 됩니다.
-    rosbridgeUrl: enabled ? env.string('VITE_ROSBRIDGE_URL') : '',
+    url: enabled ? env.string('VITE_ROSBRIDGE_URL') : '',
     reconnectMs: env.number('VITE_UNITY_RECONNECT_MS'),
   };
 }
 
-function loadUnityVideo(env: EnvReader, enabled: boolean): UnityVideoConfig {
+function loadVideo(env: EnvReader, enabled: boolean): VideoConfig {
   return {
     enabled,
     topic: env.string('VITE_UNITY_VIDEO_TOPIC'),

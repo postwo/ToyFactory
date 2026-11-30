@@ -3,6 +3,7 @@ import './TabBar.css';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string }> = [
   { id: 'live', label: '실시간 관제' },
+  { id: 'voice', label: 'AI 대화' },
   { id: 'llm', label: 'LLM 분석' },
 ];
 

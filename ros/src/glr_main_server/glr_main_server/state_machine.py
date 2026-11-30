@@ -6,6 +6,7 @@
 
 규칙:
   - 단계마다 타임아웃·재시도·실패 시 정책(pause: 사람 호출 / abort: 중단)을 설정(YAML)으로 둔다.
+  - 과일 순서는 아직 시작하지 않은 과일끼리만 바꿀 수 있다 (더하거나 빼지 않는다).
   - 일시정지는 단계 경계에서 멈추고, 비상 정지·서버 끊김은 실행 중인 스킬을 즉시 취소한 뒤 같은 단계부터 다시 시작한다.
   - LIMO 가 도착(DOCKED)하기 전에는 FR5 가 박스에 접근하지 않고, FR5 가 빠졌다고 보고하기 전에는 LIMO 가 출발하지 않는다.
   - 모든 단계 결과(성공/실패, 오차 mm, 재시도, 소요 시간, 인식 FPS)를 JSON Lines 로 남긴다.
@@ -15,9 +16,10 @@ import itertools
 import logging
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from glr_main_server.order_log import OrderLog
 from glr_main_server.skills import SkillResult, SkillRunner
@@ -28,6 +30,7 @@ log = logging.getLogger('main_server.orders')
 CREATED, RUNNING, PAUSED, DONE, FAILED, ABORTED = 'CREATED', 'RUNNING', 'PAUSED', 'DONE', 'FAILED', 'ABORTED'
 ACTIVE = (RUNNING, PAUSED)
 LIMO_STEPS = ('wait_arrival', 'release')   # 이 단계에서만 LIMO 연결이 필수
+REORDERABLE = (CREATED, RUNNING, PAUSED)   # 이 상태에서만 남은 과일의 순서를 바꿀 수 있다
 
 
 class OrderError(Exception):
@@ -74,12 +77,25 @@ class Order:
     idx: int = 0
     pause_reason: str = ''
     created_at: float = field(default_factory=time.time)
+    initial_fruits: list[str] = field(default_factory=list)   # 만들 때의 순서 ("카드대로" 되돌리기)
+
+    def __post_init__(self) -> None:
+        self.initial_fruits = self.initial_fruits or list(self.fruits)
+
+    @property
+    def fixed_count(self) -> int:
+        """앞에서부터 순서를 바꿀 수 없는 과일 수: 다 꽂은 것과 지금 다루는 것."""
+        later = self.plan[self.idx:]
+        if later and later[0].target:                      # 과일 단계 "2:kiwi:pick"
+            return int(later[0].id.split(':', 1)[0])
+        return 0 if any(s.target for s in later) else len(self.fruits)
 
     def view(self) -> dict[str, Any]:
         step = self.plan[self.idx].id if self.idx < len(self.plan) else None
         return {'id': self.id, 'state': self.state, 'fruits': self.fruits, 'source': self.source,
                 'step': step, 'step_index': self.idx, 'step_total': len(self.plan),
-                'pause_reason': self.pause_reason}
+                'pause_reason': self.pause_reason,
+                'fixed_count': self.fixed_count, 'initial_fruits': self.initial_fruits}
 
 
 class OrderManager:
@@ -140,6 +156,30 @@ class OrderManager:
     def list(self) -> list[dict[str, Any]]:
         with self._lock:
             return [o.view() for o in self._orders.values()]
+
+    def reorder(self, order_id: str, fruits: Sequence[str], base: Sequence[str]) -> Order:
+        """남은 과일의 순서를 바꾼다. base 는 요청자가 보고 있던 순서이고, 그 사이 바뀌었으면 거절한다."""
+        order = self.get(order_id)
+        fruits, base = [*fruits], [*base]
+        with self._lock:                       # 실행 스레드가 다음 단계로 넘어가는 것과 겹치지 않게 한다
+            if order.state not in REORDERABLE:
+                raise OrderError(409, f'순서를 바꿀 수 없는 상태: {order.state}')
+            if base != order.fruits:
+                raise OrderError(409, '그 사이 순서가 바뀜. 다시 요청해야 함')
+            if Counter(fruits) != Counter(order.fruits):
+                raise OrderError(422, '과일을 더하거나 뺄 수 없고 순서만 바꿀 수 있음')
+            fixed = order.fixed_count
+            if fruits[:fixed] != order.fruits[:fixed]:
+                raise OrderError(409, f'앞의 과일 {fixed}개는 이미 꽂았거나 작업 중이라 바꿀 수 없음')
+            if fruits == order.fruits:
+                raise OrderError(409, '바뀌는 순서가 없음')
+            # 앞부분 단계가 그대로이므로 idx 는 옮기지 않는다
+            order.fruits, order.plan = fruits, build_plan(fruits, self.close_lid)
+            running = order is self._active
+        self._log(order, {'event': 'reordered', 'before': base, 'after': fruits, 'fixed_count': fixed})
+        if running:
+            self._publish(order)
+        return order
 
     def start(self, order_id: str) -> Order:
         order = self.get(order_id)

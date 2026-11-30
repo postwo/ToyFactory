@@ -5,6 +5,7 @@ GET  /health : Ollama 연결, Claude Code 사용 가능 여부, 대기열 길이
 GET  /runs   : 저장된 분석 결과 목록 (runs/*/results/analysis.json, 대시보드 LLM 분석 화면용)
 GET  /runs/{name}: 실행 하나의 요약·분석 결과·코드 수정 기록
 POST /chat   : 저장된 실행에 대해 Claude Code 에 질문 (읽기 전용, 대시보드 Claude Code 탭)
+POST /voice/*  : 대시보드 AI 대화 (app/voice_api.py): 녹음 → 글자, 글자 → 의도, 답 → 소리
 
 실행: uvicorn app.main:app --host 127.0.0.1 --port 8001   (server/ai_server 에서)
 """
@@ -22,25 +23,35 @@ from fastapi.responses import FileResponse
 
 from app.analyzer import Analyzer, LlmGate, QueueFull
 from app.chat import ChatError, ClaudeChat
+from app.claude_cli import ClaudeCli
 from app.claude_code_client import ClaudeCodeClient
 from app.config import BASE_DIR, load_config, resolve_path
 from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
 from app.runs import RunBusy, RunNotFound, add_note, append_chat, evidence_file, get_run, list_runs, start_analysis
 from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest, ChatTurn, NoteRequest, RerunRequest
+from app.synthesizer import Synthesizer
+from app.transcriber import Transcriber
+from app.voice import VoiceInterpreter
+from app.voice_api import voice_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
 def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
                claude: ClaudeCodeClient | None = None, state: ScenarioState | None = None,
-               chat: ClaudeChat | None = None) -> FastAPI:
+               chat: ClaudeChat | None = None,
+               voice: VoiceInterpreter | None = None, transcriber: Transcriber | None = None,
+               synthesizer: Synthesizer | None = None) -> FastAPI:
     cfg = cfg or load_config()
     ollama = ollama or OllamaClient(cfg["ollama"])
     claude = claude or ClaudeCodeClient(cfg["claude_code"])
     state = state or ScenarioState(resolve_path(cfg["analysis"]["state_file"]))
     analyzer = Analyzer(cfg, ollama, claude, state)
     gate = LlmGate(int(cfg["queue"]["max_waiting"]), float(cfg["queue"]["wait_timeout_s"]))
+    voice_cfg = cfg.get("voice", {})
+    voice = voice or VoiceInterpreter(voice_cfg, ClaudeCli(cfg["claude_code"].get("command", "claude")))
+    transcriber = transcriber or Transcriber(voice_cfg.get("stt", {}), list(voice.fruits.values()), voice.name)
     started = time.monotonic()
     auth_cfg = cfg["auth"]
 
@@ -170,6 +181,8 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
         except ChatError as exc:
             raise HTTPException(502, f"Claude Code: {exc}") from exc
 
+    synthesizer = synthesizer or Synthesizer(voice_cfg.get("tts", {}))
+    app.include_router(voice_router(voice_cfg, voice, transcriber, synthesizer, check_auth))
     return app
 
 
