@@ -39,12 +39,13 @@ export const INITIAL_STATE: ProcessState = {
 /** 진행 사건을 받은 뒤의 단계 */
 const STEP_AFTER: Partial<Readonly<Record<EventCode, StepNo>>> = {
   CARD_PARSED: 3,
-  ITEM_PACKED: 3,
-  KITTING_DONE: 4,
-  PACKING: 4,
-  PACK_CHECK_FAIL: 4,
-  PACK_RETRY: 4,
-  PACK_FAIL: 4,
+  // 적재는 재료를 키트박스 칸에 놓는 것입니다. 놓을 때마다 ITEM_PACKED 가 옵니다.
+  ITEM_PACKED: 4,
+  KITTING_DONE: 5,
+  PACKING: 5,
+  PACK_CHECK_FAIL: 5,
+  PACK_RETRY: 5,
+  PACK_FAIL: 5,
   PACK_OK: 5,
   LOADED: 6,
   DRIVING: 6,

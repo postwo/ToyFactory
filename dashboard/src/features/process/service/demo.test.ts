@@ -47,8 +47,8 @@ describe('demoName', () => {
 
 describe('데모 상황', () => {
   const EXPECTED: Readonly<Record<DemoName, readonly [string, number | null]>> = {
-    idle: ['idle', null], normal: ['running', 4], packRetry: ['warn', 4], packFail: ['fail', 4], person: ['person', 6],
-    match: ['fail', 9], skewer: ['running', 10], paused: ['warn', 4], estop: ['estop', 4], done: ['done', 12],
+    idle: ['idle', null], normal: ['running', 5], packRetry: ['warn', 5], packFail: ['fail', 5], person: ['person', 6],
+    match: ['fail', 9], skewer: ['running', 10], paused: ['warn', 5], estop: ['estop', 5], done: ['done', 12],
   };
 
   it.each(Object.keys(DEMO_SCENARIOS) as DemoName[])('%s', (name) => {

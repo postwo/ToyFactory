@@ -177,7 +177,7 @@ describe('ReplayController', () => {
     await controller.open(world.run);
 
     expect(openingPosition(world.run)).toBe(15_000);
-    expect(process()).toMatchObject({ mode: 'RUNNING', step: 4 });
+    expect(process()).toMatchObject({ mode: 'RUNNING', step: 5 });
     expect(view().card.cardId.getSnapshot()).toBe('card_17_b');
     expect(view().clock.now()).toBe(START + 15_000);
   });

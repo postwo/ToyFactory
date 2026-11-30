@@ -12,7 +12,7 @@ describe('reduceProcess', () => {
     const codes: readonly EventCode[] = ['OPERATOR_START', 'CARD_PARSED', 'KITTING_DONE', 'LOADED', 'ARRIVED', 'LID_OPEN', 'MATCH_OK', 'ALL_SKEWERED'];
     const steps = codes.map((_, i) => run(codes.slice(0, i + 1)).step);
 
-    expect(steps).toEqual([2, 3, 4, 6, 7, 9, 10, 11]);
+    expect(steps).toEqual([2, 3, 5, 6, 7, 9, 10, 11]);
   });
 
   it('정지하면 같은 단계에 머물고 재개하면 이어진다', () => {
@@ -23,7 +23,7 @@ describe('reduceProcess', () => {
   });
 
   it('정지 중에 마무리 동작의 사건이 와도 정지 상태를 유지한다', () => {
-    expect(run(['OPERATOR_START', 'OPERATOR_PAUSE', 'KITTING_DONE'])).toMatchObject({ mode: 'PAUSED', step: 4 });
+    expect(run(['OPERATOR_START', 'OPERATOR_PAUSE', 'KITTING_DONE'])).toMatchObject({ mode: 'PAUSED', step: 5 });
   });
 
   it('비상 정지는 어떤 사건으로도 풀리지 않는다', () => {
@@ -83,7 +83,7 @@ describe('reduceProcess', () => {
     const returned = reduceProcess(run(['OPERATOR_START']), event('ALL_SKEWERED', { gapMm: 3.2 }));
     const second = run(['KITTING_DONE'], returned);
 
-    expect(second).toMatchObject({ round: 2, step: 4, measurements: {} });
+    expect(second).toMatchObject({ round: 2, step: 5, measurements: {} });
   });
 
   it('라운드 번호가 오면 그 값을 쓴다', () => {
@@ -117,7 +117,7 @@ describe('acknowledgeReset', () => {
 });
 
 describe('PACK_OK', () => {
-  it('적재 단계로 넘어가고 재시도 표시를 지운다', () => {
+  it('패킹 단계에 머물고 재시도 표시를 지운다', () => {
     expect(run(['OPERATOR_START', 'PACK_RETRY', 'PACK_OK'])).toMatchObject({ step: 5, issue: null });
   });
 });
@@ -160,7 +160,7 @@ describe('물품 진행', () => {
   it('2라운드에도 앞 라운드의 기록을 지우지 않는다', () => {
     const state = feed(['ITEM_SKEWERED', { fruit: 'kiwi' }], ['ALL_SKEWERED'], ['ITEM_PACKED', { fruit: 'lemon' }]);
 
-    expect(state).toMatchObject({ round: 2, step: 3, items: { kiwi: 'skewered', lemon: 'packed' } });
+    expect(state).toMatchObject({ round: 2, step: 4, items: { kiwi: 'skewered', lemon: 'packed' } });
   });
 
   it('새로 시작하면 비운다', () => {
