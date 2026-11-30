@@ -10,17 +10,19 @@ import { ASSISTANT_NAME } from '../domain/labels';
 import { addressed } from '../domain/wake';
 import type { VoiceLog, VoiceState } from './VoiceState';
 
-/** 처리 중에 쌓아 두는 말의 수. 넘으면 버립니다. */
-const MAX_WAITING = 2;
+/** 동시에 글자로 바꾸는 말의 수. 넘으면 버립니다. */
+const MAX_TRANSCRIBING = 3;
 
 export class ListeningSession {
   private mic: MicrophoneSession | null = null;
   private muted = false;
   private opening = false;
   private queue: Promise<void> = Promise.resolve();
-  private waiting = 0;
+  private transcribing = 0;
   private stopIdle: () => void = () => undefined;
   private stopFollowUp: (() => void) | null = null;
+  /** 답을 다 읽은 뒤에 이름 없이 이어 말할 시간을 열지 */
+  private replied = false;
 
   constructor(
     private readonly microphone: Microphone,
@@ -30,6 +32,8 @@ export class ListeningSession {
     private readonly settings: VoiceConfig,
     private readonly timers: Timers,
     private readonly ask: (text: string) => Promise<void>,
+    /** 비상 정지·정지면 바로 처리하고 true */
+    private readonly urgent: (text: string) => Promise<boolean>,
   ) {}
 
   async start(): Promise<void> {
@@ -63,7 +67,9 @@ export class ListeningSession {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.mic?.setMuted(muted);
-    if (!muted && this.mic) this.armIdle();
+    if (muted || !this.mic) return;
+    this.armIdle();
+    if (this.replied) this.openFollowUp();
   }
 
   /** 지금까지 받은 말의 처리가 끝나기를 기다립니다. */
@@ -71,45 +77,76 @@ export class ListeningSession {
     return this.queue;
   }
 
+  /** 글자 변환은 바로 시작해, 앞말을 처리하는 중에도 정지 명령은 먼저 실행합니다. */
   private enqueue(audio: Blob): void {
-    if (this.waiting >= MAX_WAITING) return;
-    this.waiting += 1;
-    this.queue = this.queue.then(() => this.handle(audio)).finally(() => {
-      this.waiting -= 1;
+    if (!this.mic || this.transcribing >= MAX_TRANSCRIBING) return;
+    this.transcribing += 1;
+    const heard = this.transcribe(audio).then(async (text) => {
+      if (!text || !this.mic) return null;
+      this.armIdle();
+      return (await this.mayStop(text)) ? null : text;
+    }).finally(() => {
+      this.transcribing -= 1;
+    });
+    this.queue = this.queue.then(async () => {
+      const text = await heard;
+      if (text !== null && this.mic) await this.dispatch(text);
     });
   }
 
-  private async handle(audio: Blob): Promise<void> {
-    if (!this.mic) return;
-    let text: string;
+  /** 말이 아닌 소리거나 실패하면 빈 문자열 */
+  private async transcribe(audio: Blob): Promise<string> {
     try {
       const heard = await this.ai.transcribe(audio);
       this.store.update((s) => ({ ...s, sttSeconds: heard.elapsed_s }));
-      text = heard.text;
+      return heard.text;
     } catch (error) {
-      return this.tell('error', `음성 인식: ${HttpClient.describe(error)}`);
+      this.tell('error', `음성 인식: ${HttpClient.describe(error)}`);
+      return '';
     }
-    // 말이 아닌 소리는 조용히 넘깁니다.
-    if (!text || !this.mic) return;
-    this.armIdle();
-    await this.dispatch(text);
+  }
+
+  /** 정지 명령은 설정에 따라 이름 없이도 받습니다. */
+  private async mayStop(text: string): Promise<boolean> {
+    if (this.settings.requireName && this.settings.stopNeedsName && !this.address(text).called) return false;
+    return this.urgent(text);
+  }
+
+  private address(text: string) {
+    return addressed(text, [ASSISTANT_NAME, ...this.settings.nameAliases]);
   }
 
   private async dispatch(text: string): Promise<void> {
-    const { called, rest } = addressed(text, [ASSISTANT_NAME, ...this.settings.nameAliases]);
-    const answering = this.store.getSnapshot().pending !== null && confirmation(rest, this.settings) !== null;
+    const { called, rest } = this.address(text);
+    const { pending } = this.store.getSnapshot();
+    const word = pending ? confirmation(rest, this.settings) : null;
+    // 로봇이 움직이는 확인은 소음이 "네"로 들려도 넘어가지 않게 이름까지 요구합니다.
+    if (pending?.type === 'command' && word === 'yes' && !called && this.settings.motionNeedsName) {
+      return this.tell('ignored', `"${text}" (로봇이 움직이는 확인은 "${ASSISTANT_NAME}, ${this.settings.yes[0]}"라고 해 주세요)`);
+    }
+    const answering = word !== null;
     const following = this.stopFollowUp !== null;
     if (this.settings.requireName && !called && !answering && !following) {
       return this.tell('ignored', `"${text}" (이름을 부르지 않아 넘김)`);
     }
     this.endFollowUp();
     if (called && !rest) {
-      this.stopFollowUp = this.timers.after(this.settings.followUpSeconds * 1000, () => {
-        this.stopFollowUp = null;
-      });
+      this.openFollowUp();
       return this.tell('robot', '네, 말씀하세요.');
     }
     await this.ask(rest);
+    if (!this.settings.followUpAfterReply) return;
+    // 읽는 중이면 다 읽은 뒤(마이크를 다시 열 때)부터 셉니다.
+    this.replied = true;
+    if (!this.muted) this.openFollowUp();
+  }
+
+  /** 잠시 동안은 이름을 부르지 않아도 받습니다. */
+  private openFollowUp(): void {
+    this.endFollowUp();
+    this.stopFollowUp = this.timers.after(this.settings.followUpSeconds * 1000, () => {
+      this.stopFollowUp = null;
+    });
   }
 
   /** 한동안 알아들은 말이 없으면 마이크를 끕니다. */
@@ -117,11 +154,12 @@ export class ListeningSession {
     this.stopIdle();
     this.stopIdle = this.timers.after(this.settings.idleStopSeconds * 1000, () => {
       this.stop();
-      this.tell('robot', '한동안 말씀이 없으셔서 마이크를 껐습니다.');
+      this.tell('robot', '한동안 말씀이 없으셔서 마이크를 잠시 껐어요.');
     });
   }
 
   private endFollowUp(): void {
+    this.replied = false;
     this.stopFollowUp?.();
     this.stopFollowUp = null;
   }

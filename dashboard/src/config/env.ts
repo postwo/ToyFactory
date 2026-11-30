@@ -158,8 +158,14 @@ export interface VoiceConfig {
   readonly requireName: boolean;
   /** 음성 인식이 이름을 다르게 적는 경우 */
   readonly nameAliases: readonly string[];
-  /** 이름만 부른 뒤 다음 말을 기다리는 초 */
+  /** 이름만 부른 뒤, 또는 답을 들은 뒤 이름 없이 말할 수 있는 초 */
   readonly followUpSeconds: number;
+  /** 답을 들은 뒤에도 이름 없이 이어 말하게 할지 */
+  readonly followUpAfterReply: boolean;
+  /** 이어지는 대화로 AI 에 함께 보내는 최근 말의 수 */
+  readonly historyTurns: number;
+  /** "분석 결과"를 물었을 때 분석이 끝나기를 확인하는 간격과 한도(초) */
+  readonly analysis: { readonly pollSeconds: number; readonly timeoutSeconds: number };
   /** 알아들은 말이 없으면 마이크를 끄기까지의 초 */
   readonly idleStopSeconds: number;
   /** 답을 소리 내어 읽기 (features/voice/audio/Speaker.ts) */
@@ -172,6 +178,20 @@ export interface VoiceConfig {
     readonly rate: number;
     readonly tailMs: number;
   };
+  /** 화면의 시작·정지·비상 정지 버튼에 해당하는 말 (features/voice/domain/command.ts) */
+  readonly control: {
+    readonly enabled: boolean;
+    readonly estop: readonly string[];
+    readonly stopNow: readonly string[];
+    readonly notCommand: readonly string[];
+    readonly pause: readonly string[];
+    readonly start: readonly string[];
+    readonly resume: readonly string[];
+  };
+  /** 계속 들을 때 비상 정지·정지도 이름을 불러야 받을지 */
+  readonly stopNeedsName: boolean;
+  /** 시작·재개를 말로 승인할 때 이름까지 불러야 할지 */
+  readonly motionNeedsName: boolean;
   /** 확인을 기다릴 때 승인·취소로 인정하는 말 */
   readonly yes: readonly string[];
   readonly no: readonly string[];
@@ -273,6 +293,12 @@ function loadVoice(env: EnvReader): VoiceConfig {
     requireName: env.optionalBoolean('VITE_VOICE_REQUIRE_NAME', true),
     nameAliases: env.optionalList('VITE_VOICE_NAME_ALIASES', []),
     followUpSeconds: env.optionalNumber('VITE_VOICE_FOLLOWUP_SECONDS', 8),
+    followUpAfterReply: env.optionalBoolean('VITE_VOICE_FOLLOWUP_AFTER_REPLY', true),
+    historyTurns: env.optionalNumber('VITE_VOICE_HISTORY_TURNS', 6),
+    analysis: {
+      pollSeconds: env.optionalNumber('VITE_VOICE_ANALYSIS_POLL_SECONDS', 5),
+      timeoutSeconds: env.optionalNumber('VITE_VOICE_ANALYSIS_TIMEOUT_SECONDS', 300),
+    },
     idleStopSeconds: env.optionalNumber('VITE_VOICE_IDLE_STOP_SECONDS', 120),
     speech: {
       enabled: env.optionalBoolean('VITE_VOICE_SPEAK', true),
@@ -282,6 +308,17 @@ function loadVoice(env: EnvReader): VoiceConfig {
       rate: env.optionalNumber('VITE_VOICE_SPEAK_RATE', 1),
       tailMs: env.optionalNumber('VITE_VOICE_UNMUTE_DELAY_MS', 400),
     },
+    control: {
+      enabled: env.optionalBoolean('VITE_VOICE_CONTROL', true),
+      estop: env.optionalList('VITE_VOICE_ESTOP_WORDS', ['비상정지', '긴급정지', '비상스톱']),
+      stopNow: env.optionalList('VITE_VOICE_STOP_NOW_WORDS', ['멈춰', '멈춰줘', '스톱']),
+      notCommand: env.optionalList('VITE_VOICE_NOT_COMMAND_WORDS', ['풀', '해제', '리셋', '왜', '언제', '어떻게', '버튼']),
+      pause: env.optionalList('VITE_VOICE_PAUSE_WORDS', ['정지', '정지해', '정지해줘', '일시정지', '일시정지해줘', '잠깐멈춰']),
+      start: env.optionalList('VITE_VOICE_START_WORDS', ['시작', '시작해', '시작해줘', '작업시작']),
+      resume: env.optionalList('VITE_VOICE_RESUME_WORDS', ['재개', '재개해', '재개해줘', '다시시작', '다시시작해', '다시움직여']),
+    },
+    stopNeedsName: env.optionalBoolean('VITE_VOICE_STOP_NEEDS_NAME', false),
+    motionNeedsName: env.optionalBoolean('VITE_VOICE_MOTION_NEEDS_NAME', true),
     yes: env.optionalList('VITE_VOICE_YES_WORDS', ['네', '예', '응']),
     no: env.optionalList('VITE_VOICE_NO_WORDS', ['아니', '아니요', '취소']),
     examples: env.optionalList('VITE_VOICE_EXAMPLES', ['지금 뭐 하고 있어?', '꽂는 순서 알려줘']),

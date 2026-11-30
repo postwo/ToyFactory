@@ -60,9 +60,15 @@ class AnalyzeRequest(BaseModel):
     robot_busy: bool = False
 
 
-class VoiceRequest(BaseModel):
-    """대시보드 AI 대화의 말 한 마디 (POST /voice/interpret)"""
+class VoiceTurn(BaseModel):
+    role: Literal["user", "assistant"]
     text: str = Field(min_length=1, max_length=1000)
+
+
+class VoiceRequest(BaseModel):
+    """대시보드 AI 대화의 말 한 마디 (POST /voice/interpret, /voice/speak)"""
+    text: str = Field(min_length=1, max_length=1000)
+    history: list[VoiceTurn] = Field(default_factory=list, max_length=20)   # 이어지는 대화용
 
 
 class RerunRequest(BaseModel):

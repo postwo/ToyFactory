@@ -1,0 +1,5 @@
+# AI 대화(토톡)에게 알려 줄 일정. 이 파일을 schedule.yaml 로 복사해 적는다 (schedule.yaml 은 git 에 올리지 않는다).
+#   date: 그날 한 번  /  every: daily 또는 [mon, wed, fri]
+items:
+  # - { date: "2026-12-01", time: "14:00", title: "팀 회의" }
+  # - { every: [mon, tue, wed, thu, fri], time: "09:30", title: "작업 시작 점검" }

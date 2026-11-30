@@ -20,7 +20,7 @@ export function StatusStrip() {
       <div className={`ai-state ${phase === 'idle' && !waiting ? 't-go' : 't-manual'}`} aria-live="polite">
         <small>{ASSISTANT_NAME}</small>
         <b>{waiting ? '확인 대기' : phase === 'idle' && listening ? '듣는 중' : TITLES[phase]}</b>
-        <small>순서 변경은 승인해야 적용됩니다.</small>
+        <small>정지는 바로, 시작·순서 변경은 승인 후 실행합니다.</small>
       </div>
       <ol className="ai-steps">
         {STEPS.map((s, i) => (

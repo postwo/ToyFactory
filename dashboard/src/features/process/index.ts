@@ -8,6 +8,7 @@ export { createProcessServices, type ProcessServices } from './service/createPro
 export type { ProcessStore } from './service/ProcessStore';
 export type { FruitId, ProcessEvent } from './domain/events';
 export { FRUIT_IDS } from './domain/events';
+export { describeProcess } from './domain/viewModel';
 export { FruitIcon } from './components/FruitIcon';
 export { parseCardMessage } from './domain/cards';
 export { EVENT_TEXT } from './domain/engineer';
