@@ -286,3 +286,75 @@ def test_api_flow_and_status(tmp_path):
     assert any(x['event'] == 'order_finished' for x in c.get(f'/orders/{oid}/log').json())
     assert c.get('/orders/none').status_code == 404
     r.close()
+
+
+# ---- 과일 순서 바꾸기 ----
+ORDER = ['orange', 'lime', 'white', 'blue']
+
+
+def reorder_api(rig):
+    return TestClient(create_app(rig.store, lambda v: None, orders=rig.mgr))
+
+
+def test_reorder_before_start_rebuilds_plan(rig):
+    o = rig.mgr.create(ORDER, 'card')
+    new = ['blue', 'orange', 'lime', 'white']
+    rig.mgr.reorder(o.id, new, ORDER)
+    assert (o.fruits, o.initial_fruits, o.fixed_count) == (new, ORDER, 0)
+    assert [s.target for s in o.plan if s.skill == 'insert_skewer'] == new
+    assert any(r['event'] == 'reordered' for r in rig.mgr.logs.read(o.id))
+
+
+@pytest.mark.parametrize('step_id, fixed', [('open_lid', 0), ('1:orange:scan', 1), ('3:white:insert_skewer', 3),
+                                            ('release', 4)])
+def test_fixed_count_follows_current_step(rig, step_id, fixed):
+    o = rig.mgr.create(ORDER, 'card')
+    o.idx = [s.id for s in o.plan].index(step_id)
+    assert o.fixed_count == fixed
+
+
+def test_reorder_keeps_started_fruits(rig):
+    o = rig.mgr.create(ORDER, 'card')
+    o.idx = [s.id for s in o.plan].index('2:lime:pick')
+    with pytest.raises(OrderError) as e:
+        rig.mgr.reorder(o.id, ['lime', 'orange', 'white', 'blue'], ORDER)
+    assert e.value.code == 409
+    rig.mgr.reorder(o.id, ['orange', 'lime', 'blue', 'white'], ORDER)
+    assert o.plan[o.idx].id == '2:lime:pick'
+
+
+@pytest.mark.parametrize('fruits, base, code', [
+    (['orange', 'lime', 'white'], ORDER, 422),            # 빼기
+    (['orange', 'lime', 'white', 'red'], ORDER, 422),     # 바꿔치기
+    (ORDER, ORDER, 409),                                  # 그대로
+    (ORDER[::-1], ORDER[::-1], 409),                      # 보고 있던 순서가 다름
+])
+def test_reorder_rejects(rig, fruits, base, code):
+    o = rig.mgr.create(ORDER, 'card')
+    with pytest.raises(OrderError) as e:
+        rig.mgr.reorder(o.id, fruits, base)
+    assert e.value.code == code and o.fruits == ORDER
+
+
+def test_reorder_while_running_changes_what_is_executed(rig):
+    o = rig.mgr.create(['orange', 'lime', 'white'], 'card')
+    rig.mgr.start(o.id)                                    # LIMO 도착을 기다리는 중
+    rig.mgr.reorder(o.id, ['white', 'orange', 'lime'], ['orange', 'lime', 'white'])
+    rig.arrive()
+    assert wait_for(lambda: o.state == DONE)
+    inserted = [r['target'] for r in rig.mgr.logs.read(o.id) if r.get('skill') == 'insert_skewer']
+    assert inserted == ['white', 'orange', 'lime']
+    with pytest.raises(OrderError):
+        rig.mgr.reorder(o.id, ['orange', 'white', 'lime'], o.fruits)
+
+
+def test_reorder_api_is_blocked_during_estop(rig):
+    o = rig.mgr.create(ORDER, 'card')
+    client = reorder_api(rig)
+    body = {'fruits': ORDER[::-1], 'base': ORDER}
+    rig.store.set_estop(True)
+    assert client.post(f'/orders/{o.id}/reorder', json=body).status_code == 423
+    rig.store.set_estop(False)
+    r = client.post(f'/orders/{o.id}/reorder', json=body)
+    assert r.status_code == 200 and r.json()['fruits'] == ORDER[::-1] and r.json()['fixed_count'] == 0
+    assert client.post('/orders/none/reorder', json=body).status_code == 404

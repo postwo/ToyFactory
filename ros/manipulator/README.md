@@ -245,3 +245,27 @@ FR5_IP=<주소> ./build/insert_tool run --fruit grape --skewer 1 --auto-mode --c
 
 확인 상태(2026-11-29): 같은 순서를 사람이 단계마다 확인하며 한 번 성공(포도). **이 도구 자체는 실물에서 아직 실행하지 않았다.**
 시험은 합성 그림·가짜 팔로 했고, 영상 검출은 그날 실제 사진에서 값이 일치했다. 수박의 구멍 검출과 2번 꼬챙이는 미확인.
+
+## servo_tool: 아래보기 웹캠 삽입
+
+잡고 있는 과일을 웹캠(꼬챙이 아래에서 올려다봄)으로 맞추며 넣는다. 설정은 `config/below_view.yaml`, 판단 로직은 `src/insert/below_view.*`.
+
+```bash
+python3 ../vision/webcam_view.py                          # 창을 켜 둔다
+# 공정 시작 때 한 번 (빈손, 빈 막대): 꼬챙이 위치를 재서 공정이 끝날 때까지 쓴다
+./build/pose_tool goto view_rods_1129 --confirm-motion
+(cd ../vision && python rod_session.py measure)           # 손목 D435 + 웹캠. ROS 영상 환경이 필요
+./build/pose_tool goto <꼬챙이 위 자세> --confirm-motion    # 과일을 잡은 뒤, TCP z 195~235
+./build/servo_tool insert --skewer 1 --auto-mode --confirm-motion --log ../vision/results/servo_runs.csv
+```
+
+- `plan`·`insert` 는 `rod_session.py` 가 저장한 위치(12시간 이내)가 없으면 거절한다. 공정이 끝나면 `rod_session.py end`.
+  막대나 카메라를 건드렸으면 다시 잰다.
+- 순서: z 200에서 접촉 높이의 어긋남을 원근 모형으로 계산해 맞추고, 단계마다 3px(약 0.45mm)를 넘을 때만 보정한다. z 175.5 아래에서는 옆으로 움직이지 않는다.
+- 멈추는 조건: 화면 가림, 영상 멈춤, 막대 밀림 약 1mm 초과, 파지 변화, 컨트롤러 고장, 보정 6mm 초과.
+- **그리퍼는 열지 않는다.** 눈으로 확인한 뒤 따로 연다.
+- **가림 검사는 이동 전후에만** 한다. 이동 중 들어온 손은 막지 못한다.
+- 로봇 접속은 한 곳만 되므로 `fr5_server` 를 끄고 실행한다.
+- `--log` 파일에 높이별 측정값과 관절 토크(`GetJointTorques`)가 쌓인다. 성공·실패는 따로 적는다.
+- 확인한 것(2026-11-29): 가짜 카메라 시험, 당일 사진에서 구멍 검출·가림 판정. **실물 로봇에서 `insert` 는 아직 실행하지 않았다. 토크 값 읽기도 미확인.**
+- 카메라나 막대를 옮기면 `tip`, `jacobian`, `model`, 영역을 다시 재야 한다.

@@ -60,6 +60,11 @@ class AnalyzeRequest(BaseModel):
     robot_busy: bool = False
 
 
+class VoiceRequest(BaseModel):
+    """대시보드 AI 대화의 말 한 마디 (POST /voice/interpret)"""
+    text: str = Field(min_length=1, max_length=1000)
+
+
 class RerunRequest(BaseModel):
     """대시보드 "다시 분석" / "Claude로 분석" (POST /runs/{name}/analyze)"""
     claude: bool = False

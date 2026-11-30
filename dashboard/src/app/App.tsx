@@ -5,6 +5,7 @@ import { EngineerPanels, OrderSide, ProcessHeader } from '../features/process';
 import { RecordTools, ReplayBar, RunList, useReplayServices } from '../features/replay';
 import { useStore } from '../shared/hooks/useStore';
 import { cx } from '../shared/lib/classNames';
+import { VoiceView } from '../features/voice';
 import { HashRoute, type Tab } from './HashRoute';
 import { TabBar } from './layout/TabBar';
 import './App.css';
@@ -36,7 +37,8 @@ export function App() {
         hidden={!live} engineer={engineering} side={<OrderSide />} details={<EngineerPanels top={<RunList />} />}
         unityNote={replaying ? '재현 중 · /replay/* 발행 (Unity 재현 모드 전까지 이 영상은 실시간)' : undefined}
       />
-      <LlmView hidden={live} />
+      <VoiceView hidden={tab !== 'voice'} />
+      <LlmView hidden={tab !== 'llm'} />
     </div>
   );
 }
