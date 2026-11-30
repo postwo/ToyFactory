@@ -28,6 +28,11 @@ export class EnvReader {
     return this.source[key]?.trim() ? this.number(key) : fallback;
   }
 
+  /** 비어 있으면 fallback 을 쓰는 참/거짓 값 */
+  optionalBoolean(key: string, fallback: boolean): boolean {
+    return this.source[key]?.trim() ? this.boolean(key) : fallback;
+  }
+
   boolean(key: string): boolean {
     const value = this.string(key).toLowerCase();
     if (value === 'true' || value === '1') return true;
@@ -66,15 +71,15 @@ export interface AnalysisConfig {
   readonly probeTimeoutMs: number;
 }
 
-export interface UnityLinkConfig {
+export interface RosbridgeConfig {
+  /** Unity 연동이나 로봇 카메라 중 하나라도 켜면 접속합니다. */
   readonly enabled: boolean;
   /** rosbridge_server WebSocket 주소 (PC 2) */
-  readonly rosbridgeUrl: string;
+  readonly url: string;
   readonly reconnectMs: number;
 }
 
-export interface UnityVideoConfig {
-  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+export interface VideoConfig {
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -84,7 +89,7 @@ export interface UnityVideoConfig {
 }
 
 export interface UnityCameraConfig {
-  /** Unity 연동(UnityLinkConfig.enabled)과 같은 연결을 쓰므로 그 값을 따릅니다. */
+  /** VITE_UNITY_LINK_ENABLED 를 따릅니다. */
   readonly enabled: boolean;
   readonly topic: string;
   readonly type: string;
@@ -131,17 +136,20 @@ export interface AppConfig {
   readonly bridge: BridgeConfig;
   readonly aiServer: AiServerConfig;
   readonly analysis: AnalysisConfig;
-  readonly unity: UnityLinkConfig;
-  readonly unityVideo: UnityVideoConfig;
+  readonly rosbridge: RosbridgeConfig;
+  readonly unityVideo: VideoConfig;
   readonly unityCamera: UnityCameraConfig;
-  /** 로봇 카메라. 형식은 전체 보기 영상(unityVideo)과 같고, FR5 는 받는 간격을 따로 둡니다. */
-  readonly limoCamera: UnityVideoConfig;
-  readonly fr5Camera: UnityVideoConfig;
+  /** 로봇 카메라. 형식과 주기는 전체 보기 영상(unityVideo)과 같고, 토픽과 켜짐 여부가 다릅니다. */
+  readonly limoCamera: VideoConfig;
+  readonly fr5Camera: VideoConfig;
 }
 
 export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
-  const unityLink = loadUnityLink(env);
-  const unityVideo = loadUnityVideo(env, unityLink.enabled);
+  const unityEnabled = env.boolean('VITE_UNITY_LINK_ENABLED');
+  // 비워 두면 예전처럼 Unity 연동 값을 따릅니다.
+  const robotCameraEnabled = env.optionalBoolean('VITE_ROBOT_CAMERA_ENABLED', unityEnabled);
+  const unityVideo = loadVideo(env, unityEnabled);
+  const robotVideo = { ...unityVideo, enabled: robotCameraEnabled };
   return {
     process: loadProcess(env),
     ollama: {
@@ -167,12 +175,12 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       minConfidence: env.number('VITE_ESCALATION_MIN_CONFIDENCE'),
       probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),
     },
-    unity: unityLink,
+    rosbridge: loadRosbridge(env, unityEnabled || robotCameraEnabled),
     unityVideo,
-    unityCamera: loadUnityCamera(env, unityLink.enabled),
-    limoCamera: { ...unityVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
+    unityCamera: loadUnityCamera(env, unityEnabled),
+    limoCamera: { ...robotVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
     fr5Camera: {
-      ...unityVideo,
+      ...robotVideo,
       topic: env.string('VITE_FR5_CAMERA_TOPIC'),
       // 실물 영상은 1920x1080 이라 제한 없이 받으면 데이터가 너무 많습니다.
       throttleMs: env.optionalNumber('VITE_FR5_CAMERA_THROTTLE_MS', 200),
@@ -198,17 +206,16 @@ function loadProcess(env: EnvReader): ProcessConfig {
   };
 }
 
-function loadUnityLink(env: EnvReader): UnityLinkConfig {
-  const enabled = env.boolean('VITE_UNITY_LINK_ENABLED');
+function loadRosbridge(env: EnvReader, enabled: boolean): RosbridgeConfig {
   return {
     enabled,
     // 꺼져 있으면 주소가 비어 있어도 됩니다.
-    rosbridgeUrl: enabled ? env.string('VITE_ROSBRIDGE_URL') : '',
+    url: enabled ? env.string('VITE_ROSBRIDGE_URL') : '',
     reconnectMs: env.number('VITE_UNITY_RECONNECT_MS'),
   };
 }
 
-function loadUnityVideo(env: EnvReader, enabled: boolean): UnityVideoConfig {
+function loadVideo(env: EnvReader, enabled: boolean): VideoConfig {
   return {
     enabled,
     topic: env.string('VITE_UNITY_VIDEO_TOPIC'),

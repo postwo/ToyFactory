@@ -1,4 +1,4 @@
-import { loadConfig, type AppConfig, type UnityVideoConfig } from '../config/env';
+import { loadConfig, type AppConfig, type VideoConfig } from '../config/env';
 import { CameraControl, CompressedImageParser, VideoFeed, type RobotCamera } from '../features/live';
 import { LlmService } from '../features/llm';
 import { createProcessServices, type ProcessServices } from '../features/process';
@@ -19,9 +19,9 @@ export class AppServices {
 
   constructor(readonly config: AppConfig = loadConfig(), search: string = window.location.search) {
     this.palette = new ThemePalette();
-    const unity = config.unity;
+    const rosbridge = config.rosbridge;
     // 영상·카메라 조절·공정 신호는 rosbridge 연결 하나를 나눠 씁니다. 연결의 시작과 종료는 여기서만 합니다.
-    this.rosbridge = new RosbridgeClient(() => new WebSocketChannel(unity.rosbridgeUrl), unity.reconnectMs);
+    this.rosbridge = new RosbridgeClient(() => new WebSocketChannel(rosbridge.url), rosbridge.reconnectMs);
     this.unityVideo = new VideoFeed(config.unityVideo, this.rosbridge, new CompressedImageParser());
     this.unityVideo.start();
     this.unityCamera = new CameraControl(config.unityCamera, this.rosbridge);
@@ -32,11 +32,11 @@ export class AppServices {
     // 첫 사건부터 녹화하려면 공정보다 먼저 시작합니다.
     this.replay.recorder.start();
     this.process.start();
-    if (unity.enabled) this.rosbridge.start();
+    if (rosbridge.enabled) this.rosbridge.start();
     this.llm = new LlmService(config);
   }
 
-  private createCamera(id: string, title: string, settings: UnityVideoConfig): RobotCamera {
+  private createCamera(id: string, title: string, settings: VideoConfig): RobotCamera {
     const feed = new VideoFeed(settings, this.rosbridge, new CompressedImageParser());
     feed.start();
     return { id, title, feed };
