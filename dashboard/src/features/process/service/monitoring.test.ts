@@ -7,7 +7,7 @@ import { DEMO_EVENT_GAP_MS } from './demo';
 
 const CONFIG: ProcessConfig = {
   stateTopic: '/state_event', commandTopic: '/operator_command', odometryTopic: '/odom', jointStatesTopic: '/fr5/joint_states',
-  cardTopic: '/card', twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
+  cardTopic: '/card', twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', packingReportTopic: '/packing/report', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
 };
 
 function setup(search: string) {

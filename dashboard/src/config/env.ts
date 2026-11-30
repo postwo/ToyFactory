@@ -129,6 +129,8 @@ export interface ProcessConfig {
   readonly lineErrorTopic: string;
   /** 인식 카메라 서버의 상태 (glr_interfaces/Health) */
   readonly cameraHealthTopic: string;
+  /** 패킹 도구의 진행 보고 (std_msgs/String, JSON) */
+  readonly packingReportTopic: string;
   /** 명령을 보낸 뒤 이 시간(ms) 안에 확인 사건이 없으면 응답 없음 */
   readonly commandTimeoutMs: number;
   readonly requestTimeoutMs: number;
@@ -248,6 +250,7 @@ function loadProcess(env: EnvReader): ProcessConfig {
     cameraInfoTopic: env.optionalString('VITE_FR5_CAMERA_INFO_TOPIC', '/fr5/real/camera/camera_info'),
     lineErrorTopic: env.optionalString('VITE_LINE_ERROR_TOPIC', '/line_error'),
     cameraHealthTopic: env.optionalString('VITE_CAMERA_HEALTH_TOPIC', '/health/camera_server'),
+    packingReportTopic: env.optionalString('VITE_PACKING_REPORT_TOPIC', '/packing/report'),
     commandTimeoutMs: env.optionalNumber('VITE_COMMAND_TIMEOUT_MS', 5000),
     requestTimeoutMs: env.optionalNumber('VITE_MAIN_SERVER_TIMEOUT_MS', 3000),
     mainServerPath: '/main-server',
