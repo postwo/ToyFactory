@@ -754,6 +754,13 @@ class PackingTool {
     fr5::MotionController motion(session.robot());
     fr5::TaughtPose now;
     if (!ReadyAtApproach(motion, session, setup.view, now)) return 1;
+
+    if (Wrist() && cli_.Flag("confirm-motion")) {
+      // 블록을 벗어날 때 전달을 마치고 나서 움직인다.
+      fr5::PackingPublisher ros(cli_.Flag("ros"));
+      if (ros.active()) ros.Publish(packing::align_start_report(LidTarget()));
+    }
+
     const double tol_mm = ToDouble(cli_, "align-tol-mm");
     const double tol_deg = ToDouble(cli_, "align-tol-deg");
     const int vel = cli_.GetInt("vel");
