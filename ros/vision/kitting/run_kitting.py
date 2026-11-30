@@ -10,6 +10,8 @@
      그리퍼가 꺼져 있으면(활성화 0) 여기서 빈손으로 켜고 100 % 연다.
   2. 재료마다 (n 번째 재료 → n 번 칸):
      a. scan_workbox_r 로 가서 그리퍼가 열려 있는지 확인 (열려 있지 않으면 멈춤. 작업박스 위에서는 열지 않는다)
+        (꼬치의 첫 재료 앞에서 한 번: /perception/scan_workspace 서비스로 작업박스를 스캔해 /perception/workbox_items 발행 → Unity.
+         publish_workbox 노드가 떠 있어야 한다: ros2 launch glr_bringup kitting_perception.launch.py. 실패해도 키팅은 계속)
      b. 집기
         공 모양: pick_item.py <재료> --confirm-motion (scan → 카메라 보정 → hover → 잡고 hover 높이)
         납작한 재료: pick_item.py 계획만으로 위치 → orient_check.py 로 rz 와 rz±90 두 확인 자세를 찍고
@@ -28,8 +30,8 @@
   2. scan_kitbox_r 에서 기다린다: LIMO 가 나갔다가 빈 키트박스를 싣고 돌아오면 (칸 찾기가 믿을 만하고 차 있는 칸이 없는 상태가
      몇 번 연속) 나머지 꼬치 5개를 같은 방법으로 넣는다. --no-wait 이면 1 에서 끝내고, 나중에 --cycle2 로 나머지를 한다.
   카드 결과는 results/kitting/card_state.json 에 남긴다.
-  카드 인식 노드 (따로 띄운다. 메인 서버 없이 쓸 때는 create_order false):
-    source ros/install/setup.bash && ROS_DOMAIN_ID=87 ros2 run glr_card_reader card_reader_node --ros-args -p create_order:=false
+  인식 노드 (다른 셸에서 먼저 띄운다. 카드 인식 + 작업박스 위치 발행. 메인 서버 없이 쓰는 것이 기본):
+    source ros/install/setup.bash && ROS_DOMAIN_ID=87 ros2 launch glr_bringup kitting_perception.launch.py
 
 실행 (ros/vision 에서, manipulator/.env 를 불러온 셸):
   source /opt/ros/humble/setup.bash && export ROS_DOMAIN_ID=87
@@ -72,6 +74,7 @@ import runlog  # noqa: E402
 import state_event as SE  # noqa: E402
 from operator_gate import OperatorGate  # noqa: E402
 from pause_switch import PauseSwitch  # noqa: E402
+import workbox_scan_client as WS  # noqa: E402
 from handeye import HandEye  # noqa: E402
 from settings import VisionSettings  # noqa: E402
 from taught_poses import TaughtPoses  # noqa: E402
@@ -614,6 +617,22 @@ def operator_gate() -> OperatorGate:
     return OperatorGate(SE.receiver(), SE.emit)
 
 
+def publish_workbox_scan() -> None:
+    """scan_workbox_r 에서 작업박스를 스캔해 /perception/workbox_items 로 발행하게 한다 (publish_workbox 노드에 서비스 요청).
+    Unity 가 작업박스 위에 재료를 놓는 용도라 팔 동작에는 필요 없다: 실패해도 키팅은 멈추지 않고 크게 알린다.
+    결과가 발행될 때까지 기다린다 (찍는 동안 팔이 움직이면 위치가 틀어진다)."""
+    print(f"  [작업박스 스캔] {WS.SERVICE} 요청 → {WS.TOPIC} 발행 대기")
+    t0 = time.monotonic()
+    try:
+        data = WS.request_scan()
+    except WS.ScanError as e:
+        print(f"  [경고] 작업박스 재료 위치를 Unity 로 보내지 못했습니다: {e}\n         키팅은 계속합니다 (집기는 자기 스캔을 따로 합니다).")
+        runlog.event("workbox_scan", result="fail", cause_code="WORKBOX_SCAN_FAILED", detail={"reason": str(e)})
+        return
+    print(f"  [작업박스 스캔] 발행됨: {WS.summary(data)}")
+    runlog.vision("workbox", "published", latency_s=time.monotonic() - t0, detail={"count": data.get("count")})
+
+
 def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, title: str,
               gate: OperatorGate) -> None:
     """키트박스 칸 찾기 → 재료마다 집기·옮기기·넣기. 팔은 scan_kitbox_r 에서 끝난다."""
@@ -640,6 +659,8 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
             runlog.event("gripper", result="fail", cause_code="GRIPPER_NOT_OPEN", detail={"gripper_pos": pos})
             raise Stop(f"집기 전 그리퍼가 열려 있지 않습니다 ({pos} %).", "GRIPPER_NOT_OPEN")
         print(f"  그리퍼 열림 확인: {pos} %")
+        if n == first:      # 이 꼬치의 첫 재료 앞에서 한 번: 작업박스 재료 위치를 Unity 로 (꼬치마다 다시 = 남은 재료가 바뀜)
+            publish_workbox_scan()
         if P.FRUITS[item].get("flat"):
             pick_flat(item)
         else:
