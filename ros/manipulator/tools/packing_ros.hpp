@@ -33,6 +33,9 @@ class PackingPublisher {
 
   void Publish(const packing::Report& report);
 
+  // 그리퍼 열림(%, 100 열림). fr5_joint_bridge.py 와 같은 토픽으로 한 번 보낸다.
+  void PublishGripper(float percent);
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

@@ -15,6 +15,7 @@
 #include <utility>
 
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/string.hpp>
 #ifdef TOYFACTORY_WITH_ROS
 #include <glr_interfaces/msg/packing_status.hpp>
@@ -25,6 +26,7 @@ namespace {
 
 constexpr char kStatusTopic[] = "/packing_status";
 constexpr char kReportTopic[] = "/packing/report";
+constexpr char kGripperTopic[] = "/fr5/gripper_position";
 
 #ifdef TOYFACTORY_WITH_ROS
 // 메시지에는 optional 이 없다. 안 잰 값은 NaN 으로 보낸다 — 0 으로 보내면 정상처럼 보인다.
@@ -121,6 +123,23 @@ void PackingPublisher::Publish(const packing::Report& report) {
   impl_->published = true;
 }
 
+void PackingPublisher::PublishGripper(float percent) {
+  if (!impl_) return;
+  auto publisher = impl_->node->create_publisher<std_msgs::msg::Float32>(kGripperTopic, 10);
+  // 지난 값을 남기지 않는 토픽이라, 받는 쪽이 연결된 뒤에 보내야 한다.
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+  while (publisher->get_subscription_count() == 0 && std::chrono::steady_clock::now() < until) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  std_msgs::msg::Float32 msg;
+  msg.data = percent;
+  publisher->publish(msg);
+  if (!publisher->wait_for_all_acked(std::chrono::seconds(3))) {
+    std::cerr << "[경고] 그리퍼 값을 받았다는 확인이 3 초 안에 오지 않았습니다.\n";
+  }
+}
+
 }  // namespace fr5
 
 #else  // ROS 없이 빌드: 껍데기
@@ -135,6 +154,7 @@ PackingPublisher::PackingPublisher(bool enabled) {
 PackingPublisher::~PackingPublisher() = default;
 bool PackingPublisher::active() const { return false; }
 void PackingPublisher::Publish(const packing::Report&) {}
+void PackingPublisher::PublishGripper(float) {}
 
 }  // namespace fr5
 
