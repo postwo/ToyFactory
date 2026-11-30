@@ -1,5 +1,6 @@
 /** "레몬 먼저" 같은 요청으로 바뀔 순서를 만듭니다. 바꿀 수 있는지의 최종 판단은 메인 서버가 합니다. */
 import type { FruitId } from '../../process';
+import { josa } from './korean';
 import { FRUIT_NAMES } from './labels';
 import type { Interpretation, OrderView } from './types';
 
@@ -13,7 +14,7 @@ export interface Proposal {
 
 export type ProposalResult = { readonly ok: true; readonly proposal: Proposal } | { readonly ok: false; readonly reason: string };
 
-const no = (reason: string): ProposalResult => ({ ok: false, reason: `죄송합니다. ${reason} 그래서 바꾸지 않았습니다.` });
+const no = (reason: string): ProposalResult => ({ ok: false, reason: `죄송해요, ${reason} 그래서 순서는 그대로 둘게요.` });
 const CHANGEABLE: ReadonlyArray<OrderView['state']> = ['CREATED', 'RUNNING', 'PAUSED'];
 
 /** pool 을 order 에 나온 차례대로 다시 늘어놓습니다. used 만큼은 order 에서 먼저 뺍니다. */
@@ -27,11 +28,11 @@ function restore(order: readonly FruitId[], used: readonly FruitId[], pool: read
 }
 
 export function propose(order: OrderView | null, said: Pick<Interpretation, 'fruit' | 'position'>): ProposalResult {
-  if (!order) return no('메인 서버에 주문이 없습니다.');
-  if (!CHANGEABLE.includes(order.state)) return no('끝난 주문은 순서를 바꿀 수 없습니다.');
+  if (!order) return no('아직 들어온 주문이 없어요.');
+  if (!CHANGEABLE.includes(order.state)) return no('끝난 주문은 순서를 바꿀 수 없어요.');
   const head = order.fruits.slice(0, order.fixed_count);
   const tail = order.fruits.slice(order.fixed_count);
-  if (tail.length < 2) return no('순서를 바꿀 수 있는 과일이 남아 있지 않습니다.');
+  if (tail.length < 2) return no('순서를 바꿀 수 있는 과일이 남아 있지 않아요.');
 
   const { fruit, position } = said;
   let next: FruitId[];
@@ -44,16 +45,16 @@ export function propose(order: OrderView | null, said: Pick<Interpretation, 'fru
       break;
     case 'first':
     case 'last': {
-      if (!fruit) return no('어떤 과일인지 이름을 말해 주세요.');
+      if (!fruit) return no('어떤 과일인지 이름을 말씀해 주세요.');
       const at = tail.indexOf(fruit);
-      if (at < 0) return no(head.includes(fruit) ? `${FRUIT_NAMES[fruit]}은(는) 이미 꽂았거나 작업 중입니다.` : `${FRUIT_NAMES[fruit]}은(는) 이번 주문에 없습니다.`);
+      if (at < 0) return no(head.includes(fruit) ? `${josa(FRUIT_NAMES[fruit], '은', '는')} 이미 꽂았거나 작업 중이에요.` : `${josa(FRUIT_NAMES[fruit], '은', '는')} 이번 주문에 없어요.`);
       const others = tail.filter((_, i) => i !== at);
       next = position === 'first' ? [fruit, ...others] : [...others, fruit];
       break;
     }
     default:
-      return no('어떻게 바꿀지 알 수 없습니다. "OO 먼저", "OO 마지막", "반대로", "카드대로"처럼 말해 주세요.');
+      return no('어떻게 바꿀지 모르겠어요. 먼저, 마지막, 반대로, 카드대로처럼 말씀해 주세요.');
   }
-  if (next.every((f, i) => f === tail[i])) return no('이미 그 순서입니다.');
+  if (next.every((f, i) => f === tail[i])) return no('이미 그 순서예요.');
   return { ok: true, proposal: { orderId: order.id, base: order.fruits, fruits: [...head, ...next], fixedCount: head.length } };
 }

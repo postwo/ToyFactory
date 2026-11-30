@@ -1,7 +1,7 @@
 import { loadConfig, type AppConfig, type VideoConfig } from '../config/env';
 import { CameraControl, CompressedImageParser, VideoFeed, type RobotCamera } from '../features/live';
-import { LlmService } from '../features/llm';
-import { BrowserMicrophone, createSpeaker, OrderClient, VoiceAiClient, VoiceService } from '../features/voice';
+import { AiServerClient, LlmService } from '../features/llm';
+import { BrowserMicrophone, createSpeaker, OrderClient, ProcessRobotControl, VoiceAiClient, VoiceService } from '../features/voice';
 import { browserTimers } from '../shared/rosbridge';
 import { createProcessServices, type ProcessServices } from '../features/process';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
@@ -41,11 +41,13 @@ export class AppServices {
     this.voice = new VoiceService(
       voiceAi,
       new OrderClient(config.process.mainServerPath, config.process.requestTimeoutMs),
+      new ProcessRobotControl(this.process),
       config.voice,
       browserTimers,
       undefined,
       new BrowserMicrophone(config.voice.activity),
       createSpeaker(config.voice.speech, voiceAi),
+      new AiServerClient(() => config.aiServer.host, config.aiServer, config.analysis.probeTimeoutMs),
     );
   }
 
