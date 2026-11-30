@@ -1,4 +1,5 @@
 #include "gripper_controller.hpp"
+#include "motion_pause_robot.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -132,6 +133,12 @@ bool GripperController::MoveAndWait(int position) {
 
   std::cout << "이동: 위치 " << position << "%, 속도 " << options_.vel_percent << "%, 힘 "
             << options_.force_percent << "%, 번호 " << options_.index << std::endl;
+  // 그리퍼는 움직이는 중에는 멈추지 않는다. 정지 중이면 새 동작을 시작하지 않고 기다린다.
+  const auto pause = MakeMotionPause(robot_);
+  if (pause && !pause->BeforeMove()) {
+    std::cerr << "[오류] 작업자 정지 뒤 이어 갈 수 없어 그리퍼를 움직이지 않았습니다.\n";
+    return false;
+  }
   const errno_t move_ret = robot_.MoveGripper(options_.index, position, options_.vel_percent, options_.force_percent,
                                               options_.timeout_ms, 1, 0, 0.0, 0, 0);
   if (!Check("MoveGripper", move_ret)) {

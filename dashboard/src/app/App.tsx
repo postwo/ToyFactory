@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { LiveView } from '../features/live';
 import { LlmView } from '../features/llm';
-import { EngineerPanels, OrderSide, ProcessHeader } from '../features/process';
+import { EngineerPanels, OperatorTask, OrderSide, ProcessHeader } from '../features/process';
 import { RecordTools, ReplayBar, RunList, useReplayServices } from '../features/replay';
 import { useStore } from '../shared/hooks/useStore';
 import { cx } from '../shared/lib/classNames';
@@ -34,7 +34,7 @@ export function App() {
         tools={<RecordTools engineer={engineering && live} />}
       />
       <LiveView
-        hidden={!live} engineer={engineering} side={<OrderSide />} details={<EngineerPanels top={<RunList />} />}
+        hidden={!live} engineer={engineering} lead={<OperatorTask />} side={<OrderSide />} details={<EngineerPanels top={<RunList />} />}
         unityNote={replaying ? '재현 중 · /replay/* 발행 (Unity 재현 모드 전까지 이 영상은 실시간)' : undefined}
       />
       <VoiceView hidden={tab !== 'voice'} />

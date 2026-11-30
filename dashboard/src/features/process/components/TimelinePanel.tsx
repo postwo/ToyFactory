@@ -1,6 +1,7 @@
 import { useStore } from '../../../shared/hooks/useStore';
 import { stepOf } from '../domain/steps';
 import { layoutTimeline, type TimelineBlock, type TimelineLayout } from '../domain/timeline';
+import { spacedTicks, timelineScale, type TimelineScale } from '../domain/timelineScale';
 import { useProcessServices } from './ProcessContext';
 import { useNow } from './useNow';
 import './process.css';
@@ -15,15 +16,16 @@ export function duration(seconds: number): string {
 
 const STATUS_TEXT = { done: '', current: ' · 진행 중', predicted: ' · 예상' } as const;
 
-function Block({ block, axisS }: { readonly block: TimelineBlock; readonly axisS: number }) {
+function Block({ block, scale }: { readonly block: TimelineBlock; readonly scale: TimelineScale }) {
   const step = stepOf(block.step);
-  const title = `R${block.round} ${step.no}. ${step.title} ${duration(block.endS - block.startS)}${STATUS_TEXT[block.status]}`;
+  const seconds = block.endS - block.startS;
+  const title = `R${block.round} ${step.no}. ${step.title} ${duration(seconds)}${STATUS_TEXT[block.status]}`;
   return (
     <span
       className={`p-tl-block is-${block.status}`} title={title}
-      style={{ left: `${(block.startS / axisS) * 100}%`, width: `${((block.endS - block.startS) / axisS) * 100}%` }}
+      style={{ left: `${scale(block.startS)}%`, width: `${scale(block.endS) - scale(block.startS)}%` }}
     >
-      {block.step}
+      <span>{Math.round(seconds)}초</span>
     </span>
   );
 }
@@ -35,13 +37,14 @@ interface TimelineViewProps {
 }
 
 export function TimelineView({ layout, partial }: TimelineViewProps) {
-  const at = (seconds: number) => ({ left: `${(seconds / (layout?.axisS ?? 1)) * 100}%` });
+  const scale: TimelineScale = layout ? timelineScale(layout) : () => 0;
+  const at = (seconds: number) => ({ left: `${scale(seconds)}%` });
   const longest = layout?.longest;
   return (
     <section className="p-card p-panel p-timeline">
       <h3>
         단계별 타임라인
-        <small>숫자 = 공정 단계 · 점선 = 아직 안 한 단계(1라운드 시간){partial && ' · 시작을 보지 못해 처음 받은 사건부터'}</small>
+        <small>숫자 = 그 구간에 걸린 시간(초) · 마우스를 올리면 단계 이름 · 점선 = 아직 안 한 단계(1라운드 시간) · 짧은 구간은 넓혀 그림{partial && ' · 시작을 보지 못해 처음 받은 사건부터'}</small>
         {longest && (
           <small>
             가장 긴 단계 <b>{longest.step}. {stepOf(longest.step).title}</b>
@@ -54,14 +57,14 @@ export function TimelineView({ layout, partial }: TimelineViewProps) {
         <>
           <div className="p-tl-row p-tl-axis">
             <span />
-            <div>{layout.ticksS.map((tick) => <small key={tick} style={at(tick)}>{tick / 60}분</small>)}</div>
+            <div>{spacedTicks(layout.ticksS, scale).map((tick) => <small key={tick} style={at(tick)}>{tick / 60}분</small>)}</div>
           </div>
           {LANES.map(({ owner, name }) => (
             <div key={owner} className={`p-tl-row owner-${owner}`}>
               <span>{name}</span>
               <div className="p-tl-lane">
                 {layout.lanes[owner].map((block) => (
-                  <Block key={`${block.status}-${block.round}-${block.step}-${block.startS}`} block={block} axisS={layout.axisS} />
+                  <Block key={`${block.status}-${block.round}-${block.step}-${block.startS}`} block={block} scale={scale} />
                 ))}
                 {layout.round2AtS !== null && <i className="p-tl-round" style={at(layout.round2AtS)} />}
               </div>

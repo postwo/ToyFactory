@@ -1,4 +1,5 @@
 #include "motion_controller.hpp"
+#include "motion_pause_robot.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -185,11 +186,29 @@ bool MotionController::MoveTo(const TaughtPose& target, int vel_percent) {
   ExaxisPos ext_axis(0, 0, 0, 0);
   DescPose offset;
   bool moved = false;
+  const auto pause = MakeMotionPause(robot_);
+  if (pause && !pause->BeforeMove()) {
+    std::cerr << "[오류] 작업자 정지 뒤 이어 갈 수 없습니다 (중단 요청이거나 팔이 옮겨짐). 움직이지 않았습니다.\n";
+    rec.Finish(false, "OPERATOR_STOP", JsonLine());
+    return false;
+  }
   {
     RunLogger::Sampler sampler(robot_);
+    PauseWatcher watcher(pause.get());
     // 블로킹(-1): 도착하면 반환한다. 가속도 인자(0)는 SDK에서 아직 쓰지 않는다.
     moved = Ck("MoveJ", robot_.MoveJ(&joints, &tcp, pkg.tool, pkg.user, float(vel_percent), 0.0f, 100.0f, &ext_axis,
                                      -1.0f, 0, &offset));
+  }
+  if (pause) {
+    TaughtPose at;
+    bool arrived_there = ReadCurrent(at);
+    for (int i = 0; arrived_there && i < 6; ++i)
+      arrived_there = std::fabs(at.joints.jPos[i] - target.joints.jPos[i]) <= kArrivalJointDeg;
+    moved = pause->AfterMove(moved, arrived_there);
+    if (pause->stopped() && !moved) {
+      std::cerr << "[오류] 작업자 정지로 이동을 끝냈습니다.\n";
+      rec.Finish(false, "OPERATOR_STOP", JsonLine());
+    }
   }
   if (!moved) {
     PrintState();
@@ -282,11 +301,27 @@ bool MotionController::MoveLinearTo(const DescPose& target_tcp, int vel_percent)
   ExaxisPos ext_axis(0, 0, 0, 0);
   DescPose offset;
   bool moved = false;
+  const auto pause = MakeMotionPause(robot_);
+  if (pause && !pause->BeforeMove()) {
+    std::cerr << "[오류] 작업자 정지 뒤 이어 갈 수 없습니다 (중단 요청이거나 팔이 옮겨짐). 움직이지 않았습니다.\n";
+    rec.Finish(false, "OPERATOR_STOP", JsonLine());
+    return false;
+  }
   {
     RunLogger::Sampler sampler(robot_);
+    PauseWatcher watcher(pause.get());
     // 블로킹(-1): 도착하면 반환한다.
     moved = Ck("MoveL", robot_.MoveL(&target, pkg.tool, pkg.user, float(vel_percent), 0.0f, 100.0f, -1.0f, 0,
                                      &ext_axis, 0, 0, &offset));
+  }
+  if (pause) {
+    TaughtPose at;
+    const bool arrived_there = ReadCurrent(at) && PosErrMm(at.tcp, target_tcp) <= kArrivalPosMm;
+    moved = pause->AfterMove(moved, arrived_there);
+    if (pause->stopped() && !moved) {
+      std::cerr << "[오류] 작업자 정지로 이동을 끝냈습니다.\n";
+      rec.Finish(false, "OPERATOR_STOP", JsonLine());
+    }
   }
   if (!moved) {
     PrintState();

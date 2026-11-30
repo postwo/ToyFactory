@@ -27,9 +27,9 @@ pip install -r ros/src/glr_main_server/requirements.txt
 cd <ws> && colcon build --packages-up-to glr_bringup
 source install/setup.bash
 # 개발·테스트는 mock (도메인 10/11, 실제 로봇 도메인 0/1 에 연결하지 않음)
-ros2 launch glr_bringup pc1_all.launch.py mock:=true
-ros2 launch glr_bringup pc1_all.launch.py mock:=true only:=camera   # 서버 단독
-ros2 launch glr_bringup pc1_all.launch.py                           # 실제 로봇 (PC1 에서 한 사람만)
+ros2 launch glr_bringup all.launch.py mock:=true
+ros2 launch glr_bringup all.launch.py mock:=true only:=camera   # 서버 단독
+ros2 launch glr_bringup all.launch.py                           # 실제 로봇 (PC1 에서 한 사람만)
 # 2단계 시험: 두 도메인 동시 통신·분리 확인 (mock 도메인 10/11)
 ros2 run glr_main_server bridge_selftest
 # 메인 서버를 두 번 띄우면 서로 감지하고 명령 기능을 잠근다
@@ -192,7 +192,7 @@ mock 으로 한 바퀴: 주문을 만들고 시작한 뒤, `/interlock/fr5_clear
 - `/status` 의 `servers.limo` 에 `state`, 배터리, 오류 코드, 도착 정지 오차(`arrival`: 마커 기준 좌우 mm, yaw°, 허용 범위 여부)가 나온다.
 - LIMO 가 0.5초마다 내는 `/limo_state` 가 heartbeat 를 겸한다. `health.timeout_s` 동안 없으면 offline(degraded)이며 출발·복귀 명령을 거부한다. LIMO 자체는 라인 입력이 끊기면 스스로 정지한다.
 - 기존 `limo_state_machine` 의 입력 토픽을 그대로 쓴다: 출발 `/handover_event`(HANDED_OVER), 복귀 `/suction_status`(DONE), 정지 `/start_drive`(false).
-- mock: `ros2 launch glr_bringup pc1_all.launch.py mock:=true` 가 가짜 LIMO(`mock_limo_node`, 도메인 10)를 함께 띄운다.
+- mock: `ros2 launch glr_bringup all.launch.py mock:=true` 가 가짜 LIMO(`mock_limo_node`, 도메인 10)를 함께 띄운다.
 
 주의: 기존 `limo_state_machine` 은 수정하지 않았다. 이 코드는 `/limo_state` 를 발행하지 않으므로, 실제 LIMO 는 메인 서버에서 계속 offline 으로 보이고 명령도 503 으로 거부된다. 실제 LIMO 연동에는 LIMO 쪽 `/limo_state` 발행(상태·heartbeat)이 필요하다. 그때까지는 mock LIMO 로만 시험한다.
 

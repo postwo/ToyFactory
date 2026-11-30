@@ -21,11 +21,15 @@ export interface LogEntry {
   readonly seconds: number | null;
 }
 
-export interface Pending {
-  readonly proposal: Proposal;
+/** 승인을 기다리는 것: 순서 변경, 또는 로봇을 움직이는 명령 */
+export type Change =
+  | { readonly type: 'reorder'; readonly proposal: Proposal }
+  | { readonly type: 'command'; readonly command: 'START' | 'RESUME' };
+
+export type Pending = Change & {
   readonly secondsLeft: number;
   readonly logId: number;
-}
+};
 
 export interface VoiceState {
   readonly phase: 'idle' | 'interpreting' | 'answering' | 'applying';
@@ -40,7 +44,7 @@ export interface VoiceState {
   readonly sttSeconds: number | null;
   readonly messages: readonly Message[];
   readonly log: readonly LogEntry[];
-  /** 승인을 기다리는 순서 변경 */
+  /** 승인을 기다리는 변경 */
   readonly pending: Pending | null;
   readonly order: OrderView | null;
   /** 주문을 읽지 못한 이유. 정상이면 빈 문자열 */

@@ -4,17 +4,26 @@
   --go: #1d7a4c; --wait: #8a6100; --alert: #b4490a; --fault: #c4243a; --hold: #4a5866;
   display: flex; flex-direction: column; gap: 12px; color: var(--ink);
 }
-.live-main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); gap: 12px; align-items: stretch; }
-.live-main > .sheet { display: flex; }
-/* 왼쪽 FR5 는 16:9, 오른쪽 LIMO 는 4:3 영상이라 폭을 4:3 으로 나누면 두 화면의 높이가 같아집니다. */
-.live-cameras { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: 12px; }
-/* 칸을 영상과 같은 비율로 두면 여백도 잘림도 없습니다. 칸 안쪽 여백 때문에 남는 몇 px 만 채워 자릅니다. */
-.live-cameras .camera-view { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
-.live-cameras > :nth-child(2) .camera-view { aspect-ratio: 4 / 3; }
+.live-main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(360px, 1fr); gap: 8px; align-items: stretch; }
+.live-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.live-left > .sheet { flex: 1; }
+.live-main > .side { gap: 8px; }
+/* 한 화면에 들어오도록 오른쪽 칸의 여백을 줄입니다. */
+.live-main .side .process { gap: 8px; }
+.live-main .side .p-panel { padding: 8px 12px; gap: 4px; }
+.live-main .side .p-line { gap: 4px; }
+.live-main .side .p-line li { gap: 1px; padding-block: 2px; }
+.live-main .side .p-rows li { padding-top: 3px; margin-top: 3px; }
+/* 카메라가 남는 높이를 채워 왼쪽 Unity 칸과 아래 선이 맞습니다. */
+.live-cameras { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.live-cameras .sheet { padding: 8px; gap: 6px; }
+/* 좁은 칸이라 토픽 이름은 숨깁니다. */
+.live-cameras .sheet-h .k:not(.link-state) { display: none; }
+/* 영상은 잘리지 않게 전체를 보여 줍니다. */
+.live-cameras .camera-view { flex: 1; min-height: 130px; }
+.live-cameras .camera-view img { object-fit: contain; }
+.live-cameras .camera-view p { padding: 4px; font-size: 11px; }
 
 @media (max-width: 1100px) {
   .live-main { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 700px) {
-  .live-cameras { grid-template-columns: minmax(0, 1fr); }
 }

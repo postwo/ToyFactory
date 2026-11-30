@@ -15,7 +15,7 @@ import { MemoryRunStore } from './service/RunStore';
 
 const PROCESS = {
   stateTopic: '/state_event', commandTopic: '/operator_command', odometryTopic: '/odom', jointStatesTopic: '/fr5/joint_states',
-  cardTopic: '/card', twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
+  cardTopic: '/card', twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', packingReportTopic: '/packing/report', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
 };
 
 const camera = (topic: string) => ({
@@ -177,7 +177,7 @@ describe('ReplayController', () => {
     await controller.open(world.run);
 
     expect(openingPosition(world.run)).toBe(15_000);
-    expect(process()).toMatchObject({ mode: 'RUNNING', step: 4 });
+    expect(process()).toMatchObject({ mode: 'RUNNING', step: 5 });
     expect(view().card.cardId.getSnapshot()).toBe('card_17_b');
     expect(view().clock.now()).toBe(START + 15_000);
   });

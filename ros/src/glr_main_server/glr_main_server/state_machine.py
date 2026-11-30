@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
+from glr_main_server import state_events
 from glr_main_server.order_log import OrderLog
 from glr_main_server.skills import SkillResult, SkillRunner
 from glr_main_server.state import StatusStore
@@ -102,10 +103,12 @@ class OrderManager:
     def __init__(self, store: StatusStore, runner: SkillRunner, limo_cmd: Callable[[str], None],
                  order_log: OrderLog, policies: dict[str, StepPolicy], known_fruits: list[str],
                  close_lid: bool = False, tick_s: float = 0.05, watch_s: float = 0.2,
-                 needs_perception: dict[str, str] | None = None, perception_wait_s: float = 2.0) -> None:
+                 needs_perception: dict[str, str] | None = None, perception_wait_s: float = 2.0,
+                 on_event: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.store, self.runner, self.limo_cmd, self.logs = store, runner, limo_cmd, order_log
         self.policies, self.known_fruits, self.close_lid = policies, known_fruits, close_lid
         self.tick_s, self.watch_s = tick_s, watch_s
+        self.on_event = on_event              # 진행 사건(/state_event)을 받는 쪽. 없으면 보내지 않는다
         # 스킬 → 그 스킬이 쓰는 인식 스트림. 그 스트림이 오래됐으면(기본 0.3초 초과) 스킬을 시작하지 않고 잠깐 기다린다.
         self.needs_perception, self.perception_wait_s = dict(needs_perception or {}), perception_wait_s
         self._orders: dict[str, Order] = {}
@@ -116,6 +119,7 @@ class OrderManager:
         self._abort = threading.Event()
         self._stop = threading.Event()
         self._active: Order | None = None
+        self._reported_failure = ''           # 실패를 알린 단계 id. 그 단계가 성공하면 회복을 알린다
         self._threads: list[threading.Thread] = []
         w = threading.Thread(target=self._watch, name='order-watchdog', daemon=True)
         w.start()
@@ -131,6 +135,13 @@ class OrderManager:
 
     def _publish(self, order: Order | None) -> None:
         self.store.set_order_view(None if order is None else order.view())
+
+    def _emit(self, events: list[dict[str, Any]]) -> None:
+        for item in events if self.on_event else []:
+            try:
+                self.on_event(item)
+            except Exception:                 # 화면 알림이 실패해도 공정은 계속한다
+                log.exception('진행 사건 전달 실패: %s', item)
 
     # ---------- API 쪽 ----------
     def create(self, fruits: list[str], source: str = 'manual', meta: dict[str, Any] | None = None) -> Order:
@@ -222,6 +233,7 @@ class OrderManager:
             order.state, order.pause_reason = RUNNING, ''
             self._interrupt.clear(); self._go.set()
         self._log(order, {'event': 'resumed', 'step': order.plan[order.idx].id})
+        self._emit(state_events.resumed())
         self._publish(order)
         return order
 
@@ -239,7 +251,7 @@ class OrderManager:
             t.join(timeout=2.0)
 
     # ---------- 내부: 일시정지 ----------
-    def _pause(self, order: Order, reason: str, interrupt: bool) -> None:
+    def _pause(self, order: Order, reason: str, interrupt: bool, announce: bool = True) -> None:
         if order.state != RUNNING:
             return
         order.state, order.pause_reason = PAUSED, reason
@@ -247,6 +259,8 @@ class OrderManager:
         if interrupt:
             self._interrupt.set()
         log.warning('주문 %s 일시정지: %s', order.id, reason)
+        if announce:
+            self._emit(state_events.paused(bool(self.store.snapshot()['estop'])))
         self._log(order, {'event': 'paused', 'step': order.plan[order.idx].id if order.idx < len(order.plan) else None,
                           'reason': reason, 'interrupted': interrupt})
         self._publish(order)
@@ -285,10 +299,12 @@ class OrderManager:
                 if self._abort.is_set() or self._stop.is_set():
                     break
                 step = order.plan[order.idx]
+                self._emit(state_events.step_started(order.plan, step))
                 res = self._exec(order, step)
                 if res.cancelled:
                     continue                      # 인터록·일시정지로 멈춤: 재개되면 같은 단계부터
                 if res.ok:
+                    self._emit(state_events.step_succeeded(order.plan, step, recovered=self._reported_failure == step.id))
                     with self._lock:
                         order.idx += 1
                     self._publish(order)
@@ -297,8 +313,12 @@ class OrderManager:
                     with self._lock:
                         order.state = FAILED
                     break
+                failure = state_events.step_failed(order.plan, step)
+                self._emit(failure or [])
+                self._reported_failure = step.id if failure else ''
                 with self._lock:                   # 사람이 보고 재개(같은 단계 재시도)하거나 중단한다
-                    self._pause(order, f'{step.id} 실패: {res.reason}', interrupt=False)
+                    # 따로 알린 실패는 '작업자 정지' 로 덮어 보내지 않는다.
+                    self._pause(order, f'{step.id} 실패: {res.reason}', interrupt=False, announce=failure is None)
         finally:
             with self._lock:
                 if order.idx >= len(order.plan):
