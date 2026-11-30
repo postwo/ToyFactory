@@ -95,6 +95,10 @@ def create_app(store: StatusStore, publish_estop: Callable[[bool], None],
                                                           'source=card 이고 비우면 최신 카드 인식 결과를 쓴다')
         source: str = Field('manual', description='card(카드 인식 결과) 또는 manual(수동 입력)')
 
+    class ReorderIn(BaseModel):
+        fruits: list[str] = Field(description='바꿀 전체 순서')
+        base: list[str] = Field(description='요청자가 보고 있던 순서 (그 사이 바뀌었는지 확인)')
+
     def _orders() -> OrderManager:
         if orders is None:
             raise HTTPException(501, '주문 상태 머신이 설정되지 않음')
@@ -147,6 +151,11 @@ def create_app(store: StatusStore, publish_estop: Callable[[bool], None],
     def resume_order(order_id: str) -> dict:
         _require_commandable()
         return _call(_orders().resume, order_id).view()
+
+    @app.post('/orders/{order_id}/reorder')
+    def reorder_order(order_id: str, body: ReorderIn) -> dict:
+        _require_commandable()
+        return _call(_orders().reorder, order_id, body.fruits, body.base).view()
 
     @app.post('/orders/{order_id}/abort')
     def abort_order(order_id: str) -> dict:
