@@ -25,6 +25,12 @@ analysis:
   escalate_confidence_below: 0.6
   repeat_failures_to_escalate: 2   # 같은 시나리오가 같은 원인으로 연속 N회 실패하면 넘김
   state_file: "../logs/ai_server_state.json"   # 시나리오별 최근 원인·Claude Code 호출 시각
+  # 대시보드 "다시 분석" (POST /runs/{name}/analyze): 저장소 루트에서 이 파이썬으로 analysis.auto_analyze 를 돌린다.
+  # 분석 전용 venv (analysis/requirements.txt: numpy·opencv·requests). 상대 경로는 server/ai_server 기준.
+  # 만들기: python3 -m venv analysis/.venv && analysis/.venv/bin/pip install -r analysis/requirements.txt
+  # 작업은 self_url 의 /analyze 로 보낸다.
+  worker_python: "../../analysis/.venv/bin/python"
+  self_url: "http://127.0.0.1:8001"
 
 ollama:
   url: "http://127.0.0.1:11434"   # 환경변수 OLLAMA_HOST 가 있으면 그 값을 쓴다 (Ollama PC 주소)
@@ -32,6 +38,7 @@ ollama:
   timeout_s: 60
   retries: 2               # 연결 실패·시간 초과·형식 오류 시 재시도 횟수
   num_ctx: 8192
+  num_ctx_images: 16384     # 증거 사진이 붙을 때 (768 px 사진 한 장이 수천 토큰)
 
 # 2차 분석: Ollama 에 보낸 프롬프트를 그대로 claude -p 에 넘긴다.
 # 도구 없음, 파일 접근 없음. ANTHROPIC_API_KEY 를 지우고 실행해 구독으로만 쓴다.
@@ -40,6 +47,6 @@ claude_code:
   command: "claude"
   model: ""                # 비우면 Claude Code 기본 모델
   timeout_s: 300
-  scenario_cooldown_s: 1800    # 같은 시나리오는 30분에 한 번만 넘긴다
+  scenario_cooldown_s: 0       # 같은 시나리오를 다시 넘기기까지 기다릴 초. 0 = 제한 없음 (2026-11-29 사용자: 나중에 정함. 예전 값 1800 = 30분)
 
 skip_ollama_while_robot_busy: false   # 로봇 동작 중 GPU 경쟁을 피하려면 true

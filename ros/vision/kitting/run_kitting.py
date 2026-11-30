@@ -14,7 +14,7 @@
         공 모양: pick_item.py <재료> --confirm-motion (scan → 카메라 보정 → hover → 잡고 hover 높이)
         납작한 재료: pick_item.py 계획만으로 위치 → orient_check.py 로 rz 와 rz±90 두 확인 자세를 찍고
                      face_check 로 정면이 민무늬 면인지 본다. 정확히 한 쪽만 민무늬일 때 그 rz 로 잡는다 (아니면 멈춤).
-                     (2026-11-29: 앞 테두리 각도만 믿고 무늬 면을 잡으러 내려가 사용자가 비상정지 → 면 판단 추가)
+                     (2026-11-29: 앞 테두리 각도만 믿고 정면에 무늬 면이 보이는 채(= 민무늬 면을 잡는 방향) 내려가 사용자가 비상정지 → 면 판단 추가)
                      앞 테두리가 5° 넘게 비뚤면 한 번 다시 → 관찰 높이에서 바로 hover → tray_pick_tool grasp
      c. 옮기기: scan_workbox_r → scan_kitbox_r (2026-11-28 에 확인한 경로)
      d. 놓기: 칸 위 z 150 → 놓는 높이(place_item.place_z) 까지 내림 → 그리퍼 100 % 열기 → z 150 → scan_kitbox_r
@@ -139,7 +139,7 @@ def tool(args: list[str], what: str, step: str, slot: int | None = None) -> str:
     if r.returncode != 0:
         errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
         # 이동 도구는 움직이기 전에 역운동학을 보고 닿지 않으면 거절한다 (pick_item.run_tool 과 같다)
-        code = "UNREACHABLE" if P.ik_refused(out) else "TOOL_FAILED"
+        code = "UNREACHABLE" if P.ik_refused(out) else "MOTION_STOPPED" if P.motion_stopped(out) else "TOOL_FAILED"
         runlog.event(step, result="fail", cause_code=code, slot=slot,
                      detail={"cmd": " ".join(args), "what": what, "exit_code": r.returncode, "errors": errors,
                              "moved": code != "UNREACHABLE"})
@@ -302,7 +302,7 @@ def find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
 def pick_ball(item: str) -> None:
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, "--confirm-motion"], f"{item} 집기", HERE.parent)
     if code != 0 or "완료:" not in out:
-        raise Stop(f"{item} 집기 실패 (pick_item 종료 코드 {code})", "PICK_FAILED")
+        raise Stop(f"{item} 집기 실패 (pick_item 종료 코드 {code})", "MOTION_STOPPED" if P.motion_stopped(out) else "PICK_FAILED")
 
 
 def wrap(a: float) -> float:
@@ -316,7 +316,8 @@ def orient(item: str, x: float, y: float, rz: float | None) -> tuple[float, floa
         cmd.insert(-1, f"--rz={rz:.2f}")
     code, out = stream(cmd, f"{item} 방향 확인", HERE.parent)
     if code != 0:
-        raise Stop(f"{item} 방향 확인 실패 (orient_check 종료 코드 {code})", "ORIENT_FAILED")
+        raise Stop(f"{item} 방향 확인 실패 (orient_check 종료 코드 {code})",
+                   "MOTION_STOPPED" if P.motion_stopped(out) else "ORIENT_FAILED")
     rzs = re.findall(r"\[2\.\d\] 확인 자세: .* rz (-?[\d.]+)", out)
     photo = re.search(r"확인 자세에서 멈춤\. 사진: (\S+\.npz)", out)
     if not rzs or not photo:
@@ -642,6 +643,30 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
     runlog.set_item(None)
 
 
+def ask_stop_reason() -> None:
+    """이동 중 멈춤(비상정지)이면 누른 사람에게 이유를 받아 실행 로그에 사람 메모로 남긴다.
+    분석(요약기·LLM)은 사람 메모를 가장 강한 근거로 쓴다. 비상정지의 원인은 로그만으로는 알 수 없다
+    (2026-11-29: 오렌지 민무늬 면을 잡으려 해서 멈춘 것을 Ollama 가 카메라 보정 문제로 확신했다)."""
+    run = FR5_CURRENT()
+    print("\n[비상정지] 이동 중에 멈췄습니다. 왜 멈추셨나요? (예: 민무늬 면을 잡으려 함, 칸 벽에 부딪힐 것 같음)")
+    if sys.stdin.isatty():
+        try:
+            text = input("  이유 (Enter 로 건너뜀): ").strip()
+        except EOFError:
+            text = ""
+        if text:
+            fr5_run("note", text, "--kind", "estop_reason", "--fail")
+            print("  실행 로그에 남겼습니다.")
+            return
+    print("  나중에 남기려면: python3 -m analysis.fr5_run note \"<이유>\" --kind estop_reason --fail"
+          + (f" --run {run}" if run else ""))
+
+
+def FR5_CURRENT() -> str | None:
+    f = REPO / "runs" / ".fr5_current"
+    return f.read_text().strip() if f.exists() else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--items", default=DEFAULT_ITEMS, help="쉼표로 구분한 재료 순서 (n 번째 → n 번 칸)")
@@ -736,7 +761,7 @@ def main() -> None:
             return
 
         what = "카드 키팅" if a.card else "키팅 나중 꼬치 (--cycle2)" if a.cycle2 else "키팅"
-        fr5_run("start", "kitting", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
+        fr5_run("start", "kitting", "--auto", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
         started = True
         done_items = []
         if a.card:
@@ -768,6 +793,8 @@ def main() -> None:
         print(f"\n[멈춤] {e}  (원인 코드 {e.code}). 팔은 지금 자리에 있습니다.")
         if started:
             runlog.event("kitting", result="fail", cause_code=e.code, detail={"reason": str(e)})
+            if e.code == "MOTION_STOPPED":
+                ask_stop_reason()
             fr5_run("end", "fail", "--cause", e.code, "--reason", str(e))
         sys.exit(1)
     except KeyboardInterrupt:

@@ -33,12 +33,16 @@ def _to_markdown(summary: dict, analysis: dict) -> str:
     if "source" in analysis:
         source_name = SOURCE_NAMES.get(analysis["source"], str(analysis["source"]))
         lines.append(f"- 분석 단계: {source_name}")
+    if analysis.get("needs_review"):
+        lines.append(f"- **확인 필요**: {analysis.get('review_reason') or ''}")
     if analysis.get("escalated"):
         lines.append(f"- Claude Code 넘김 사유: {', '.join(analysis.get('escalation_reasons', []))}")
     for attempt in analysis.get("attempts", []):
         if attempt.get("error"):
             lines.append(f"- {attempt.get('stage')} {'건너뜀' if attempt.get('skipped') else '실패'}: "
                          f"{attempt['error']}")
+    if analysis.get("evidence"):
+        lines += ["", "## 증거 사진"] + [f"- `{e['path']}` — {e.get('caption', '')}" for e in analysis["evidence"]]
     lines += [
         "",
         "## 종합 평가",

@@ -7,7 +7,10 @@
 .card { border: 1px solid var(--rule-2); background: var(--paper); max-width: 760px; }
 .card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
 .card-h b { font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
-.card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; min-width: 0; }
+/* 띄어쓰기 없는 긴 글(실패 detail JSON, 파일 경로 등)도 카드 안에서 줄을 바꾼다
+   (2026-11-29: 팔 실패 단계의 {"sdk_call":...} 한 줄이 카드 오른쪽으로 약 80 px 넘쳤다). pre 는 그대로 가로 스크롤 */
+.card-b, .esc { overflow-wrap: anywhere; }
 .card-b p { margin: 0; max-width: 68ch; }
 .card ul { margin: 0; padding-left: 18px; }
 .card li { margin: 2px 0; }
@@ -38,3 +41,17 @@
 .stored-sec { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--rule); padding-top: 8px; }
 .stored-sec .chip { align-self: flex-start; }
 .md-code { margin: 0; padding: 8px 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-family: var(--mono); font-size: 11px; line-height: 1.5; overflow-x: auto; white-space: pre; max-height: 360px; }
+
+/* 증거 사진 (AI 서버 /runs/<실행>/evidence) */
+.evidence-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+.evidence-thumb { all: unset; box-sizing: border-box; cursor: pointer; width: 220px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--rule-2); padding: 4px; }
+.evidence-thumb:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }
+.evidence-thumb img { width: 100%; height: auto; display: block; }
+.evidence-thumb small { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.evidence-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: zoom-out; }
+.evidence-modal img { max-width: 92vw; max-height: 84vh; }
+.evidence-modal small { color: #fff; font-family: var(--mono); font-size: 12px; }
+.prompt-box { border-top: 1px solid var(--rule); padding-top: 8px; }
+.prompt-box summary { cursor: pointer; font-size: 12px; color: var(--ink-2); }
+.prompt-box pre { max-height: 360px; overflow: auto; white-space: pre-wrap; }
+.note-input { width: 100%; min-height: 60px; font: inherit; font-size: 13px; border: 1px solid var(--rule-2); padding: 6px; box-sizing: border-box; background: var(--paper); color: var(--ink); }

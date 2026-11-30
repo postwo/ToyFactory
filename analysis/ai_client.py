@@ -18,7 +18,8 @@ class AiServerError(RuntimeError):
 
 
 def request_analysis(prompt: str, summary: dict, run_id: str, scenario: str,
-                     *, url: str | None = None, token: str | None = None) -> dict:
+                     *, url: str | None = None, token: str | None = None, evidence: list | None = None,
+                     no_escalate: bool = False, force_claude: bool = False) -> dict:
     """AI 서버 응답(JSON) 을 돌려준다. 연결 실패나 오류 응답이면 AiServerError."""
     url = (url or os.environ.get("GLR_AI_URL", DEFAULT_URL)).rstrip("/")
     token = token or os.environ.get("GLR_AI_TOKEN", "")
@@ -27,7 +28,10 @@ def request_analysis(prompt: str, summary: dict, run_id: str, scenario: str,
     try:
         resp = requests.post(
             f"{url}/analyze",
-            json={"run_id": run_id, "scenario": scenario, "prompt": prompt, "summary": summary},
+            json={"run_id": run_id, "scenario": scenario, "prompt": prompt, "summary": summary,
+                  "evidence": evidence or [],   # 증거 사진 경로 [{path, caption}]. AI 서버가 읽어 Ollama·Claude 에 준다
+                  "no_escalate": no_escalate,   # 시험: Claude 로 넘기지 않고 넘김 기록도 남기지 않는다
+                  "force_claude": force_claude},  # 사람이 요청: Ollama 를 건너뛰고 Claude Code 로
             headers={"Authorization": f"Bearer {token}"},
             timeout=TIMEOUT_S,
         )

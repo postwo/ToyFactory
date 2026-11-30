@@ -7,6 +7,10 @@ export interface RunView {
   readonly status: RunStatus;
   readonly summaryJson: string;
   readonly stored: boolean;
+  /** 저장된 실행의 분석 상태 (results/status.json): prompt_ready | pending | analyzing | done | failed | stale */
+  readonly state?: string;
+  readonly source?: string | null;
+  readonly needsReview?: boolean;
 }
 
 /** 불합격 실행 하나와 그 분석 진행 상태(넘김 여부, Claude 세션) */
@@ -50,6 +54,9 @@ export class RunRecord {
       status: this.status,
       summaryJson: JSON.stringify(this.summary, null, 2),
       stored: this.isStored,
+      state: this.data.stored?.state,
+      source: this.data.stored?.source,
+      needsReview: this.data.stored?.needs_review,
     };
   }
 }

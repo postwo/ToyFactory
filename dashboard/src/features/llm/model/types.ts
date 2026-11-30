@@ -106,14 +106,43 @@ export interface StoredRunItem {
   readonly escalated: boolean;
   readonly top_cause?: { readonly cause_code: string; readonly confidence: number } | null;
   readonly has_fix: boolean;
-  readonly analyzed_at: string;
+  /** 분석 전이면 null */
+  readonly analyzed_at: string | null;
+  /** results/status.json (analysis/auto_analyze.py): prompt_ready | pending | analyzing | done | failed | stale */
+  readonly state?: string;
+  readonly state_reason?: string | null;
+  readonly needs_review?: boolean;
+  readonly review_reason?: string | null;
+  readonly has_prompt?: boolean;
+  readonly evidence_count?: number;
+  readonly updated_at?: string | null;
+}
+
+/** 대화 한 줄 (runs/<실행>/results/chat.jsonl). 새로고침해도 대화가 남게 AI 서버에 저장한다 */
+export interface StoredChatTurn {
+  readonly who: 'user' | 'ollama' | 'claude';
+  readonly to?: Backend;
+  readonly text: string;
+  readonly at?: string;
+  readonly model?: string;
+  readonly ms?: number;
+  readonly session?: string;
 }
 
 export interface StoredRunDetail extends StoredRunItem {
   readonly summary: Readonly<Record<string, unknown>>;
-  readonly analysis: StoredAnalysis;
+  /** 분석 전(프롬프트만 있거나 분석 대기)이면 null */
+  readonly analysis: StoredAnalysis | null;
+  /** LLM 에 보내는(보낸) 프롬프트 원문 (prompts/cause_prompt.txt) */
+  readonly prompt?: string | null;
+  /** results/status.json 원문 */
+  readonly status?: Readonly<Record<string, unknown>>;
+  /** 증거 사진: 파일 이름과 설명. 사진은 AiServerClient.evidenceImageUrl 로 받는다 */
+  readonly evidence?: readonly { readonly file: string; readonly caption: string }[];
   /** analysis/fix.py 의 코드 수정 기록 (results/fix.md) */
   readonly fix_md: string | null;
+  /** 저장된 대화 (오래된 것부터) */
+  readonly chat?: readonly StoredChatTurn[];
 }
 
 export interface FailedRun {
@@ -141,7 +170,10 @@ export interface Validation {
   readonly why?: string;
 }
 
-export type ThreadMessage =
+/** 대화 한 줄. at: 화면에 생긴 시각(ISO). 질문·답변 카드에 보인다 */
+export type ThreadMessage = ThreadMessageBody & { readonly at?: string };
+
+type ThreadMessageBody =
   | { readonly kind: 'system'; readonly id: number; readonly text: string }
   | { readonly kind: 'user'; readonly id: number; readonly to: Backend; readonly text: string }
   | { readonly kind: 'typing'; readonly id: number; readonly who: string }

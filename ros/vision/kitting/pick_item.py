@@ -115,6 +115,11 @@ def ik_refused(out: str) -> bool:
     return ("역운동학 해가 없습니다" in out or "역운동학 해 없음" in out) and "움직이지 않았습니다" in out
 
 
+def motion_stopped(out: str) -> bool:
+    """이동이 끝나기 전에 멈췄는지 (SDK MoveJ/MoveL 반환 185·186). 2026-11-28·29 에는 모두 사람이 비상정지를 누른 경우였다."""
+    return re.search(r"반환 코드 18[56]\b", out) is not None
+
+
 def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
     """C++ 도구 실행. step 은 실행 로그의 단계 이름이다 (C++ 도구가 GLR_STEP 으로 받아 이동·그리퍼 기록에 붙인다)."""
     cmd = [str(TOOLS / args[0])] + args[1:] + (["--confirm-motion"] if confirm else [])
@@ -139,7 +144,7 @@ def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
         errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
         # 이동 도구는 움직이기 전에 역운동학을 확인하고 닿지 않으면 움직이지 않고 거절한다 → 원인 코드 UNREACHABLE.
         # (그래서 Python 에서 미리 reachable() 로 확인하지 않는다. 확인 한 번이 FR5 접속 약 4 초. 2026-11-29)
-        code = "UNREACHABLE" if ik_refused(out) else "TOOL_FAILED"
+        code = "UNREACHABLE" if ik_refused(out) else "MOTION_STOPPED" if motion_stopped(out) else "TOOL_FAILED"
         runlog.event(step or "move", result="fail", cause_code=code,
                      detail={"cmd": " ".join([args[0]] + args[1:]), "what": what, "exit_code": r.returncode,
                              "errors": errors, "moved": code != "UNREACHABLE"})
