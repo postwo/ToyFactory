@@ -4,6 +4,7 @@
 - confidence: 인식 결과(CardResult) → 0~1 신뢰도
 - Vote: 여러 프레임의 결과를 모아 같은 카드가 need 번 나오면 확정
 - order_fields: 카드 결과 + 꼬치 번호 → CardOrder 필드 값
+- card_page_json: 카드 결과 → Unity 가 받는 JSON (/perception/card_page)
 - create_order: 메인 서버에 주문 생성 (HTTP)
 """
 import json
@@ -89,6 +90,15 @@ def order_fields(result, skewer: int) -> dict:
     fruits, other = (first, second) if skewer == 1 else (second, first)
     return {'card_id': result.card, 'skewer': skewer, 'fruits': fruits, 'other_fruits': other,
             'method': result.method}
+
+
+def card_page_json(info: dict, stamp_s: float) -> str:
+    """/perception/card_page (std_msgs/String) 의 JSON. Unity 가 card_id 로 맞는 카드를 보여준다.
+
+    card_id 는 card_orders.json 의 키 그대로 (예: card_20_b). 재료 순서는 /perception/card_order 에 있으니 넣지 않는다.
+    """
+    return json.dumps({'card_id': info['card_id'], 'skewer': int(info['skewer']),
+                       'confidence': float(info['confidence']), 'stamp': round(stamp_s, 3)}, ensure_ascii=False)
 
 
 def create_order(base_url: str, fruits: list[str], timeout_s: float = 3.0) -> dict:
