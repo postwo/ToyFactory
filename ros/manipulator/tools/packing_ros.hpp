@@ -2,8 +2,8 @@
 
 // 패킹 진행 상태를 ROS 2 로 내보낸다.
 //
-//   limo_msgs/PackingStatus  → /packing_status   로봇이 판단에 쓴다 (상태 머신)
-//   std_msgs/String (JSON)   → /packing/report   사람이 화면으로 본다 (Unity·대시보드)
+//   glr_interfaces/PackingStatus  → /packing_status   로봇이 판단에 쓴다 (상태 머신)
+//   std_msgs/String (JSON)        → /packing/report   사람이 화면으로 본다 (Unity·대시보드)
 //
 // **두 갈래로 나눈 이유**: Unity 는 커스텀 메시지를 받지 못한다. 생성된 C# 메시지가 한 개도 없고
 // (unity/.../Assets 아래 RosMessages 0개), 지금 구독하는 것은 전부 표준 메시지다. 그래서 로봇이

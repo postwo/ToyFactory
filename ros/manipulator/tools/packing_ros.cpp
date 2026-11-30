@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-#include <limo_msgs/msg/packing_status.hpp>
+#include <glr_interfaces/msg/packing_status.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/string.hpp>
 
@@ -25,7 +25,7 @@ double OrNaN(const std::optional<double>& value) {
 
 struct PackingPublisher::Impl {
   rclcpp::Node::SharedPtr node;
-  rclcpp::Publisher<limo_msgs::msg::PackingStatus>::SharedPtr status;
+  rclcpp::Publisher<glr_interfaces::msg::PackingStatus>::SharedPtr status;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr report;
   // packing_tool 이 혼자 돌 때는 여기서 ROS 를 켜고 끈다. 이미 켜져 있으면 건드리지 않는다.
   bool owns_context = false;
@@ -42,7 +42,7 @@ PackingPublisher::PackingPublisher(bool enabled) {
   // 하강은 몇 초에 한 단계씩이라 쌓아 둘 것이 없다. 대신 늦게 붙은 구독자도 마지막 상태를
   // 바로 보도록 transient_local 로 둔다 (화면이 "대기"로 비어 있지 않게).
   const auto qos = rclcpp::QoS(1).transient_local();
-  impl->status = impl->node->create_publisher<limo_msgs::msg::PackingStatus>(kStatusTopic, qos);
+  impl->status = impl->node->create_publisher<glr_interfaces::msg::PackingStatus>(kStatusTopic, qos);
   impl->report = impl->node->create_publisher<std_msgs::msg::String>(kReportTopic, qos);
   impl_ = std::move(impl);
   std::cout << "ROS 발행: " << kStatusTopic << " · " << kReportTopic << "\n";
@@ -57,7 +57,7 @@ bool PackingPublisher::active() const { return impl_ != nullptr; }
 void PackingPublisher::Publish(const packing::Report& report) {
   if (!impl_) return;
 
-  limo_msgs::msg::PackingStatus msg;
+  glr_interfaces::msg::PackingStatus msg;
   msg.stamp = impl_->node->now();
   msg.phase = report.phase ? report.phase : "";
   msg.state = report.state;

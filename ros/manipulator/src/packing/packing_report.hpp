@@ -12,7 +12,7 @@ namespace packing {
 
 // 보내는 값 한 벌. 아직 재지 못한 값은 비워 둔다 (0 이 아니라).
 struct Report {
-  // "ALIGN", "DESCEND", "CLOSURE". limo_msgs/PackingStatus.msg 의 phase 상수와 같다.
+  // "ALIGN", "DESCEND", "CLOSURE". glr_interfaces/PackingStatus.msg 의 phase 상수와 같다.
   const char* phase = "DESCEND";
   // packing_logic 이 낸 상태 이름을 그대로 옮긴다.
   std::string state;

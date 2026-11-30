@@ -196,7 +196,7 @@ cmake --build build/packing
 
 | 토픽 | 메시지 | 받는 쪽 |
 |---|---|---|
-| `/packing_status` | `limo_msgs/PackingStatus` | 상태 머신 (로봇이 판단에 씀) |
+| `/packing_status` | `glr_interfaces/PackingStatus` | 상태 머신 (로봇이 판단에 씀) |
 | `/packing/report` | `std_msgs/String` (JSON) | Unity·대시보드 (보여 주기만) |
 
 **두 갈래인 이유**: Unity 는 커스텀 메시지를 받지 못한다. 생성된 C# 메시지가 한 개도 없고 지금 구독하는 것은 전부 표준 메시지다. 그래서 로봇이 쓰는 값은 커스텀 메시지로, 화면에 띄우는 값은 JSON 을 `std_msgs/String` 에 실어 보낸다 — `/twin/metrics` 가 같은 이유로 쓰는 방식이다.

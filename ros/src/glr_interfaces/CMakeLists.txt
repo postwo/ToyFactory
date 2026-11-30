@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/CardOrder.msg"
   "msg/LidState.msg"
   "msg/BoxPose.msg"
+  "msg/PackingStatus.msg"
   "action/ExecuteSkill.action"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces)
 ament_export_dependencies(rosidl_default_runtime)
