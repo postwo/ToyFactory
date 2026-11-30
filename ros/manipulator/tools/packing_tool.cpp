@@ -48,6 +48,7 @@
 #include "motion_controller.hpp"
 #include "packing_logic.hpp"
 #include "packing_reference.hpp"
+#include "packing_ros.hpp"
 #include "packing_tracker.hpp"
 #include "pose_store.hpp"
 #include "robot_session.hpp"
@@ -775,6 +776,8 @@ class PackingTool {
     }
     const DescPose start = now.tcp;
     double previous_z = now.tcp.tran.z;
+    // --ros 를 주면 단계마다 같은 내용을 ROS 로도 내보낸다. ROS 없이 빌드했으면 껍데기다.
+    fr5::PackingPublisher ros(cli_.Flag("ros"));
     const double coarse_step_mm = std::max(step_mm, ToDouble(cli_, "coarse-step"));
     const double fine_zone_mm = ToDouble(cli_, "fine-zone-mm");
     if (coarse_step_mm > 10 || !(fine_zone_mm >= 0)) {
@@ -846,6 +849,21 @@ class PackingTool {
         report << "  (" << result.status << ")";
       }
       std::cout << report.str() << "\n";
+
+      // 화면에 찍는 것과 같은 값을 그대로 내보낸다 (따로 재지 않는다).
+      if (ros.active()) {
+        packing::Report out;
+        out.phase = "DESCEND";
+        out.state = slip;
+        out.stopped = stopped;
+        out.descended_mm = start.tran.z - now.tcp.tran.z;
+        out.travel_px = travel;
+        if (fixed && step > 1) {
+          out.skew_px = follow->skew_px();
+          out.follow_ratio = follow->ratio();
+        }
+        ros.Publish(out);
+      }
 
       // cv::putText 는 한글을 못 그리므로 화면 글자는 영문으로 따로 만든다.
       std::ostringstream overlay;
@@ -968,6 +986,7 @@ int main(int argc, char** argv) {
       .AddValue("vel-max", "허용하는 최대 속도 [%] (안전 한도)", "FR5_MOTION_VEL_MAX", "30")
       .AddFlag("align-rz", "회전(rz)도 카메라로 보정한다 (고정 카메라는 회전을 약하게 봐서 기본은 끔)")
       .AddFlag("show", "하강 중 카메라 화면을 띄운다")
+      .AddFlag("ros", "진행 상태를 ROS 2 로 발행한다 (/packing_status, /packing/report)")
       .AddFlag("confirm-motion", "이동을 실제로 실행한다")
       .AddFlag("help", "도움말");
   if (!cli.Parse(argc, argv)) {
