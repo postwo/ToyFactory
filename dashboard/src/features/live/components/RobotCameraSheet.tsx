@@ -12,7 +12,7 @@ export function RobotCameraSheet({ camera }: { readonly camera: RobotCamera }) {
   return (
     <Sheet title={camera.title} meta={camera.feed.topic} aside={<LinkStateBadge state={state} />} className="robot-camera">
       <div className="camera-view">
-        {frame ? <img src={frame.src} alt={`${camera.title} 영상`} /> : <p className="k">{videoEmptyText(state)}</p>}
+        {frame ? <img src={frame.src} alt={`${camera.title} 영상`} /> : <p className="k">{videoEmptyText(state, 'VITE_ROBOT_CAMERA_ENABLED')}</p>}
       </div>
     </Sheet>
   );

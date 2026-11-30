@@ -8,7 +8,8 @@ const entries = example
   .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]);
 
 describe('loadConfig', () => {
-  const config = loadConfig(new EnvReader(Object.fromEntries(entries)));
+  const exampleEnv: Record<string, string> = Object.fromEntries(entries);
+  const config = loadConfig(new EnvReader(exampleEnv));
 
   it('.env.example 만으로 설정을 읽을 수 있다', () => {
     expect(config.limoCamera.topic).toBe('/limo/camera/image_raw/compressed');
@@ -32,5 +33,21 @@ describe('loadConfig', () => {
     const old = Object.fromEntries(entries.filter(([key]) => key !== 'VITE_FR5_CAMERA_THROTTLE_MS'));
 
     expect(loadConfig(new EnvReader(old)).fr5Camera.throttleMs).toBe(200);
+  });
+
+  it('Unity 연동을 꺼도 로봇 카메라만 켤 수 있다', () => {
+    const robotOnly = loadConfig(
+      new EnvReader({ ...exampleEnv, VITE_UNITY_LINK_ENABLED: 'false', VITE_ROBOT_CAMERA_ENABLED: 'true' }),
+    );
+    expect(robotOnly.fr5Camera.enabled).toBe(true);
+    expect(robotOnly.limoCamera.enabled).toBe(true);
+    expect(robotOnly.unityVideo.enabled).toBe(false);
+    expect(robotOnly.rosbridge.enabled).toBe(true);
+    expect(robotOnly.rosbridge.url).toBe(exampleEnv.VITE_ROSBRIDGE_URL);
+  });
+
+  it('VITE_ROBOT_CAMERA_ENABLED 가 비어 있으면 Unity 연동 값을 따른다', () => {
+    const followUnity = loadConfig(new EnvReader({ ...exampleEnv, VITE_UNITY_LINK_ENABLED: 'true' }));
+    expect(followUnity.fr5Camera.enabled).toBe(true);
   });
 });

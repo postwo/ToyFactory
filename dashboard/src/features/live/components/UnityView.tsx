@@ -10,7 +10,7 @@ export function UnityView() {
   const gestures = useCameraGestures();
   return (
     <div className={gestures.enabled ? 'unity-view draggable' : 'unity-view'} title={gestures.hint} {...gestures.props}>
-      {frame ? <img src={frame.src} alt="Unity 시뮬레이션 화면" draggable={false} /> : <p className="k">{videoEmptyText(state)}</p>}
+      {frame ? <img src={frame.src} alt="Unity 시뮬레이션 화면" draggable={false} /> : <p className="k">{videoEmptyText(state, 'VITE_UNITY_LINK_ENABLED')}</p>}
     </div>
   );
 }

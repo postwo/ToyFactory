@@ -1,0 +1,42 @@
+# 아래보기 웹캠 삽입 설정 (servo_tool). 2026-11-29 밤 카메라 배치에서 잰 값.
+# 카메라나 막대를 옮기면: servo_tool baseline --reset 으로 기준을 새로 저장하고 tip, end_u, jacobian, 영역, model 을 다시 잰다.
+frame_file: /tmp/glr_webcam_latest.jpg                # ros/vision/webcam_view.py 창이 쓰는 파일
+reference_image: ../vision/results/below_view_ref.jpg # 빈 막대 기준 화면 (공정 시작 때 rod_session.py 가 저장)
+calibration_image: ../vision/results/below_view_calib.jpg # 아래 tip 값을 잰 때의 화면. 덮어쓰지 않는다
+session_file: ../vision/results/rod_session.yaml      # 공정 동안 쓰는 꼬챙이 위치
+session_max_hours: 12
+model: {center: [640, 102], distance_mm: 172, contact_z: 169}
+levels: [200, 186, 180, 176, 173, 171, 169.5]         # TCP z [mm]
+correct_above_z: 175.5    # 이 아래에서는 옆으로 움직이지 않는다
+tolerance_px: 3.0         # 약 0.45 mm
+first_step_mm: 4.0
+step_mm: 1.0
+total_mm: 6.0
+max_push_px: 6.0          # 약 1 mm (사용자 허용)
+clear_fraction: 0.04
+camera_shift_px: 2.5
+hole_search_px: 90
+line_speed: 5
+skewers:
+  1:
+    rod_ref: [-687.3, -270.9]   # 보정 때 손목 D435 로 잰 막대 끝 [mm]
+    tip: [179, 227]
+    end_u: 199
+    body_side: -1
+    jacobian: [-1.29, 4.79, -5.80, -0.95]   # du/dx, du/dy, dv/dx, dv/dy [px/mm], 접촉 높이
+    axis: [0.995, -0.10]
+    rod_patch: [5, 200, 70, 90]
+    start_xy: [-686.2, -270.3]
+    rpy: [-174.834, -1.118, 88.815]
+    clear_regions: [[200, 580, 1080, 140], [720, 150, 560, 430]]
+  2:
+    rod_ref: [-669.8, -111.3]
+    tip: [1148, 54]
+    end_u: 1134
+    body_side: 1
+    jacobian: [0.44, 6.87, -7.14, -0.33]
+    axis: [0.97, -0.23]
+    rod_patch: [1195, 12, 70, 68]
+    start_xy: [-666.2, -115.7]
+    rpy: [178.553, 3.386, 105.255]
+    clear_regions: [[200, 570, 1080, 150], [1110, 250, 170, 320], [200, 330, 360, 240]]   # 오른쪽은 u 1110 부터 (낮은 높이에서 카메라 브래킷이 1100 까지 온다)

@@ -2,6 +2,7 @@ import { CameraControlProvider, RobotCamerasProvider, VideoFeedProvider } from '
 import { LlmProvider } from '../features/llm';
 import { ProcessProvider } from '../features/process';
 import { ReplayProvider } from '../features/replay';
+import { VoiceProvider } from '../features/voice';
 import { useStore } from '../shared/hooks/useStore';
 import { PaletteProvider } from '../shared/theme/PaletteContext';
 import { App } from './App';
@@ -27,7 +28,9 @@ export function AppRoot({ services }: { readonly services: AppServices }) {
         <VideoFeedProvider value={services.unityVideo}>
           <CameraControlProvider value={services.unityCamera}>
             <LlmProvider value={services.llm}>
-              <Screen services={services} />
+              <VoiceProvider value={services.voice}>
+                <Screen services={services} />
+              </VoiceProvider>
             </LlmProvider>
           </CameraControlProvider>
         </VideoFeedProvider>
