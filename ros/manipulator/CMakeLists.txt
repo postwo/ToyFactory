@@ -59,6 +59,17 @@ add_subdirectory(src/packing)
 
 # 카메라 보정 삽입(insert_tool). OpenCV 가 없으면 빼고 빌드한다.
 enable_testing()
+
+# 패킹 판정·기준 파일 (OpenCV 가 있으면 스티커 2개 추적까지) 시험. 로봇과 카메라는 쓰지 않는다.
+add_executable(packing_test test/packing_test.cpp)
+target_compile_options(packing_test PRIVATE -Wall -Wextra)
+if(TARGET packing_tracker)
+  target_link_libraries(packing_test PRIVATE packing_tracker)
+  target_compile_definitions(packing_test PRIVATE PACKING_TEST_TRACKER)
+else()
+  target_link_libraries(packing_test PRIVATE packing_logic)
+endif()
+add_test(NAME packing_test COMMAND packing_test)
 find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs videoio)
 if(OpenCV_FOUND)
   add_subdirectory(src/insert)
@@ -84,9 +95,41 @@ target_link_libraries(fr5_server PRIVATE fr5_core packing_logic)
 set_target_properties(fr5_server PROPERTIES BUILD_RPATH "${SDKLIB}")
 
 # 하강·촬영·밀림 판정을 한 흐름으로 돌리는 도구. 로봇과 카메라를 함께 쓴다.
+#
+# ROS 2 가 있으면 진행 상태를 발행한다 (--ros). 없으면 packing_ros.cpp 가 껍데기로 컴파일되어
+# 그대로 빌드된다 — 카메라와 SDK 만 있는 PC 에서도 도구를 쓸 수 있어야 하기 때문이다.
+find_package(rclcpp QUIET)
+find_package(glr_interfaces QUIET)
+find_package(std_msgs QUIET)
+if(rclcpp_FOUND AND glr_interfaces_FOUND AND std_msgs_FOUND)
+  message(STATUS "packing_tool: ROS 발행 켬 (rclcpp, glr_interfaces)")
+else()
+  message(STATUS "packing_tool: /packing_status 발행 끔 (rclcpp 또는 glr_interfaces 없음)")
+endif()
+
 if(TARGET packing_tracker)
-  add_executable(packing_tool tools/packing_tool.cpp)
+  add_executable(packing_tool tools/packing_tool.cpp tools/packing_ros.cpp tools/packing_camera_ros.cpp)
   target_compile_options(packing_tool PRIVATE -Wall -Wextra)
-  target_link_libraries(packing_tool PRIVATE fr5_core packing_tracker)
+  target_link_libraries(packing_tool PRIVATE fr5_core packing_tracker ${OpenCV_LIBS})
+  # ROS 압축 영상을 카메라로 읽는다 (--camera-topic). D435 를 다른 PC·노드가 맡고 있을 때 쓴다.
+  # 발행(--ros)과 달리 glr_interfaces 는 필요 없다.
+  find_package(sensor_msgs QUIET)
+  if(rclcpp_FOUND AND sensor_msgs_FOUND)
+    message(STATUS "packing_tool: ROS 영상 입력 켬 (--camera-topic)")
+    target_compile_definitions(packing_tool PRIVATE TOYFACTORY_WITH_ROS_CAMERA)
+    target_link_libraries(packing_tool PRIVATE rclcpp::rclcpp ${sensor_msgs_TARGETS})
+  else()
+    message(STATUS "packing_tool: ROS 영상 입력 끔 (rclcpp 또는 sensor_msgs 없음)")
+  endif()
   set_target_properties(packing_tool PROPERTIES BUILD_RPATH "${SDKLIB}")
+  if(rclcpp_FOUND AND glr_interfaces_FOUND AND std_msgs_FOUND)
+    target_compile_definitions(packing_tool PRIVATE TOYFACTORY_WITH_ROS)
+    target_link_libraries(packing_tool PRIVATE rclcpp::rclcpp
+                          ${glr_interfaces_TARGETS} ${std_msgs_TARGETS})
+  elseif(rclcpp_FOUND AND std_msgs_FOUND)
+    # glr_interfaces 가 없어도 화면용 /packing/report(JSON) 는 보낸다.
+    message(STATUS "packing_tool: /packing/report 만 발행 (glr_interfaces 없음)")
+    target_compile_definitions(packing_tool PRIVATE TOYFACTORY_WITH_ROS_REPORT)
+    target_link_libraries(packing_tool PRIVATE rclcpp::rclcpp ${std_msgs_TARGETS})
+  endif()
 endif()

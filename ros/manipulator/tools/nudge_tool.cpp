@@ -12,6 +12,11 @@
 //       TCP 를 작업 좌표계의 절대 위치로 직선 이동한다. 안 준 값은 지금 값을 유지한다.
 //       카메라로 구한 과일 위치 위로 손가락을 보내 볼 때 쓴다. 바닥에 닿지 않도록 --min-z 아래로는 가지 않는다.
 //
+// --joint: 직선(MoveL) 대신 관절 이동(MoveJ)으로 간다. 현재 관절에 가장 가까운 역운동학 해를 골라
+//   각 관절을 목표 각도까지 한 번에 돌리므로 관절이 덜 움직인다. 대신 TCP 경로는 직선이 아니다
+//   (주변에 부딪힐 것이 없는 빈 공간에서만 쓴다). 관절 변화량을 먼저 출력하고,
+//   한 관절이라도 --max-joint-delta 를 넘으면 움직이지 않는다.
+//
 // 안전 장치:
 //   - 한 번에 --max-step mm, --max-rot deg 이하만 움직인다.
 //   - 기본은 기준 자세(--anchor, 기본 scan_bottom)의 --box-x/-y/-z 범위로 제한한다.
@@ -186,6 +191,34 @@ class NudgeTool {
     session.Exit(step());
   }
 
+  // 목표로 간다. --joint 면 가장 가까운 관절 해로 관절 이동, 아니면 직선 이동.
+  // confirm=false 면 관절 변화량만 출력하고 움직이지 않는다 (--joint 일 때만 의미가 있다).
+  bool Go(fr5::MotionController& motion, const DescPose& target, int vel, bool confirm) {
+    if (!cli_.Flag("joint")) return !confirm || motion.MoveLinearTo(target, vel);
+    fr5::TaughtPose now, goal;
+    if (!motion.ReadCurrent(now)) return false;
+    if (!motion.SolveIkNearCurrent(target, goal)) {
+      std::cerr << "[오류] 목표 위치에 역운동학 해가 없습니다. 움직이지 않았습니다.\n";
+      return false;
+    }
+    goal.name = "nudge_joint";
+    const double max_delta = ToDouble(cli_, "max-joint-delta");
+    double worst = 0;
+    std::cout << std::fixed << std::setprecision(2) << "관절 이동 계획 [deg]:\n";
+    for (int i = 0; i < 6; ++i) {
+      const double d = goal.joints.jPos[i] - now.joints.jPos[i];
+      worst = std::max(worst, std::fabs(d));
+      std::cout << "  J" << i + 1 << std::setw(10) << now.joints.jPos[i] << " → " << std::setw(10)
+                << goal.joints.jPos[i] << "  (" << std::showpos << d << std::noshowpos << ")\n";
+    }
+    if (worst > max_delta) {
+      std::cerr << "[오류] 관절 변화량 " << worst << " deg 가 --max-joint-delta(" << max_delta
+                << ")를 넘습니다. 다른 자세 해일 수 있어 움직이지 않았습니다.\n";
+      return false;
+    }
+    return !confirm || motion.MoveTo(goal, vel);
+  }
+
   // 절대 위치로 이동한다. 안 준 값은 지금 값을 유지한다.
   int RunTo() {
     const int vel = cli_.GetInt("vel"), vel_max = cli_.GetInt("vel-max");
@@ -229,11 +262,12 @@ class NudgeTool {
     }
     std::cout << "역운동학 해: " << (motion.HasIkSolution(target) ? "있음" : "없음 (닿지 않는 위치)") << "\n";
     if (!cli_.Flag("confirm-motion")) {
+      if (cli_.Flag("joint") && !Go(motion, target, vel, false)) return 1;
       std::cerr << "[안내] 계획만 출력했습니다. 움직이려면 --confirm-motion 을 붙이세요.\n";
       return 2;
     }
     if (cli_.Flag("auto-mode") && !motion.SwitchToAutoMode()) return 1;
-    if (!motion.MoveLinearTo(target, vel)) return 1;
+    if (!Go(motion, target, vel, true)) return 1;
     fr5::TaughtPose after;
     if (motion.ReadCurrent(after)) {
       std::cout << "도착. 현재 자세:\n";
@@ -285,6 +319,7 @@ class NudgeTool {
       }
     }
     if (!cli_.Flag("confirm-motion")) {
+      if (cli_.Flag("joint") && !Go(motion, target, vel, false)) return 1;
       std::cerr << "[안내] 계획만 출력했습니다. 움직이려면 --confirm-motion 을 붙이세요.\n";
       return 2;
     }
@@ -301,7 +336,7 @@ class NudgeTool {
       if (!motion.SetGlobalSpeed(g)) return 1;
       std::cout << "전체 속도 배율을 " << g << " % 로 바꿨습니다.\n";
     }
-    if (!motion.MoveLinearTo(target, vel)) return 1;
+    if (!Go(motion, target, vel, true)) return 1;
     fr5::TaughtPose after;
     if (motion.ReadCurrent(after)) {
       std::cout << "도착. 현재 자세:\n";
@@ -343,6 +378,8 @@ FR5_TOOL_MAIN(nudge_tool) {
       .AddValue("box-x", "기준 자세에서 x 허용 범위 ± [mm]", "", "60")
       .AddValue("box-y", "기준 자세에서 y 허용 범위 ± [mm]", "", "100")
       .AddValue("box-z", "기준 자세에서 z 허용 범위 ± [mm]", "", "40")
+      .AddValue("max-joint-delta", "--joint: 한 관절이 돌 수 있는 최대 각도 [deg]", "", "60")
+      .AddFlag("joint", "to/move: 직선 대신 관절 이동(MoveJ)으로 간다 (관절 변화 최소, 경로는 직선 아님)")
       .AddFlag("no-anchor-limit", "move: 기준 자세의 XYZ 허용 범위 검사를 생략한다")
       .AddFlag("confirm-motion", "이동을 실제로 실행한다")
       .AddFlag("auto-mode", "이동 전에 오류를 지우고 자동 모드로 바꾼다")

@@ -37,6 +37,10 @@ class MotionController {
   // 현재 관절을 기준으로 목표 TCP 에 역운동학 해가 있는지 본다 (움직이지 않는다).
   bool HasIkSolution(const DescPose& target_tcp);
 
+  // 현재 관절에 가장 가까운 역운동학 해를 구한다 (움직이지 않는다). 해가 없으면 false.
+  // out.tcp 에는 target_tcp, out.joints 에는 그 해가 들어간다. 관절 이동(MoveTo)에 그대로 넘길 수 있다.
+  bool SolveIkNearCurrent(const DescPose& target_tcp, TaughtPose& out);
+
   // TCP 를 목표 위치·자세(작업 좌표계 기준)로 직선 이동한다. 작은 보정 이동용이다.
   // 현재 관절에서 역운동학 해가 없으면 움직이지 않는다.
   bool MoveLinearTo(const DescPose& target_tcp, int vel_percent);

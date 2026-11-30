@@ -209,6 +209,8 @@ ROS와 무관한 Python 라이브러리(`gesture/hand_gesture`)는 `glr_` 접두
 | `/state_event` | `StateEvent` | 상태 머신 → rosbag |
 | `/robot_status` | `RobotStatus` | 상태 머신 → rosbag |
 | `/perception_stats` | `PerceptionStats` | YOLO·손동작 → rosbag |
+| `/packing_status` | `PackingStatus` | 패킹 도구 → 상태 머신 |
+| `/packing/report` | `std_msgs/String` (JSON) | 패킹 도구 → Unity·대시보드 (보여 주기만 함) |
 
 | 구분 | 규칙 | 예시 |
 |---|---|---|
