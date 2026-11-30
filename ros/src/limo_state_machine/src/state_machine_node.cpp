@@ -5,6 +5,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 
@@ -12,6 +13,9 @@
 #include <limo_msgs/msg/station_marker.hpp>
 #include <limo_msgs/msg/handover_event.hpp>
 #include <limo_msgs/msg/suction_status.hpp>
+
+#include "pause_gate.hpp"
+#include "state_event_json.hpp"
 
 using namespace std::chrono_literals;
 
@@ -23,6 +27,9 @@ using namespace std::chrono_literals;
 // 하역을 마치면(status=DONE) 후진을 시작한다. /start_drive(std_msgs/Bool)는 이제 수동
 // 정지(false → IDLE) 용도로만 남아 있다.
 // YOLO 기반 정지(사람/장애물)는 다음 단계다. /cmd_vel은 이 노드만 발행한다(계획안 원칙).
+// 대시보드 알림: 출발(DRIVING)과 도착(ARRIVED)을 /state_event 로 보낸다. 주행 판단에는 쓰지 않는다.
+// 작업자 정지: /operator_command 의 PAUSE 는 바로 속도 0 을 내고 상태·거리를 그대로 기억한다. RESUME 이면
+// 멈춘 곳부터 이어 간다 (pause_gate.hpp). 네트워크를 거치므로 비상정지를 대신하지 않는다.
 class StateMachineNode : public rclcpp::Node
 {
 public:
@@ -96,6 +103,7 @@ public:
     reverse_max_overshoot_m_ = get_parameter("reverse_max_overshoot_m").as_double();
 
     cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", rclcpp::QoS(1));
+    state_event_pub_ = create_publisher<std_msgs::msg::String>("/state_event", rclcpp::QoS(10));
 
     rclcpp::QoS best_effort_qos(1);
     best_effort_qos.best_effort();
@@ -124,6 +132,10 @@ public:
       "/start_drive", rclcpp::QoS(10),
       std::bind(&StateMachineNode::start_drive_callback, this, std::placeholders::_1));
 
+    operator_command_sub_ = create_subscription<std_msgs::msg::String>(
+      "/operator_command", rclcpp::QoS(10),
+      std::bind(&StateMachineNode::operator_command_callback, this, std::placeholders::_1));
+
     // 계획안 부록 A: /cmd_vel은 상태 머신이 20Hz로 발행한다.
     timer_ = create_wall_timer(50ms, std::bind(&StateMachineNode::control_loop, this));
 
@@ -131,6 +143,52 @@ public:
   }
 
 private:
+  void publish_state_event(const std::string & data)
+  {
+    std_msgs::msg::String msg;
+    msg.data = data;
+    state_event_pub_->publish(msg);
+  }
+
+  void announce(limo_state_machine::Announce what)
+  {
+    if (what == limo_state_machine::Announce::PAUSED) {
+      publish_state_event(limo_state_machine::state_event_json("OPERATOR_PAUSE"));
+    } else if (what == limo_state_machine::Announce::RESUMED) {
+      publish_state_event(limo_state_machine::state_event_json("OPERATOR_RESUME"));
+    }
+  }
+
+  bool line_error_fresh()
+  {
+    return have_line_error_ && (now() - last_line_error_time_).seconds() <= input_watchdog_sec_;
+  }
+
+  void operator_command_callback(const std_msgs::msg::String::ConstSharedPtr msg)
+  {
+    const bool moving = state_ == State::DRIVING || state_ == State::REVERSING;
+    if (msg->data == "PAUSE") {
+      const auto what = pause_gate_.pause(state_ != State::IDLE, moving);
+      if (pause_gate_.held()) {
+        cmd_vel_pub_->publish(geometry_msgs::msg::Twist());  // 다음 주기를 기다리지 않고 바로 멈춘다
+        RCLCPP_INFO(get_logger(), "작업자 정지");
+      }
+      announce(what);
+    } else if (msg->data == "RESUME" && pause_gate_.held()) {
+      // 눈(라인)이나 위치(odom) 입력이 없는 채로 이어 가면 바로 IDLE 로 떨어져 멈춘 곳을 잃는다.
+      const bool ready =
+        state_ == State::DRIVING ? line_error_fresh() :
+        state_ == State::REVERSING ? (!reverse_use_odom_ || odom_fresh()) : true;
+      announce(pause_gate_.resume(ready));
+      if (ready) {
+        line_lost_since_.reset();  // 멈춰 있던 시간은 라인 유실 시간에 넣지 않는다
+        RCLCPP_INFO(get_logger(), "작업자 재개");
+      } else {
+        RCLCPP_WARN(get_logger(), "재개 보류 — 주행 입력(line_error 또는 odom)이 끊겨 있음");
+      }
+    }
+  }
+
   void line_error_callback(const limo_msgs::msg::LineError::ConstSharedPtr msg)
   {
     last_line_error_ = *msg;
@@ -175,6 +233,7 @@ private:
     if (msg->event == limo_msgs::msg::HandoverEvent::HANDED_OVER && state_ == State::IDLE) {
       state_ = State::DRIVING;
       traveled_distance_m_ = 0.0;
+      publish_state_event(limo_state_machine::state_event_json("DRIVING"));
       if (odom_fresh()) {
         start_pose_ = last_odom_;
         RCLCPP_INFO(
@@ -196,6 +255,7 @@ private:
     if (msg->status == limo_msgs::msg::SuctionStatus::DONE && state_ == State::DOCKED) {
       state_ = State::REVERSING;
       reversed_distance_m_ = 0.0;
+      announce(pause_gate_.wants_to_move());
       reverse_use_odom_ = start_pose_.has_value() && odom_fresh();
       if (reverse_use_odom_) {
         RCLCPP_INFO(
@@ -215,6 +275,7 @@ private:
     // 이 토픽은 이제 수동 정지 훅으로만 쓴다: false를 받으면 바로 IDLE로 멈춘다.
     if (!msg->data && state_ != State::IDLE) {
       state_ = State::IDLE;
+      pause_gate_.clear();
       RCLCPP_INFO(get_logger(), "stop signal received, state=IDLE");
     }
   }
@@ -256,6 +317,12 @@ private:
 
     // 시작 상태는 정지. 정지 조건은 항상 마지막에 덮어써서 주행 명령을 이긴다.
     geometry_msgs::msg::Twist cmd;  // 기본값: 정지(0,0)
+
+    // 작업자 정지: 속도 0 만 내고 판정·거리 적산을 모두 쉰다.
+    if (pause_gate_.held()) {
+      cmd_vel_pub_->publish(cmd);
+      return;
+    }
 
     if (state_ == State::REVERSING) {
       // 후진 중에는 line_error/station을 보지 않고 직진만 한다 — 카메라가 전방을 보므로
@@ -384,6 +451,9 @@ private:
           last_station_.x, marker_yaw_error(), traveled_distance_m_);
         state_ = State::DOCKED;
         cmd = geometry_msgs::msg::Twist();
+        // 정지 오차는 마커 기준 좌우 어긋남이다. 마커까지의 거리(y)는 일부러 두는 간격이라 오차가 아니다.
+        publish_state_event(
+          limo_state_machine::state_event_json("ARRIVED", std::abs(last_station_.x)));
       }
     }
 
@@ -433,6 +503,7 @@ private:
 
   enum class State { IDLE, DRIVING, DOCKED, REVERSING };
   State state_ = State::IDLE;
+  limo_state_machine::PauseGate pause_gate_;
   double traveled_distance_m_ = 0.0;
   double reversed_distance_m_ = 0.0;
 
@@ -444,12 +515,14 @@ private:
   std::optional<rclcpp::Time> line_lost_since_;
 
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr state_event_pub_;
   rclcpp::Subscription<limo_msgs::msg::LineError>::SharedPtr line_error_sub_;
   rclcpp::Subscription<limo_msgs::msg::StationMarker>::SharedPtr station_sub_;
   rclcpp::Subscription<limo_msgs::msg::HandoverEvent>::SharedPtr handover_event_sub_;
   rclcpp::Subscription<limo_msgs::msg::SuctionStatus>::SharedPtr suction_status_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr start_drive_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr operator_command_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

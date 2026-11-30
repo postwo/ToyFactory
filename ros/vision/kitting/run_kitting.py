@@ -41,6 +41,10 @@
   --card [--no-wait] [--wait-timeout 1800]             (카드 읽기 → 이번 꼬치 → LIMO 돌아오면 나머지 꼬치)
   --cycle2                                             (card_state.json 의 나머지 꼬치. 빈 박스가 돌아온 뒤)
 기록: results/kitting/run_<시각>/ (칸 사진, log.json) + FR5 실행 로그 runs/<실행>/fr5_log/
+대시보드 알림: 실제로 움직일 때만 /state_event 를 도메인 1(GLR_STATE_DOMAIN)로 보낸다 (state_event.py).
+작업자 명령: 재료 사이에서 대시보드의 정지·재개를 따른다 (operator_gate.py). --wait-start 를 주면 대시보드의
+시작 버튼을 받은 뒤에 움직인다 (사람은 이때도 비상정지 버튼을 들고 옆에 있어야 한다).
+--immediate-pause 를 주면 팔이 움직이는 중에도 바로 멈추고 이어 간다 (pause_switch.py, C++ 도구를 다시 빌드해야 함).
 """
 from __future__ import annotations
 
@@ -64,6 +68,9 @@ import kitbox_slots as K  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
 import runlog  # noqa: E402
+import state_event as SE  # noqa: E402
+from operator_gate import OperatorGate  # noqa: E402
+from pause_switch import PauseSwitch  # noqa: E402
 from handeye import HandEye  # noqa: E402
 from settings import VisionSettings  # noqa: E402
 from taught_poses import TaughtPoses  # noqa: E402
@@ -602,7 +609,12 @@ def wait_limo_return(logdir: Path, timeout_s: float) -> None:
     raise Stop(f"{timeout_s / 60:.0f} 분 안에 빈 키트박스가 돌아오지 않았습니다. 나중에 --cycle2 로 이어서 하세요.", "LIMO_NOT_RETURNED")
 
 
-def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, title: str) -> None:
+def operator_gate() -> OperatorGate:
+    return OperatorGate(SE.receiver(), SE.emit)
+
+
+def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, title: str,
+              gate: OperatorGate) -> None:
     """키트박스 칸 찾기 → 재료마다 집기·옮기기·넣기. 팔은 scan_kitbox_r 에서 끝난다."""
     last = first + len(items) - 1
     if first == 1:
@@ -614,6 +626,11 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
     slots = find_slots(logdir, True)
     step(stage="slots", slots=slots)
     for n, item in enumerate(items, first):
+        if gate.checkpoint():      # 멈춰 있는 동안 박스가 밀렸을 수 있어 다시 찾는다 (팔은 빈손, scan_kitbox_r)
+            if not near_pose(KIT_POSE):
+                raise Stop(f"정지해 있는 동안 팔이 {KIT_POSE} 에서 벗어났습니다.", "ARM_MOVED_WHILE_PAUSED")
+            slots = find_slots(logdir, True)
+            step(stage="slots", slots=slots, after="pause")
         runlog.set_item(item)
         print(f"\n[{title} {n}/{last}] {item} → {n}번 칸")
         goto(WORK_POSE, "scan")
@@ -632,6 +649,7 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
         place(item, n, slots[n - 1])
         save_anchor(n, slots[n - 1])
         step(stage="placed", item=item, slot=n)
+        SE.emit("ITEM_PACKED", fruit=item)
         print(f"  {item} → {n}번 칸 완료")
         if n < last:            # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
             print(f"  칸 위치 다시 찾기 ({KIT_POSE}, 빈손)")
@@ -641,6 +659,8 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
             slots = new
             step(stage="slots", slots=slots, next_slot_moved_mm=round(moved, 1))
     runlog.set_item(None)
+    if last == 5:
+        SE.emit("KITTING_DONE")
 
 
 def ask_stop_reason() -> None:
@@ -678,6 +698,10 @@ def main() -> None:
     ap.add_argument("--wait-timeout", type=float, default=1800.0, help="--card: LIMO 를 기다리는 최대 시간 [s]")
     ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구를 매번 따로 실행한다 (느림)")
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
+    ap.add_argument("--wait-start", action="store_true", help="대시보드의 시작 버튼을 받은 뒤에 움직인다")
+    ap.add_argument("--start-timeout", type=float, default=600.0, help="--wait-start: 기다리는 최대 시간 [s]")
+    ap.add_argument("--immediate-pause", action="store_true",
+                    help="움직이는 중에도 대시보드 정지·재개를 따른다 (FR5 상주 서버 필요, 실물 확인 전 기능)")
     a = ap.parse_args()
     if a.card and a.cycle2:
         ap.error("--card 와 --cycle2 는 같이 쓰지 않는다")
@@ -704,6 +728,7 @@ def main() -> None:
     logdir.mkdir(parents=True, exist_ok=True)
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
+    switch = None
     # FR5 상주 서버: 접속 한 번으로 이 실행 내내 도구를 부른다 (LIMO 기다리는 동안도 켜 둔다. 2026-11-29 사용자 결정).
     # 켜지 못하면 도구를 따로 실행한다 (느리지만 같은 동작). --no-server 로 끌 수 있다.
     server = None if a.no_server else FR.Server(logdir / "fr5_server.log")
@@ -761,26 +786,52 @@ def main() -> None:
             return
 
         what = "카드 키팅" if a.card else "키팅 나중 꼬치 (--cycle2)" if a.cycle2 else "키팅"
+        SE.start()
+        gate = operator_gate()
+        if a.wait_start:
+            if not gate.available:
+                raise Stop("대시보드 명령을 받을 수 없어 시작을 기다릴 수 없습니다.", "NO_COMMAND_CHANNEL")
+            print(f"\n대시보드의 시작 버튼을 기다립니다 (최대 {a.start_timeout / 60:.0f} 분). 비상정지 버튼을 들고 계세요.")
+            if not gate.wait_start(a.start_timeout):
+                raise Stop("시작 명령이 오지 않았습니다.", "START_TIMEOUT")
+            # 기다리는 동안 사람이 팔을 옮겼을 수 있다.
+            at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
+            if not (at_kit or at_work):
+                raise Stop(f"팔이 {KIT_POSE} 나 {WORK_POSE} 에 있어야 시작합니다.", "ARM_NOT_AT_START")
+        if a.immediate_pause:
+            if not os.environ.get("FR5_SERVER_SOCK"):
+                raise Stop("즉시 정지는 FR5 상주 서버가 있어야 합니다 (--no-server 없이).", "PAUSE_NEEDS_SERVER")
+            if SE.receiver() is None:
+                raise Stop("대시보드 명령을 받을 수 없어 즉시 정지를 켤 수 없습니다.", "NO_COMMAND_CHANNEL")
+            switch = gate = PauseSwitch((logdir / "pause").resolve(), SE.receiver(), SE.emit)
+            switch.start()
+            os.environ["FR5_PAUSE_FILE"] = str(switch.path)
         fr5_run("start", "kitting", "--auto", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
         started = True
+        if a.cycle2:
+            SE.set_round(2)          # 이어서 하는 것이라 시작 사건은 보내지 않는다
+        else:
+            SE.emit("OPERATOR_START")
         done_items = []
         if a.card:
             if at_kit:
                 goto(WORK_POSE, "move")
             cs = read_card_cycle(logdir)
             step(stage="card", **{k: cs.get(k) for k in ("card_id", "skewer", "fruits", "other_fruits")})
+            SE.emit("CARD_PARSED")
             items = cs["fruits"]
-            run_cycle(items, 1, logdir, step, False, f"꼬치 {cs['skewer']}")
+            run_cycle(items, 1, logdir, step, False, f"꼬치 {cs['skewer']}", gate)
             update_card_state(cycle1_done=True)
             done_items += items
             if not a.no_wait:
                 check_items(cs["other_fruits"], "나중 꼬치")
                 wait_limo_return(logdir, a.wait_timeout)
-                run_cycle(cs["other_fruits"], 1, logdir, step, True, "나중 꼬치")
+                SE.set_round(2)
+                run_cycle(cs["other_fruits"], 1, logdir, step, True, "나중 꼬치", gate)
                 update_card_state(cycle2_done=True)
                 done_items += cs["other_fruits"]
         else:
-            run_cycle(items, first, logdir, step, at_kit, "나중 꼬치" if a.cycle2 else "키팅")
+            run_cycle(items, first, logdir, step, at_kit, "나중 꼬치" if a.cycle2 else "키팅", gate)
             if a.cycle2:
                 update_card_state(cycle2_done=True)
             done_items += items
@@ -804,6 +855,10 @@ def main() -> None:
             fr5_run("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
         sys.exit(130)
     finally:
+        if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
+            switch.close()
+            os.environ.pop("FR5_PAUSE_FILE", None)
+        SE.stop()
         if server:
             server.stop()
         step(stage="end", result=log["result"])
