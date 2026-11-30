@@ -37,4 +37,10 @@ struct Report {
 // 유한하지 않은 값(NaN·inf)도 null 로 나간다.
 std::string to_json(const Report& report);
 
+// 정렬을 시작할 때의 보고. 뚜껑 정렬이면 집으러 가는 중, 박스 정렬이면 덮으러 가는 중이다.
+Report align_start_report(bool lid_target);
+
+// 그리퍼 상태가 "물체 잡음"(2)일 때만 보고를 만든다.
+std::optional<Report> gripped_report(int gripper_state);
+
 }  // namespace packing
