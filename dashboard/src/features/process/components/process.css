@@ -3,9 +3,9 @@
   --p-ink: #1b1b19; --p-ink-2: #5e5c55; --p-card: #f4f3ee; --p-line: #cfcdc4; --p-sunk: #dedcd4;
   --p-fr5: #2c5a86; --p-limo: #8a6d12; --p-system: #5e5c55;
   --p-warn: #b07a00; --p-fail: #b4440e; --p-person: #c46a12;
-  display: flex; flex-direction: column; gap: 12px; color: var(--p-ink);
+  display: flex; flex-direction: column; gap: 8px; color: var(--p-ink);
 }
-.p-card { background: var(--p-card); border: 1px solid var(--p-line); padding: 12px 16px; }
+.p-card { background: var(--p-card); border: 1px solid var(--p-line); padding: 8px 14px; }
 
 .p-top { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
 .p-ident { display: flex; flex-direction: column; gap: 2px; }
@@ -33,7 +33,7 @@
 .p-notices li { padding: 8px 14px; font-size: 14px; font-weight: 600; border: 1px solid var(--p-line); background: var(--p-card); }
 .p-notices li.alert { border: 2px solid var(--p-fail); background: #f6d7cc; color: #5a1a08; }
 
-.p-steps-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.p-steps-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; }
 .p-legend { display: flex; gap: 14px; font-size: 12px; color: var(--p-ink-2); }
 .p-legend span { display: flex; align-items: center; gap: 6px; }
 .p-legend i { width: 10px; height: 10px; background: var(--owner); }
@@ -42,7 +42,7 @@
 .owner-system { --owner: var(--p-system); }
 .p-steps-scroll { overflow-x: auto; }
 .p-steps ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(84px, 1fr)); gap: 4px; min-width: 1010px; }
-.p-steps li { display: flex; flex-direction: column; gap: 6px; }
+.p-steps li { display: flex; flex-direction: column; gap: 2px; }
 .p-steps li > i { height: 6px; background: var(--p-sunk); }
 .p-step-name { font-size: 13px; color: var(--p-ink-2); }
 .p-step-name em { font-family: var(--mono); font-style: normal; }
@@ -56,7 +56,7 @@
 .p-steps li.is-current > i { height: 10px; background: var(--mark); }
 .p-steps li.is-current .p-step-name { font-weight: 700; color: var(--mark); }
 
-.p-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 16px 20px; background: var(--bg); color: var(--fg); }
+.p-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 16px; background: var(--bg); color: var(--fg); }
 .p-banner.kind-idle { --bg: #dcdad2; --fg: #1b1b19; }
 .p-banner.kind-running { --bg: #2c5a86; --fg: #fff; }
 .p-banner.kind-warn { --bg: #f3e3bf; --fg: #3d2a00; }
@@ -64,15 +64,15 @@
 .p-banner.kind-person { --bg: #e9a04f; --fg: #2a1600; }
 .p-banner.kind-estop { --bg: #b4440e; --fg: #fff; }
 .p-banner.kind-done { --bg: #2f6b3a; --fg: #fff; }
-.p-banner-main { flex: 999 1 420px; display: flex; flex-direction: column; gap: 4px; }
+.p-banner-main { flex: 999 1 420px; display: flex; flex-direction: column; gap: 1px; }
 .p-banner-main > span { font-size: 12px; opacity: .85; }
-.p-banner h2 { display: block; margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2; }
+.p-banner h2 { display: block; margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; }
 .p-banner code { font-size: 13px; opacity: .9; }
-.p-banner p { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+.p-banner p { margin: 2px 0 0; font-size: 15px; font-weight: 600; }
 .p-voice { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; }
 .p-voice svg { flex: none; }
 
-.p-task { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 12px 16px; background: var(--p-card); border: 1px solid var(--p-line); }
+.p-task { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; background: var(--p-card); border: 1px solid var(--p-line); }
 .p-task.active { background: #fff3c4; border: 2px solid var(--p-warn); }
 .p-badge { font-size: 12px; font-weight: 700; padding: 4px 10px; background: var(--p-sunk); color: var(--p-ink-2); }
 .p-task.active .p-badge { background: var(--p-ink); color: #fff; }
@@ -131,7 +131,10 @@
 .p-tl-axis small:first-child { transform: none; }
 .p-tl-axis small:last-child { transform: translateX(-100%); }
 .p-tl-lane { height: 30px; background: #ecebe5; }
-.p-tl-block { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; font-family: var(--mono); font-size: 11px; color: #fff; background: var(--owner); border-right: 1px solid #ecebe5; }
+.p-tl-block { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; font-family: var(--mono); font-size: 10px; color: #fff; background: var(--owner); border-right: 1px solid #ecebe5; }
+/* 좁은 칸에서 숫자가 잘리면 다른 시간으로 읽히므로, 다 들어가지 않으면 숨깁니다. */
+.p-tl-block { container-type: inline-size; white-space: nowrap; }
+@container (max-width: 27px) { .p-tl-block > span { display: none; } }
 .p-tl-block.is-current { border: 2px solid var(--p-ink); }
 .p-tl-block.is-predicted { color: var(--owner); background: transparent; border: 1px dashed var(--owner); }
 .p-tl-round { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--p-ink); }
@@ -190,3 +193,8 @@
 .p-rows b.result-pass { background: #dcebdd; color: #1f4f28; }
 .p-rows b.result-retry { background: #f3e3bf; color: #5a3d00; }
 .p-rows b.result-fail { background: #f6d7cc; color: #7a1f0a; }
+
+/* 넓은 화면에서는 타임라인과 동기화를 같은 줄에 반씩 둡니다. */
+@media (min-width: 1400px) {
+  .p-engineer > .p-timeline, .p-engineer > .p-twin { grid-column: auto; align-self: stretch; }
+}

@@ -1,8 +1,8 @@
 .wrap {
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 14px 28px;
-  display: flex; flex-direction: column; gap: 12px;
+  padding-block: 8px 20px;
+  display: flex; flex-direction: column; gap: 8px;
 }
 
 .foot { font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

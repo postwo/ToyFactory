@@ -27,7 +27,7 @@ describe('recordTimeline', () => {
   it('단계가 바뀔 때만 막대를 나눈다', () => {
     const record = play([0, 'OPERATOR_START'], [10, 'CARD_PARSED'], [20, 'ITEM_PACKED'], [50, 'KITTING_DONE'])!;
 
-    expect(brief(record)).toEqual([[1, 2, 0, 10], [1, 3, 10, 50], [1, 4, 50, null]]);
+    expect(brief(record)).toEqual([[1, 2, 0, 10], [1, 3, 10, 20], [1, 4, 20, 50], [1, 5, 50, null]]);
     expect(record.partial).toBe(false);
   });
 
@@ -65,7 +65,7 @@ describe('layoutTimeline', () => {
   it('담당에 따라 두 줄로 나눈다', () => {
     const { lanes } = layoutTimeline(twoRounds, 320_000);
 
-    expect(lanes.fr5.filter((block) => block.status !== 'predicted').map((block) => block.step)).toEqual([2, 3, 4, 3]);
+    expect(lanes.fr5.filter((block) => block.status !== 'predicted').map((block) => block.step)).toEqual([2, 3, 5, 3]);
     expect(lanes.limo.filter((block) => block.status !== 'predicted').map((block) => block.step)).toEqual([6, 7]);
   });
 
@@ -74,9 +74,9 @@ describe('layoutTimeline', () => {
     const ahead = [...lanes.fr5, ...lanes.limo].filter((block) => block.status === 'predicted');
 
     expect(round2AtS).toBe(300);
-    // 지금 3단계는 1라운드에 160초 → 460초에 끝난다고 보고 4, 6, 7 을 잇는다.
+    // 지금 3단계는 1라운드에 160초 → 460초에 끝난다고 보고 5, 6, 7 을 잇는다.
     expect(ahead.map(({ step, startS, endS }) => [step, startS, endS])).toEqual([
-      [4, 460, 490], [6, 490, 550], [7, 550, 590],
+      [5, 460, 490], [6, 490, 550], [7, 550, 590],
     ]);
   });
 

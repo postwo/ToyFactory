@@ -50,7 +50,7 @@ const NO_TASK: TaskView = {
 const task = (title: string, detail: string, action: TaskAction | null = null): TaskView => ({ active: true, title, detail, action });
 
 const STEP_BANNERS: Partial<Readonly<Record<StepNo, { readonly title?: string; readonly voice: string }>>> = {
-  4: { title: '4. 패킹 — 뚜껑 덮고 틈·기울기 검사', voice: '박스를 포장하고 있습니다' },
+  5: { title: '5. 패킹 — 뚜껑 덮고 틈·기울기 검사', voice: '박스를 포장하고 있습니다' },
   10: { voice: '꼬챙이에 꽂고 있습니다' },
 };
 
@@ -124,7 +124,7 @@ function packRetry(state: ProcessState): ProcessView {
   const count = retry === undefined ? '' : ` · 재시도 ${retry}/${PACK_RETRY_LIMIT}`;
   return {
     banner: {
-      kind: 'warn', title: '4. 패킹 — 틈 기준 초과, 다시 덮는 중', code: `PACK_RETRY · ${gapText(state)}${count}`,
+      kind: 'warn', title: '5. 패킹 — 틈 기준 초과, 다시 덮는 중', code: `PACK_RETRY · ${gapText(state)}${count}`,
       next: `자동으로 다시 덮고 재검사합니다. ${PACK_RETRY_LIMIT}번 실패하면 작업자 확인을 요청합니다.`, voice: '뚜껑을 다시 덮습니다',
     },
     task: {

@@ -10,7 +10,6 @@ import { noticesFor } from './notices';
 import { useProcessServices } from './ProcessContext';
 import { StateBanner } from './StateBanner';
 import { StepBar } from './StepBar';
-import { TaskCard } from './TaskCard';
 import { elapsedText, TopBar } from './TopBar';
 import { useNow } from './useNow';
 import './process.css';
@@ -24,7 +23,7 @@ export interface ProcessHeaderProps {
   readonly tools?: ReactNode;
 }
 
-/** 항상 보이는 영역(명세 3-1): 상단 바 · 알림 · 12단계 · 상태 배너 · 작업자 할 일 */
+/** 항상 보이는 영역(명세 3-1): 상단 바 · 알림 · 12단계 · 상태 배너. 작업자 할 일은 본문에 둡니다(OperatorTask). */
 export function ProcessHeader({ compact = false, engineer, onEngineer, tools }: ProcessHeaderProps) {
   const { store, liveStore, commander, safety, motion, clock, demo } = useProcessServices();
   const { process } = useStore(store.snapshot);
@@ -64,7 +63,6 @@ export function ProcessHeader({ compact = false, engineer, onEngineer, tools }: 
         <>
           <StepBar cells={stepCells(process)} />
           <StateBanner banner={view.banner} replaying={replaying} />
-          <TaskCard task={view.task} command={command} onCommand={send} replaying={replaying} />
         </>
       )}
     </div>

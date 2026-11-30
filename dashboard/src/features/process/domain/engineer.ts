@@ -26,7 +26,8 @@ export function activeRule(state: ProcessState): number | null {
   if (state.mode === 'IDLE' || state.mode === 'DONE') return null;
   if (state.personStop) return 2;
   if (state.mode === 'PAUSED') return 3;
-  if (state.step === 5) return 4;
+  // LIMO 에 싣는 때는 패킹을 통과하고 출발하기 전입니다.
+  if (state.step === 5 && state.packPassed) return 4;
   if (state.step === 6) return 8;
   if (state.step === 7) return 6;
   return null;
@@ -42,7 +43,7 @@ export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   PACK_RETRY: '패킹 재시도',
   PACK_FAIL: '패킹 3회 실패',
   PACK_OK: '패킹 검사 통과',
-  LOADED: '적재 완료',
+  LOADED: 'LIMO 적재 완료',
   DRIVING: '자동 주행 시작',
   ARRIVED: '도착 정지',
   LID_OPEN: '뚜껑 열기 완료',
