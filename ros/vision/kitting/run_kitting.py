@@ -65,6 +65,7 @@ import numpy as np  # noqa: E402
 import face_check as FC  # noqa: E402
 import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
+import kitting_topics as KT  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
 import runlog  # noqa: E402
@@ -643,12 +644,12 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
             pick_flat(item)
         else:
             pick_ball(item)
-        step(stage="picked", item=item)
+        step(stage="picked", item=item, slot=n, title=title)
         goto(WORK_POSE, "carry")
         goto(KIT_POSE, "carry")
         place(item, n, slots[n - 1])
         save_anchor(n, slots[n - 1])
-        step(stage="placed", item=item, slot=n)
+        step(stage="placed", item=item, slot=n, title=title)
         SE.emit("ITEM_PACKED", fruit=item)
         print(f"  {item} → {n}번 칸 완료")
         if n < last:            # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
@@ -736,9 +737,16 @@ def main() -> None:
         print("FR5 서버 켜는 중")
         server.start()
 
+    # Unity 로 키팅 진행을 알리는 토픽 (실제로 움직일 때만. 이어서 할 때 앞 칸은 이미 찬 것으로 센다). 실패해도 키팅은 계속한다.
+    topics = KT.KittingTopics(enabled=confirm, prefilled=[] if (a.card or a.cycle2) else list(range(1, first)))
+
     def step(**kw):
         log["steps"].append({"t": time.strftime("%H:%M:%S"), **kw})
         (logdir / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1, default=float))
+        if kw.get("stage") == "picked":
+            topics.picked(kw["item"], kw.get("slot"), kw.get("title", ""))
+        elif kw.get("stage") == "placed":
+            topics.placed(kw["item"], kw["slot"], kw.get("title", ""))
 
     try:
         at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
@@ -861,6 +869,7 @@ def main() -> None:
         SE.stop()
         if server:
             server.stop()
+        topics.close()
         step(stage="end", result=log["result"])
 
 
