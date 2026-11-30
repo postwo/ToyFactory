@@ -40,6 +40,8 @@ topics:
   box_pose: /perception/box_pose
   lid_state: /perception/lid_state
   card_order: /perception/card_order
+  operator_command: /operator_command        # 대시보드의 작업자 명령 (std_msgs/String)
+  state_event: /state_event                  # 진행 사건 (std_msgs/String, JSON). 대시보드가 읽는다
 
 limo:
   # 스테이션 → 동작. depart: 출발(라인 주행), return: 도킹 지점에서 출발선으로 후진 복귀.
