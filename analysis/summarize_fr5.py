@@ -135,6 +135,16 @@ def summarize_vision(vision: list[dict]) -> dict:
     out: dict = {}
 
     cards = by_kind.get("card", [])
+    if cards and any(isinstance(c.get("result"), str) for c in cards):
+        # 실제 기록 (run_kitting.read_card_cycle): result "read" | "not_read", 카드·꼬치 재료는 detail 에
+        ok = [c for c in cards if c.get("result") == "read"]
+        d = (ok[-1] if ok else cards[-1]).get("detail") or {}
+        out["card"] = {"attempts": len(cards), "recognized": bool(ok), "card_id": d.get("card_id"),
+                       "skewer": d.get("skewer"), "fruits": d.get("fruits"), "other_fruits": d.get("other_fruits"),
+                       "method": d.get("method"), "confidence": ok[-1].get("score") if ok else None,
+                       "fail_reason": None if ok else d.get("reason"),
+                       "avg_latency_s": _r(statistics.mean(c.get("latency_s", 0) for c in cards))}
+        cards = []
     if cards:
         ok = [c for c in cards if (c.get("result") or {}).get("card_id")]
         best = max(cards, key=lambda c: (c.get("detail") or {}).get("inliers", 0))
@@ -180,6 +190,28 @@ def summarize_vision(vision: list[dict]) -> dict:
                       "found": sum(1 for b in boxes if not b.get("cause_code")),
                       "min_score": _r(min((b.get("score") or 0) for b in boxes))}
 
+    fails = []
+    for v in by_kind.get("tray_scan", []):
+        # 못 찾았거나 색이 애매했던 스캔: 찾던 재료와 그 재료에 가까웠던 덩어리 (1·2등 색 거리) 를 남긴다.
+        # 2026-11-29: 스타푸르트가 "키위 9.1 / 스타푸르트 9.6" 으로 빠졌는데 요약에 횟수만 있어 LLM 이 원인을 못 봤다.
+        if v.get("result") == "found" and not v.get("cause_code"):
+            continue
+        d = v.get("detail") or {}
+        target = v.get("item")
+        items = d.get("items") or []
+        sure = sorted({i.get("fruit") for i in items if i.get("status") == "ok" and i.get("fruit")})
+        near = [{k: i.get(k) for k in ("xy", "status", "best", "color_dist", "second", "second_dist", "hole")}
+                for i in items if target and target in (i.get("best"), i.get("second"), i.get("fruit"))]
+        fails.append({"t": v.get("t"), "item": target, "result": v.get("result"), "cause_code": v.get("cause_code"),
+                      "candidates": d.get("candidates"), "blobs_seen": len(items), "sure_elsewhere": sure,
+                      "near_target": near[:4]})
+    if fails:
+        out["tray_scan_problems"] = fails[-5:]
+    faces = by_kind.get("face", [])
+    if faces:
+        out["face"] = [{"item": f.get("item"), "verdict": f.get("result"), "cause_code": f.get("cause_code"),
+                        **{k: (f.get("detail") or {}).get(k) for k in ("grip_rz", "aspect", "edge_len_mm", "edge_pts", "segs")}}
+                       for f in faces]
     for kind in ("tray_scan", "tray_look", "orient", "kitbox"):
         rows = by_kind.get(kind, [])
         if rows:
@@ -213,7 +245,16 @@ def summarize_steps(events: list[dict], ignore: set[int] = frozenset()) -> dict:
     }
 
 
-def summarize_items(events: list[dict], vision: list[dict], ignore: set[int] = frozenset()) -> list[dict]:
+def is_auto_run(meta: dict, events: list[dict]) -> bool:
+    """프로그램(run_kitting)이 도구를 부른 자동 실행인지. meta.auto (2026-11-29 부터) 또는 시작 메모로 본다."""
+    if meta.get("auto"):
+        return True
+    start = next((e for e in events if e.get("step") == "task_start"), {})
+    return "run_kitting" in str((start.get("detail") or {}).get("note", ""))
+
+
+def summarize_items(events: list[dict], vision: list[dict], ignore: set[int] = frozenset(),
+                    auto: bool = False) -> list[dict]:
     """과일(사이클, 과일)마다 한 줄: 시도 횟수, 결과, 잡은 깊이, 운반 속도, 놓은 칸·높이, 사람 보정 등.
     ignore 는 실패로 세지 않을 이벤트 인덱스(정정된 메모, 확인 안 된 그리퍼 경고)."""
     tray_conf = {}
@@ -233,7 +274,7 @@ def summarize_items(events: list[dict], vision: list[dict], ignore: set[int] = f
             row["slot"] = e["slot"]
         d = e.get("detail") or {}
         step, action, tgt = e["step"], e.get("action"), e.get("target_tcp")
-        if e.get("tool") == "nudge_tool":  # 사람이 손으로 조금씩 옮긴 것
+        if e.get("tool") == "nudge_tool" and not auto:  # 사람이 직접 nudge_tool 로 조금씩 옮긴 것 (자동 실행은 아님)
             row.setdefault("manual_nudges", Counter())[step] += 1
         if step == "pick" and d.get("stage") == "hover":
             row["picks"] = row.get("picks", 0) + 1
@@ -380,13 +421,16 @@ def build_anomalies(s: dict) -> list[dict]:
         out.append({"metric": "fr5.controller.error_code", "value": ctrl})
     notes = [n for n in s.get("human_notes", []) if not n.get("superseded")]
     nudged = [i["item"] for i in items if i.get("manual_nudges")]
-    if notes or nudged or o.get("reason"):
+    # 자동 실행은 끝낼 때 이유를 프로그램이 적으므로 그것만으로는 사람 개입이 아니다
+    if notes or nudged or (o.get("reason") and not s.get("auto")):
         out.append({"metric": "fr5.human_intervention",
                     "value": {"notes": len(notes), "items_nudged_by_hand": nudged}})
     offset = [{"item": i["item"], "mm": i["vision_to_grasp_mm"]} for i in items
               if i.get("vision_to_grasp_mm") and math.hypot(*i["vision_to_grasp_mm"]) > RESCAN_SHIFT_MM]
-    if offset:
+    if offset and not s.get("auto"):   # 자동 실행의 차이는 설정된 보정(FR5_TRAY_PICK_OFFSET)이지 손 보정이 아니다
         out.append({"metric": "fr5.vision.hover_corrected_by_hand", "value": offset})
+    if o.get("motion_stopped_midway"):
+        out.append({"metric": "fr5.motion_stopped_midway", "value": o["motion_stopped_midway"]})
     if s.get("log", {}).get("bad_lines"):
         out.append({"metric": "fr5.log.bad_lines", "value": s["log"]["bad_lines"]})
     return out
@@ -400,7 +444,8 @@ def summarize_fr5(log: Fr5Log, run_name: str) -> dict:
     vision = [v for i, v in enumerate(log.vision) if i not in offline]
     end = next((e for e in reversed(ev) if e.get("step") == "task_end"), None)
     end_d = (end or {}).get("detail") or {}
-    items = summarize_items(ev, vision, sup | unconfirmed)
+    auto = is_auto_run(log.meta, ev)
+    items = summarize_items(ev, vision, sup | unconfirmed, auto)
     duration = max([r.get("t", 0.0) for r in ev + log.samples + log.vision], default=0.0)
     fails = [e for i, e in enumerate(ev)
              if e.get("result") == "fail" and e.get("step") != "task_end" and i not in sup | unconfirmed]
@@ -412,12 +457,22 @@ def summarize_fr5(log: Fr5Log, run_name: str) -> dict:
     }
     if end_d.get("reason"):
         outcome["reason"] = end_d["reason"]  # 사람이 끝낼 때 적은 한 줄 (개입 내용 포함)
+    sdk186 = [e for e in ev if e.get("cause_code") == "SDK_ERROR" and (e.get("detail") or {}).get("sdk_code") in (185, 186)]
+    if (sdk186 or outcome["stopped_by"] == "MOTION_STOPPED") and outcome["status"] != "done":
+        # MoveL/MoveJ 가 185·186 으로 끝나고 멈춘 실행: 사람이 비상정지를 눌렀거나 이동 중 멈춤 (2026-11-28·29 실측 모두 비상정지)
+        last = sdk186[-1] if sdk186 else {}
+        reason = [e for e in ev if e.get("step") == "note" and (e.get("detail") or {}).get("kind") == "estop_reason"]
+        outcome["motion_stopped_midway"] = {"step": last.get("step"), "item": last.get("item"),
+                                            "sdk_code": (last.get("detail") or {}).get("sdk_code"),
+                                            "estop_reason_by_human": _note_text(reason[-1]) if reason else None,
+                                            "note": "사람이 비상정지를 눌렀을 가능성이 크다 (사람 메모가 있으면 그것을 따른다)"}
     summary = {
         "run": run_name,
         "robot": "fr5",
         "task": log.meta.get("task"),
         "scenario": log.meta.get("scenario"),
         "source": log.meta.get("source"),
+        "auto": auto,   # 프로그램이 이어서 실행 (사람이 단계마다 도구를 부르지 않음)
         "duration_s": _r(duration),
         "timing": summarize_timing(ev, vision),
         "outcome": outcome,
@@ -437,6 +492,15 @@ def summarize_fr5(log: Fr5Log, run_name: str) -> dict:
     notes = human_notes(ev, sup)
     if notes:
         summary["human_notes"] = notes
+    waits = [e for e in ev if e.get("step") == "wait" and e.get("result") in ("ok", "fail")]
+    if waits:
+        summary["timing"]["limo_wait"] = [{"result": e.get("result"), "cause_code": e.get("cause_code"),
+                                           "waited_s": (e.get("detail") or {}).get("waited_s")} for e in waits]
+    anchored = [e.get("detail") or {} for e in ev if e.get("cause_code") == "KITBOX_FIT_ANCHORED"]
+    if anchored:
+        # 키트박스 칸 찾기가 흔들려 이미 넣은 칸 자리에 맞춰 보정한 양 (run_kitting.anchor_slots)
+        summary["kitbox_fit_corrections"] = [{k: a.get(k) for k in ("rot_deg", "max_shift_mm", "anchor_resid_mm", "anchors")}
+                                             for a in anchored]
     warnings = [{"t": ev[i]["t"], "item": ev[i].get("item"), "step": ev[i]["step"], "cause_code": ev[i]["cause_code"],
                  "why_not_failure": "작업이 멈추지 않고 다음 동작이 바로 성공함 (위치를 일찍 읽은 오판일 수 있음)"}
                 for i in sorted(unconfirmed)]

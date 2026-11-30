@@ -31,7 +31,7 @@ describe('저장된 분석 결과', () => {
   });
 
   it('모든 발견의 원인을 확신도 순으로 펼친다', () => {
-    expect(rankedCauses(DROP.analysis).map((c) => [c.rank, c.cause_code])).toEqual([[1, 'GRIP_TOO_SHALLOW'], [2, 'CARRY_SPEED_HIGH']]);
+    expect(rankedCauses(DROP.analysis!).map((c) => [c.rank, c.cause_code])).toEqual([[1, 'GRIP_TOO_SHALLOW'], [2, 'CARRY_SPEED_HIGH']]);
   });
 
   it('RunRecord 는 저장된 요약을 보여 주고, Claude 로 넘긴 실행은 esc 로 표시한다', () => {

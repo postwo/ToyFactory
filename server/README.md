@@ -52,7 +52,7 @@ analysis/ (로그 → 요약 → 프롬프트) ──POST /analyze──▶ AI �
 
 - **넘김 조건**: Ollama 실패(연결·시간 초과·형식)나 건너뜀, 1순위 원인 UNKNOWN, 근거 부족, 확신도 0.6 미만, 같은 시나리오가 같은 원인으로 2회 연속 실패.
 - **Claude Code**: 프롬프트만 표준 입력으로 받는다. 도구·MCP·설정 파일 없이 빈 임시 폴더에서 돌아 파일을 읽지 않는다. `ANTHROPIC_API_KEY` 를 지우고 실행해 구독으로만 쓴다.
-- **호출 한도**: 같은 시나리오는 30분에 한 번만 넘긴다. 실패한 호출도 한 번으로 센다. 기록은 `server/logs/ai_server_state.json` 에 남아 재시작해도 지킨다 (git 제외).
+- **호출 한도**: 같은 시나리오를 다시 넘기기까지 기다릴 시간 `claude_code.scenario_cooldown_s` (지금 0 = 제한 없음, 예전 기본값 1800 = 30분). 한도가 있을 때는 실패한 호출도 한 번으로 센다. 기록은 `server/logs/ai_server_state.json` 에 남아 재시작해도 지킨다 (git 제외).
 - 분석이 어떻게 실패해도 결과를 돌려주며 시나리오 판정은 바꾸지 않는다. 응답의 `source`(`ollama`·`claude_code`·`rules`), `escalation_reasons`, `attempts` 로 어느 단계가 왜 답했는지 본다.
 - LLM 호출은 한 번에 하나씩 처리한다. 대기가 `queue.max_waiting` 을 넘으면 429.
 
@@ -70,18 +70,22 @@ curl localhost:8001/health              # ollama_connected, ollama_model_ready, 
 python -m pytest
 ```
 
-분석 실행 (다른 셸. LIMO rosbag 은 ROS source 필요, FR5 로그는 필요 없음):
+분석 실행 (다른 셸). 분석 코드는 전용 venv `analysis/.venv` 를 쓴다 (`analysis/requirements.txt`: numpy·opencv·requests).
+대시보드 "다시 분석" 과 `fr5_run end` 의 자동 분석 백그라운드 작업도 이 venv 로 돈다 (설정 `analysis.worker_python`).
+LIMO rosbag 은 아직 ROS 가 필요해 ROS 를 source 한 시스템 파이썬으로 돌린다 (나중에 순수 파이썬 `rosbags` 로 바꿀 예정).
 
 ```bash
+python3 -m venv analysis/.venv && analysis/.venv/bin/pip install -r analysis/requirements.txt   # PC 마다 한 번
 export GLR_AI_TOKEN=<같은 토큰>          # GLR_AI_URL 기본값 http://127.0.0.1:8001
-python3 -m analysis.analyze runs/<실행 폴더> [시나리오 ID]   # 시나리오 ID 를 빼면 폴더 이름의 S3·S-08 등을 쓴다
+env -u PYTHONPATH analysis/.venv/bin/python -m analysis.analyze runs/<실행 폴더> [시나리오 ID]   # FR5
+python3 -m analysis.analyze runs/<실행 폴더> [시나리오 ID]   # LIMO (ROS source 한 셸). 시나리오 ID 를 빼면 폴더 이름의 S3 등
 ```
 
 - 실행 폴더에 `fr5_log/` 가 있으면 FR5 로그로 보고 `prompts/fr5_cause.md` 를 쓴다. 시나리오는 `meta.json` 의 값에
-  `/fr5` 를 붙인다(예: `S2/fr5`). LIMO 와 넘김 기록(최근 원인, 30분 한도)이 섞이지 않게 하려는 것이다.
+  `/fr5` 를 붙인다(예: `S2/fr5`). LIMO 와 넘김 기록(최근 원인, 호출 한도)이 섞이지 않게 하려는 것이다.
 - FR5 로그 형식과 가짜 로그: `analysis/fake_fr5_log.py`. 가짜 실행으로 흐름을 시험하려면
   `python3 -m analysis.fake_fr5_log runs` 후 `python3 -m analysis.analyze runs/fr5_sample_02`.
-- `analysis/` 시험: `env -u PYTHONPATH -u AMENT_PREFIX_PATH server/ai_server/.venv/bin/python -m pytest analysis/tests`
+- `analysis/` 시험: `env -u PYTHONPATH -u AMENT_PREFIX_PATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 analysis/.venv/bin/python -m pytest analysis/tests`
 
 | 경로 | 설명 |
 |---|---|

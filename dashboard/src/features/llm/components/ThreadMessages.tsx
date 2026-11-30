@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cx } from '../../../shared/lib/classNames';
 import { Bar, KeyValue, Markdown, StatusBadge, toneClass, type Tone } from '../../../shared/ui';
+import { formatTime } from '../model/time';
 import type { RootCause, ThreadMessage } from '../model/types';
 import { FixCard, StoredRunCards } from './StoredRunCards';
 import './ThreadMessages.css';
@@ -10,6 +11,8 @@ const AVATAR_LABEL: Readonly<Record<Avatar, string>> = { ollama: 'OL', claude: '
 const CONFIDENCE_MARK = 0.6;
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+/** 카드 오른쪽 위 설명 끝에 시각을 붙인다 */
+const withTime = (meta: string, at?: string) => (at ? `${meta} · ${formatTime(at)}` : meta);
 
 interface CardProps {
   readonly avatar: Avatar;
@@ -55,7 +58,7 @@ type Of<K extends ThreadMessage['kind']> = Extract<ThreadMessage, { kind: K }>;
 function AnalysisCard({ message }: { readonly message: Of<'analysis'> }) {
   const { result, validation } = message;
   return (
-    <Card avatar="ollama" tone="wait" title="Ollama 1차 분석" meta={`${message.model} · ${seconds(message.ms)} · analysis.json`}>
+    <Card avatar="ollama" tone="wait" title="Ollama 1차 분석" meta={withTime(`${message.model} · ${seconds(message.ms)} · analysis.json`, message.at)}>
       <p><b>현상</b> {result.phenomenon}</p>
       {result.root_causes.map((c) => <CauseLine key={c.rank} cause={c} />)}
       <p><b>확인 방법</b> {result.how_to_verify}</p>
@@ -73,7 +76,7 @@ function AnalysisCard({ message }: { readonly message: Of<'analysis'> }) {
 function ClaudeCard({ message, onDecide }: { readonly message: Of<'claude'>; readonly onDecide: (id: number, approve: boolean) => void }) {
   const { reply, decision } = message;
   return (
-    <Card avatar="claude" title="Claude Code 2차 진단" meta={`읽기 전용 · session ${reply.session ?? '—'} · ${seconds(message.ms)} · claude_analysis.md`}>
+    <Card avatar="claude" title="Claude Code 2차 진단" meta={withTime(`읽기 전용 · session ${reply.session ?? '—'} · ${seconds(message.ms)}`, message.at)}>
       <Markdown source={reply.md} />
       {decision && (
         <div className="approve">
@@ -93,7 +96,7 @@ function ThreadItem({ message, onDecide }: { readonly message: ThreadMessage; re
     case 'user':
       return (
         <div className="msg-user">
-          <span className="k">→ {message.to === 'claude' ? 'Claude Code' : 'Ollama'}</span>
+          <span className="k">→ {message.to === 'claude' ? 'Claude Code' : 'Ollama'}{message.at ? ` · ${formatTime(message.at)}` : ''}</span>
           {message.text}
         </div>
       );
@@ -103,7 +106,7 @@ function ThreadItem({ message, onDecide }: { readonly message: ThreadMessage; re
       return <AnalysisCard message={message} />;
     case 'ollama':
       return (
-        <Card avatar="ollama" title="Ollama" meta={`${message.model} · ${seconds(message.ms)}`}>
+        <Card avatar="ollama" title="Ollama" meta={withTime(`${message.model} · ${seconds(message.ms)}`, message.at)}>
           <Markdown source={message.markdown} />
         </Card>
       );

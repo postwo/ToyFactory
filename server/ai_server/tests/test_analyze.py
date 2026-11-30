@@ -32,11 +32,13 @@ class FakeOllama:
     def __init__(self, responses):
         self.responses = list(responses)
         self.calls = 0
+        self.requests = []   # 보낸 요청 본문 (사진·num_ctx 확인용)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": "qwen3.5:9b"}]})
         self.calls += 1
+        self.requests.append(json.loads(request.content))
         item = self.responses.pop(0) if self.responses else 500
         if isinstance(item, Exception):
             raise item
@@ -153,8 +155,10 @@ def test_claude_code_gets_same_prompt_without_tools_or_api_key(make_client, monk
 
 
 def test_same_scenario_claude_code_once_per_30min(make_client):
+    # 한도 기능 시험. 설정 기본값은 지금 0(제한 없음)이라 이 시험에서만 30분으로 둔다
     clock = Clock()
-    client, _, claude = make_client([result(conf=0.1)] * 3, clock=clock)
+    client, _, claude = make_client([result(conf=0.1)] * 3, clock=clock,
+                                    cfg_patch={"claude_code": {"scenario_cooldown_s": 1800}})
     first = client.post("/analyze", json=body(run_id="r1"), headers=AUTH).json()
     second = client.post("/analyze", json=body(run_id="r2"), headers=AUTH).json()
     other = client.post("/analyze", json=body(scenario="S5", run_id="r3"), headers=AUTH).json()
@@ -169,6 +173,13 @@ def test_same_scenario_claude_code_once_per_30min(make_client):
     # 응답 목록이 비어 Ollama 는 500 → 실패, 30분 지나 Claude Code 다시 호출
     assert client2_resp.json()["source"] == "claude_code"
     assert len(claude.calls) == 3
+
+
+def test_zero_cooldown_means_no_limit(make_client):
+    # 2026-11-29 사용자: Claude Code 호출 한도는 나중에 정한다 → 설정 0 = 제한 없음
+    client, _, claude = make_client([result(conf=0.1)] * 3, cfg_patch={"claude_code": {"scenario_cooldown_s": 0}})
+    sources = [client.post("/analyze", json=body(run_id=f"r{i}"), headers=AUTH).json()["source"] for i in range(3)]
+    assert sources == ["claude_code"] * 3 and len(claude.calls) == 3
 
 
 def test_repeated_same_cause_escalates(make_client):
@@ -274,3 +285,52 @@ def test_rules_map_fr5_metrics():
                              {"metric": "fr5.carry.fast", "value": ["pineapple"]}]}
     codes = [c["cause_code"] for f in analyze_by_rules(summary, "test")["findings"] for c in f["likely_causes"]]
     assert codes == ["DROP_IN_CARRY", "DROP_IN_CARRY", "GRIP_TOO_SHALLOW", "CARRY_SPEED_HIGH"]
+
+
+def test_evidence_photos_go_to_ollama_and_claude_only_from_runs_dir(make_client, tmp_path):
+    # 2026-11-29: 분석은 사진 경로만 보내고 AI 서버가 runs 폴더 안의 사진만 읽어 Ollama·Claude 에 준다
+    runs = tmp_path / "runs"
+    ev = runs / "r1" / "evidence"
+    ev.mkdir(parents=True)
+    (ev / "01_orient_orange.jpg").write_bytes(b"\xff\xd8fake")
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"\xff\xd8no")
+    client, ollama, claude = make_client([result("UNKNOWN", 0.2)], cfg_patch={"runs": {"dir": str(runs)}})
+    summary = {"robot": "fr5", "outcome": {"status": "fail", "stopped_by": "MOTION_STOPPED",
+                                           "motion_stopped_midway": {"step": "grasp", "item": "orange"}}}
+    r = client.post("/analyze", headers=AUTH, json=body(
+        scenario="S2/fr5", summary=summary,
+        evidence=[{"path": str(ev / "01_orient_orange.jpg"), "caption": "orient orange"},
+                  {"path": str(outside), "caption": "밖"}]))
+    data = r.json()
+    sent = ollama.requests[0]
+    msg = sent["messages"][0]
+    assert len(msg["images"]) == 1 and "사진 1: orient orange" in msg["content"] and "밖" not in msg["content"]
+    assert sent["options"]["num_ctx"] == 16384
+    call = claude.calls[0]                                   # UNKNOWN → 넘김
+    assert call["args"][call["args"].index("--tools") + 1] == "Read"
+    assert "01.jpg: orient orange" in call["input"]
+    assert data["needs_review"] is False or data["source"] == "claude_code"
+
+
+def test_no_escalate_skips_claude_and_needs_review(make_client):
+    client, _, claude = make_client([result("UNKNOWN", 0.2)])
+    summary = {"robot": "fr5", "outcome": {"status": "fail", "motion_stopped_midway": {"step": "place"}}}
+    data = client.post("/analyze", headers=AUTH, json=body(summary=summary, no_escalate=True)).json()
+    assert claude.calls == [] and data["source"] == "ollama"
+    assert data["needs_review"] is True and "비상정지" in data["review_reason"]
+
+
+def test_no_evidence_keeps_claude_without_tools(make_client):
+    client, _, claude = make_client([result("UNKNOWN", 0.2)])
+    client.post("/analyze", json=body(), headers=AUTH)
+    args = claude.calls[0]["args"]
+    assert args[args.index("--tools") + 1] == "" and "--allowedTools" not in args
+
+
+def test_force_claude_skips_ollama(make_client):
+    client, ollama, claude = make_client([result()])
+    data = client.post("/analyze", json=body(force_claude=True), headers=AUTH).json()
+    assert data["source"] == "claude_code" and data["escalation_reasons"] == ["USER_REQUEST"]
+    assert ollama.calls == 0 and len(claude.calls) == 1
+    assert data["attempts"][0]["skipped"] is True

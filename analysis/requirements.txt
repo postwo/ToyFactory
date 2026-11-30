@@ -1,0 +1,8 @@
+# 로그 분석 전용 venv (analysis/.venv). 시스템 파이썬·ROS 와 버전이 섞이지 않게 따로 둔다.
+#   python3 -m venv analysis/.venv && analysis/.venv/bin/pip install -r analysis/requirements.txt
+# AI 서버의 "다시 분석" 과 fr5_run end 의 자동 분석 백그라운드 작업이 이 파이썬을 쓴다.
+# LIMO rosbag 읽기(bag_reader.py, rosbag2_py)는 아직 ROS 환경이 필요하다 → 나중에 순수 파이썬 rosbags 로 바꿀 예정.
+numpy>=1.26,<2
+opencv-python-headless>=4.8,<5
+requests>=2.28
+pytest>=7
