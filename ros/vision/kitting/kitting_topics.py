@@ -51,6 +51,7 @@ class KittingTopics:
         self._clock = clock
         self.slots: Dict[int, str] = {}
         self._node = None
+        self._ctx = None
         self._pubs: dict = {}
         self._failed = False
 
@@ -62,11 +63,15 @@ class KittingTopics:
             return False
         try:
             import rclpy
+            from rclpy.context import Context
             from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
             from std_msgs.msg import String
-            if not rclpy.ok():
-                rclpy.init()
-            self._node = rclpy.create_node("kitting_events")
+            # 전용 컨텍스트: run_kitting 은 칸 찾기·카드 읽기에서 같은 프로세스의 기본 컨텍스트로
+            # rclpy.init() / shutdown() 을 여러 번 부른다. 기본 컨텍스트를 붙들고 있으면 그쪽이
+            # "Context.init() must only be called once" 로 죽는다 (2026-11-30 첫 전체 실행에서 실제로 났다).
+            self._ctx = Context()
+            rclpy.init(context=self._ctx)
+            self._node = rclpy.create_node("kitting_events", context=self._ctx)
             qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
             self._pubs = {k: self._node.create_publisher(String, t, qos) for k, t in TOPICS.items()}
             self._msg = String
@@ -115,7 +120,7 @@ class KittingTopics:
             import rclpy
             time.sleep(0.3)             # 마지막 메시지가 나갈 시간
             self._node.destroy_node()
-            rclpy.try_shutdown()
+            rclpy.shutdown(context=self._ctx)
         except Exception:
             pass
         self._node = None

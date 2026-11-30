@@ -76,3 +76,18 @@ def test_ros_failure_does_not_stop_kitting(monkeypatch, capsys):
     monkeypatch.setattr(KT.KittingTopics, "_ensure_ros", lambda self: (setattr(self, "_failed", True), False)[1])
     t.picked("grape", 1)                                        # _ensure_ros 가 False → 예외 없이 지나간다
     t.placed("grape", 1)
+
+
+def test_real_ros_publishing_does_not_block_default_rclpy_init(monkeypatch):
+    """run_kitting 은 칸 찾기에서 같은 프로세스의 기본 컨텍스트로 rclpy.init()/shutdown() 을 여러 번 부른다.
+    토픽 발행기가 기본 컨텍스트를 붙들면 'Context.init() must only be called once' 로 죽는다 (2026-11-30 실제로 남)."""
+    rclpy = __import__("pytest").importorskip("rclpy")
+    monkeypatch.setenv("ROS_DOMAIN_ID", "98")                  # 다른 도메인: 진짜 토픽과 섞이지 않게
+    t = KT.KittingTopics(clock=lambda: 1.0)
+    t.picked("grape", 1)
+    t.placed("grape", 1)
+    assert t._node is not None and not t._failed
+    for _ in range(2):                                          # find_items.grab() 처럼 init → shutdown 을 반복
+        rclpy.init()
+        rclpy.shutdown()
+    t.close()
