@@ -1,0 +1,15 @@
+{
+    "note": "과일 블록 이름의 기준 표. model = 메시·MuJoCo 이름, classId = 팀 영어 ID(Detection.msg), prefab = Prefabs/Kitting/Prefab 의 파일 이름",
+    "blocks": [
+        { "model": "pink_strawberry", "classId": "strawberry",  "labelKo": "분홍딸기",   "prefab": "strawberry" },
+        { "model": "strawberry",      "classId": "watermelon",  "labelKo": "수박",       "prefab": "watermelon" },
+        { "model": "blueberry",       "classId": "blueberry",   "labelKo": "블루베리",   "prefab": "blueberry" },
+        { "model": "cracker",         "classId": "dragonfruit", "labelKo": "용과",       "prefab": "dragon_fruit" },
+        { "model": "lemon",           "classId": "lemon",       "labelKo": "레몬",       "prefab": "lemon" },
+        { "model": "grape",           "classId": "grape",       "labelKo": "포도",       "prefab": "grape" },
+        { "model": "orange",          "classId": "orange",      "labelKo": "오렌지",     "prefab": "orange" },
+        { "model": "pineapple",       "classId": "pineapple",   "labelKo": "파인애플",   "prefab": "pineapple" },
+        { "model": "kiwi",            "classId": "kiwi",        "labelKo": "키위",       "prefab": "kiwi" },
+        { "model": "starfruit",       "classId": "starfruit",   "labelKo": "스타프루트", "prefab": "starfruit" }
+    ]
+}
