@@ -3717,7 +3717,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 237155998}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
+  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
   m_LocalPosition: {x: 0.024, y: 1, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -3725,7 +3725,7 @@ Transform:
   - {fileID: 693711291}
   - {fileID: 1530524203}
   m_Father: {fileID: 801316616}
-  m_LocalEulerAnglesHint: {x: 0, y: -90, z: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 90, z: 0}
 --- !u!114 &237156000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4774,7 +4774,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 293016120}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.00000006140901, y: 0.6691307, z: 0.000000015593136, w: 0.7431448}
+  m_LocalRotation: {x: -6.1184923e-08, y: 0.94719076, z: -1.645046e-08, w: 0.32067078}
   m_LocalPosition: {x: 0.00000015553087, y: -0.000000009174172, z: -0.3950102}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -4846,7 +4846,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: -84
+    target: -142.593
     targetVelocity: 0
     driveType: 0
   m_YDrive:
@@ -14654,6 +14654,7 @@ GameObject:
   - component: {fileID: 559927651}
   - component: {fileID: 559927650}
   - component: {fileID: 559927652}
+  - component: {fileID: 559927653}
   m_Layer: 0
   m_Name: BlockViewer
   m_TagString: Untagged
@@ -14673,7 +14674,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 00dca12f9b2f2f7438d76260f8adeeb8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: ToyFactory.Perception::ToyFactory.Perception.BlockPlacer
-  m_Json: {fileID: 4900000, guid: 6049bcd10728e5246b1abd91ceccf752, type: 3}
+  m_Json: {fileID: 0}
   m_BaseLink: {fileID: 1334289086}
   m_Prefabs:
   - className: strawberry
@@ -14706,10 +14707,10 @@ MonoBehaviour:
   - -0.15059422533030603
   - 0.7450353998511872
   - 0.6498027641259666
-  m_CameraInTcpMm: {x: 2.77632, y: -67.92850, z: -76.54414}
+  m_CameraInTcpMm: {x: 2.77632, y: -67.9285, z: -76.54414}
   m_PoseSource: {fileID: 0}
-  m_TcpPositionMm: {x: -708.155, y: -2.332, z: 283.85}
-  m_TcpRotationDeg: {x: -147.43, y: -7.769, z: 77.354}
+  m_TcpPositionMm: {x: 803.847, y: -92.413, z: 324.898}
+  m_TcpRotationDeg: {x: -165.946, y: 10.411, z: -109.292}
   m_RemoveMissing: 1
   m_MissLimit: 3
   m_Camera:
@@ -14746,7 +14747,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 559927649}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 2fb00c2832d40a048aca5e0cd641d8d8, type: 3}
   m_Name: 
@@ -14756,6 +14757,22 @@ MonoBehaviour:
   m_Url: http://192.168.230.7:8000/perception/latest
   m_IntervalSec: 1
   m_TimeoutSec: 2
+--- !u!114 &559927653
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 559927649}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c3706822d7ca40e68b529467d68ed4ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.Fr5WorkboxSubscriber
+  m_Placer: {fileID: 559927650}
+  m_WorkboxTopic: /perception/workbox_items
+  m_PickedTopic: /kitting/picked_item
+  m_TestJson: {fileID: 4900000, guid: e6bff69ba326457cb8347bb1011bec1c, type: 3}
 --- !u!1 &574258528
 GameObject:
   m_ObjectHideFlags: 0
@@ -16848,7 +16865,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 792396919}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.00000005933024, y: 0.9953962, z: -0, w: 0.095845796}
+  m_LocalRotation: {x: 5.5660608e-08, y: -0.96701484, z: 2.0542008e-08, w: 0.25472005}
   m_LocalPosition: {x: -0.000000011175871, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -16920,7 +16937,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: -169
+    target: 150.486
     targetVelocity: 0
     driveType: 0
   m_YDrive:
@@ -18691,7 +18708,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 917812920}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.0000000372529, y: 0.71325046, z: -0, w: 0.7009093}
+  m_LocalRotation: {x: 6.486826e-09, y: -0.81439924, z: 3.6683779e-08, w: 0.58030504}
   m_LocalPosition: {x: -0.000000026076691, y: 0, z: -0.42500007}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -18763,7 +18780,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: -91
+    target: 109.056
     targetVelocity: 0
     driveType: 0
   m_YDrive:
@@ -21023,7 +21040,7 @@ ArticulationBody:
   m_Enabled: 1
   serializedVersion: 6
   m_Mass: 0.1
-  m_ParentAnchorPosition: {x: 0.0000003844707, y: 0.09999995, z: 0.000000026421253}
+  m_ParentAnchorPosition: {x: 0.00000044384853, y: 0.09999996, z: 0.000000021226363}
   m_ParentAnchorRotation: {x: 0, y: 0, z: 0.7071072, w: 0.7071072}
   m_AnchorPosition: {x: 0, y: 0, z: 0}
   m_AnchorRotation: {x: 0, y: 0, z: 0.70710677, w: 0.70710677}
@@ -26797,7 +26814,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1666210751}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.0308436, y: -0.030843541, z: 0.7064351, w: 0.70643246}
+  m_LocalRotation: {x: -0.21689981, y: 0.21689894, z: 0.67302032, w: 0.67301783}
   m_LocalPosition: {x: 0.00000007945033, y: 0.10200031, z: 0.000000052453288}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -26869,7 +26886,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: 5
+    target: -35.726
     targetVelocity: 0
     driveType: 0
   m_YDrive:
@@ -29121,7 +29138,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1861233692}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.500001, y: -0.49999896, z: -0.50000095, w: 0.49999914}
+  m_LocalRotation: {x: 0.49870336, y: 0.49870156, z: -0.50129523, w: 0.50129318}
   m_LocalPosition: {x: 0.00000024607988, y: 0.102100074, z: 0.00000012916595}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -29193,7 +29210,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: 90
+    target: -89.703
     targetVelocity: 0
     driveType: 0
   m_YDrive:
@@ -31860,7 +31877,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2045522360}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.5213349, y: 0.5213329, z: -0.47771525, w: 0.4777135}
+  m_LocalRotation: {x: 0.3911433, y: 0.39114177, z: -0.58907458, w: 0.5890724}
   m_LocalPosition: {x: -0.00000001759794, y: 0.15199995, z: 0.000000003557135}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -31932,7 +31949,7 @@ ArticulationBody:
     stiffness: 10000
     damping: 100
     forceLimit: 1000
-    target: -95
+    target: -67.168
     targetVelocity: 0
     driveType: 0
   m_YDrive:

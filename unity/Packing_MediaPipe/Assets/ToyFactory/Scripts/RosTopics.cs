@@ -26,6 +26,15 @@ namespace ToyFactory.Robot
         /// <summary>FR5 실물 그리퍼 열림(%, 100 열림). fr5_joint_bridge.py(PC 2) → Unity, 10 Hz</summary>
         public const string Fr5GripperPosition = "/fr5/gripper_position";
 
+        /// <summary>작업박스 재료의 종류·위치(JSON). publish_workbox.py → Unity, 스캔할 때마다</summary>
+        public const string WorkboxItems = "/perception/workbox_items";
+
+        /// <summary>작업박스에서 재료를 집었다(JSON). run_kitting.py → Unity</summary>
+        public const string KittingPicked = "/kitting/picked_item";
+
+        /// <summary>키팅박스 칸에 재료를 넣었다(JSON). run_kitting.py → Unity</summary>
+        public const string KittingPlaced = "/kitting/placed_item";
+
         /// <summary>
         /// LIMO 의 실제 위치(테스트·대시보드용). Unity → rosbridge → 대시보드, evaluate.py.
         /// 로봇 쪽 노드는 이 토픽을 쓰지 않는다 (test-scenarios.md 측정 지표)
