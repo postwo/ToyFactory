@@ -1,0 +1,159 @@
+{
+ "note": "납작한 재료 확인 자세 사진(관찰 높이 z40)의 정면 면. plain=민무늬 정면(이 rz 로 잡아도 됨), pattern=무늬 정면(90° 틀림). 2026-11-30 수집. 아직 장수가 적어 face_check.RULE_ITEMS 에는 넣지 않았다. aspect=색 덩어리 가로/세로.",
+ "samples": [
+  {
+   "item": "pineapple",
+   "photo": "pineapple_185514_plain.jpg",
+   "source_npz": "20261127/pineapple_check_185514.npz",
+   "grip_rz": -119.0,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.71,
+   "edge_len_mm": 26.5,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_113802_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_113802.npz",
+   "grip_rz": -96.3,
+   "front": "pattern",
+   "label_source": "사용자 확인(무늬 정면)",
+   "aspect": 0.92,
+   "edge_len_mm": 33.0,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_115830_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_115830.npz",
+   "grip_rz": -107.5,
+   "front": "pattern",
+   "label_source": "사용자 확인(무늬 정면)",
+   "aspect": 0.99,
+   "edge_len_mm": 21.1,
+   "edge_segs": 2
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_120804_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_120804.npz",
+   "grip_rz": -107.8,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.93,
+   "edge_len_mm": 32.2,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_120842_plain.jpg",
+   "source_npz": "20261130/pineapple_check_120842.npz",
+   "grip_rz": -17.8,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.74,
+   "edge_len_mm": 24.2,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_121300_plain.jpg",
+   "source_npz": "20261130/pineapple_check_121300.npz",
+   "grip_rz": -129.6,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.73,
+   "edge_len_mm": 23.4,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_121325_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_121325.npz",
+   "grip_rz": -39.6,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.95,
+   "edge_len_mm": 31.5,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_122143_pattern.jpg",
+   "source_npz": "20261130/lemon_check_122143.npz",
+   "grip_rz": -70.1,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.96,
+   "edge_len_mm": 33.5,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_122231_plain.jpg",
+   "source_npz": "20261130/lemon_check_122231.npz",
+   "grip_rz": -160.1,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.9,
+   "edge_len_mm": 25.5,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_122747_plain.jpg",
+   "source_npz": "20261130/lemon_check_122747.npz",
+   "grip_rz": -104.8,
+   "front": "plain",
+   "label_source": "claude 사진판독, 이 방향으로 집어 60% 성공",
+   "aspect": 0.8,
+   "edge_len_mm": 24.3,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_123209_pattern.jpg",
+   "source_npz": "20261130/kiwi_check_123209.npz",
+   "grip_rz": -96.5,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.9,
+   "edge_len_mm": 31.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_123242_plain.jpg",
+   "source_npz": "20261130/kiwi_check_123242.npz",
+   "grip_rz": -6.5,
+   "front": "plain",
+   "label_source": "claude 사진판독, 이 방향으로 집어 58% 성공",
+   "aspect": 0.82,
+   "edge_len_mm": 25.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_124724_pattern.jpg",
+   "source_npz": "20261130/dragonfruit_check_124724.npz",
+   "grip_rz": -92.1,
+   "front": "pattern",
+   "label_source": "claude 사진판독 (구멍이 위를 향한 자세. 앞서 구멍이 옆을 향해 찍은 사진은 사용자 요청으로 삭제)",
+   "aspect": 0.84,
+   "edge_len_mm": 28.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_124758_plain.jpg",
+   "source_npz": "20261130/dragonfruit_check_124758.npz",
+   "grip_rz": -2.1,
+   "front": "plain",
+   "label_source": "claude 사진판독 (구멍이 위를 향한 자세. 앞서 구멍이 옆을 향해 찍은 사진은 사용자 요청으로 삭제)",
+   "aspect": 0.72,
+   "edge_len_mm": 25.1,
+   "edge_segs": 1
+  }
+ ]
+}
