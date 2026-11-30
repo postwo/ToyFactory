@@ -44,6 +44,11 @@ server/logs/ai_server_state.json
 # 패킹 정렬 기준 (스티커 px·HSV·TCP)과 XY·rz 보정 행렬. 카메라 위치와 조명마다 다시 잡는다
 packing_reference*.json
 packing_calibration*.txt
+# 손목 카메라: 대상(뚜껑·박스)별 기준·보정, 덮개 기준 평면, align 이 옮긴 자리
+packing_*_reference*.json*
+packing_*_calibration*.txt
+packing_closure_reference.txt*
+packing_box_aligned.txt
 
 # 기타
 *.log

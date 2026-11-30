@@ -6,7 +6,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 endif()
 
 # 판정 라이브러리: 카메라도 SDK도 필요 없다 (정렬 판단, 하강 단계, 밀림 감시, 기준 파일).
-add_library(packing_logic STATIC packing_logic.cpp packing_reference.cpp)
+add_library(packing_logic STATIC packing_logic.cpp packing_reference.cpp packing_report.cpp)
 target_compile_features(packing_logic PUBLIC cxx_std_17)
 target_include_directories(packing_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
