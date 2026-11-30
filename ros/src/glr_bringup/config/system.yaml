@@ -42,6 +42,8 @@ topics:
   card_order: /perception/card_order
   operator_command: /operator_command        # 대시보드의 작업자 명령 (std_msgs/String)
   state_event: /state_event                  # 진행 사건 (std_msgs/String, JSON). 대시보드가 읽는다
+  card_page: /perception/card_page            # Unity 용 (std_msgs/String JSON), card_reader 가 발행
+  workbox_items: /perception/workbox_items    # Unity 용 (std_msgs/String JSON), ros/vision/kitting/publish_workbox.py 가 발행
 
 limo:
   # 스테이션 → 동작. depart: 출발(라인 주행), return: 도킹 지점에서 출발선으로 후진 복귀.
