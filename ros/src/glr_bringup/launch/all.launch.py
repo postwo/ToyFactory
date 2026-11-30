@@ -1,7 +1,7 @@
 """PC1 전체 실행: 메인 서버(+LIMO 도메인), 카메라 서버, 제어.
 
-사용: ros2 launch glr_bringup pc1_all.launch.py mock:=true
-서버 단독 실행은 pc1_main / pc1_camera / pc1_control 을 쓴다.
+사용: ros2 launch glr_bringup all.launch.py mock:=true
+서버 단독 실행은 only:=main|camera|control. 제어만 켤 때는 control.launch.py, FR5 는 manipulator.launch.py.
 """
 import os
 
@@ -13,12 +13,22 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def _setup(context, *_):
-    cfg_path = os.path.join(get_package_share_directory('glr_bringup'), 'config', 'system.yaml')
-    with open(cfg_path, encoding='utf-8') as f:
-        cfg = yaml.safe_load(f)
-    mock = (LaunchConfiguration('mock').perform(context) == 'true'
+def load_config(name):
+    """glr_bringup/config 의 yaml 하나를 읽는다 (manipulator.launch.py 도 쓴다)."""
+    path = os.path.join(get_package_share_directory('glr_bringup'), 'config', name)
+    with open(path, encoding='utf-8') as f:
+        return yaml.safe_load(f)
+
+
+def is_mock(context, cfg):
+    """mock:=true, 환경 변수 GLR_MOCK=1, system.yaml 의 mock 중 하나라도 켜져 있으면 mock."""
+    return (LaunchConfiguration('mock').perform(context) == 'true'
             or os.environ.get('GLR_MOCK') == '1' or bool(cfg.get('mock')))
+
+
+def _setup(context, *_):
+    cfg = load_config('system.yaml')
+    mock = is_mock(context, cfg)
     only = LaunchConfiguration('only').perform(context)
     d = cfg['domains']
     ctrl_dom = int(os.environ.get('GLR_DOMAIN_CONTROL', d['mock_control' if mock else 'control']))

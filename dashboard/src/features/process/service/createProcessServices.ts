@@ -12,6 +12,7 @@ import { MetricMonitor } from './MetricMonitor';
 import { MainServerClient, type SafetyServer } from './MainServerClient';
 import { MotionMonitor } from './MotionMonitor';
 import { OperatorCommander } from './OperatorCommander';
+import { PackingReportMonitor } from './PackingReportMonitor';
 import { ProcessStore } from './ProcessStore';
 import { ReceptionMonitor } from './ReceptionMonitor';
 import { SafetyController } from './SafetyController';
@@ -68,6 +69,8 @@ export function createProcessServices({
   const realServer = server ?? new MainServerClient(config.mainServerPath, config.requestTimeoutMs);
 
   const store = new ProcessStore(transport, config.stateTopic, clock);
+  // 재현에서는 녹화에 이미 있는 패킹 사건을 다시 만들지 않습니다.
+  const packing = replay ? null : new PackingReportMonitor(transport, config.packingReportTopic, store, clock);
   const commander = new OperatorCommander(transport, config.commandTopic, store, config.commandTimeoutMs, timers);
   const safety = new SafetyController(demo === null ? realServer : new DemoSafetyServer(realServer), store);
   // 정지 확인은 데모에서도 실제 로봇의 값을 봅니다.
@@ -112,6 +115,7 @@ export function createProcessServices({
     clock,
     start() {
       store.start();
+      packing?.start();
       card.start();
       motion.start();
       twin.start();
@@ -134,6 +138,7 @@ export function createProcessServices({
     },
     dispose() {
       store.stop();
+      packing?.stop();
       card.stop();
       motion.stop();
       twin.stop();

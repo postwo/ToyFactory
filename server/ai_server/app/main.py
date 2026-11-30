@@ -30,10 +30,12 @@ from app.escalation import ScenarioState
 from app.ollama_client import OllamaClient
 from app.runs import RunBusy, RunNotFound, add_note, append_chat, evidence_file, get_run, list_runs, start_analysis
 from app.schemas import AnalyzeRequest, AnalyzeResponse, ChatRequest, ChatTurn, NoteRequest, RerunRequest
+from app.schedule import Schedule
 from app.synthesizer import Synthesizer
 from app.transcriber import Transcriber
 from app.voice import VoiceInterpreter
 from app.voice_api import voice_router
+from app.weather import Weather
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -42,7 +44,8 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
                claude: ClaudeCodeClient | None = None, state: ScenarioState | None = None,
                chat: ClaudeChat | None = None,
                voice: VoiceInterpreter | None = None, transcriber: Transcriber | None = None,
-               synthesizer: Synthesizer | None = None) -> FastAPI:
+               synthesizer: Synthesizer | None = None,
+               weather: Weather | None = None, schedule: Schedule | None = None) -> FastAPI:
     cfg = cfg or load_config()
     ollama = ollama or OllamaClient(cfg["ollama"])
     claude = claude or ClaudeCodeClient(cfg["claude_code"])
@@ -182,7 +185,10 @@ def create_app(cfg: dict | None = None, *, ollama: OllamaClient | None = None,
             raise HTTPException(502, f"Claude Code: {exc}") from exc
 
     synthesizer = synthesizer or Synthesizer(voice_cfg.get("tts", {}))
-    app.include_router(voice_router(voice_cfg, voice, transcriber, synthesizer, check_auth))
+    weather = weather or Weather(voice_cfg.get("weather", {}))
+    schedule_file = voice_cfg.get("schedule", {}).get("file")
+    schedule = schedule or Schedule(resolve_path(schedule_file) if schedule_file else None)
+    app.include_router(voice_router(voice_cfg, voice, transcriber, synthesizer, weather, schedule, check_auth))
     return app
 
 
