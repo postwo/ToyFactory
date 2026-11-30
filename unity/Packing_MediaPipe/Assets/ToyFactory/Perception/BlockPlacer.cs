@@ -125,9 +125,9 @@ namespace ToyFactory.Perception
         [Header("촬영 자세")]
         [Tooltip("연결하면 현재 로봇 자세를 쓴다. 비우면 아래 고정값(가짜 데이터 확인용)을 쓴다.")]
         [SerializeField] CapturePoseSource m_PoseSource;
-        [Tooltip("taught_poses.csv 의 scan_top")]
-        [SerializeField] Vector3 m_TcpPositionMm = new Vector3(-708.155f, -2.332f, 283.85f);
-        [SerializeField] Vector3 m_TcpRotationDeg = new Vector3(-147.43f, -7.769f, 77.354f);
+        [Tooltip("taught_poses.csv 의 scan_workbox_r")]
+        [SerializeField] Vector3 m_TcpPositionMm = new Vector3(803.847f, -92.413f, 324.898f);
+        [SerializeField] Vector3 m_TcpRotationDeg = new Vector3(-165.946f, 10.411f, -109.292f);
 
         [Header("치운 과일")]
         [Tooltip("카메라에 보여야 하는 자리의 과일이 안 보이면 블록을 지운다")]
@@ -140,6 +140,12 @@ namespace ToyFactory.Perception
         [Tooltip("TCP 위치에 작은 공을 놓는다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다.")]
         [SerializeField] bool m_ShowTcpMarker = true;
         [SerializeField] float m_TcpMarkerSize = 0.02f;
+
+        [Header("로봇이 든 과일")]
+        [Tooltip("Base Link 아래에서 이 이름의 링크에 든 과일을 붙인다")]
+        [SerializeField] string m_HandName = "tool_Link";
+        [Tooltip("그 링크 기준의 잡는 지점. 기본값은 FR5 도구 2번의 TCP (-0.68, -2.932, 162.487 mm)")]
+        [SerializeField] Vector3 m_GripPointInHand = new Vector3(0.002932f, 0.162487f, -0.00068f);
 
         class PlacedBlock
         {
@@ -168,6 +174,8 @@ namespace ToyFactory.Perception
         // 과일은 종류마다 하나라서 종류 이름으로 블록을 찾는다.
         readonly Dictionary<string, PlacedBlock> m_Placed = new Dictionary<string, PlacedBlock>();
         GameObject m_Marker;
+        GameObject m_Held;
+        string m_HeldName;
         string m_PoseProblem;
         AbsenceTracker m_Absence;
 
@@ -200,26 +208,151 @@ namespace ToyFactory.Perception
 
             foreach (Detection detection in response.BestPerClass())
             {
-                GameObject prefab = PrefabFor(detection.@class);
-                if (prefab == null)
-                {
-                    Debug.LogWarning($"{name}: '{detection.@class}' 에 연결된 프리팹이 없습니다", this);
-                    continue;
-                }
-
                 double[] p = detection.relative_position_m;
                 Vector3Mm position = converter.Convert(p[0], p[1], p[2], response.streams.detections.data.tcp_relative);
-                Vector3 top = ToWorld(position);
-
-                // 밖에서 지운 블록은 다시 만든다.
-                if (m_Placed.TryGetValue(detection.@class, out PlacedBlock placed) && placed.Block != null)
-                    placed.MoveTo(top, position);
-                else
-                    m_Placed[detection.@class] = Create(prefab, top, position);
+                Place(detection.@class, position);
             }
 
             if (m_RemoveMissing && response.IsFresh) RemoveMissing(response.SeenClasses(), pose);
             UpdateTcpMarker(ToWorld(pose.Position));
+        }
+
+        /// <summary>
+        /// 작업박스 전체를 본 결과에 맞춘다. 좌표가 이미 베이스 기준이라 카메라 보정과 촬영 자세는 쓰지 않는다.
+        /// 목록에 없는 블록은 박스에 없는 것이므로 지운다.
+        /// </summary>
+        public void ShowWorkbox(IEnumerable<WorkboxItem> items)
+        {
+            if (m_BaseLink == null) return;
+
+            var seen = new HashSet<string>();
+            foreach (WorkboxItem item in items)
+            {
+                var position = new Vector3Mm(item.x, item.y, item.z);
+                if (Place(item.fruit, position)) seen.Add(item.fruit);
+            }
+
+            foreach (string className in new List<string>(m_Placed.Keys))
+                if (!seen.Contains(className)) RemoveFromBox(className);
+
+            // 공은 촬영 자세의 TCP 확인용이라 자세를 알 때만 놓는다.
+            if (TryGetCapturePose(out CapturePose pose)) UpdateTcpMarker(ToWorld(pose.Position));
+        }
+
+        /// <summary>
+        /// 작업박스의 과일을 그리퍼에 붙여 팔과 함께 움직이게 한다. 본 적 없는 과일이면 새로 만든다.
+        /// 그리퍼 링크를 찾지 못하면 작업박스에서 치우기만 한다.
+        /// </summary>
+        public void PickUp(string className)
+        {
+            Transform hand = FindHand();
+            if (hand == null)
+            {
+                Debug.LogWarning($"{name}: Base Link 아래에 '{m_HandName}' 이 없어 과일을 들 수 없습니다", this);
+                Remove(className);
+                return;
+            }
+
+            // 같은 알림이 다시 와도 이미 든 것을 그대로 둔다.
+            if (m_Held != null && m_HeldName == className) return;
+            DropHeld();
+
+            if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
+            {
+                m_Held = placed.Block;
+                m_Placed.Remove(className);
+                m_Held.transform.SetParent(hand, true);
+            }
+            else
+            {
+                // 상자에 없던 과일은 씬 기준의 원래 방향으로 만든다.
+                m_Held = CreateDisplayBlock(className, hand);
+                if (m_Held == null) return;
+                m_Held.transform.rotation = PrefabFor(className).transform.rotation;
+            }
+
+            m_HeldName = className;
+            if (TryGetBounds(m_Held, out Bounds bounds))
+                m_Held.transform.position += hand.TransformPoint(m_GripPointInHand) - bounds.center;
+        }
+
+        /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
+        public void Remove(string className)
+        {
+            RemoveFromBox(className);
+            if (m_HeldName == className) DropHeld();
+        }
+
+        void DropHeld()
+        {
+            if (m_Held != null) Destroy(m_Held);
+            m_Held = null;
+            m_HeldName = null;
+        }
+
+        Transform FindHand()
+        {
+            if (m_BaseLink == null) return null;
+
+            foreach (Transform part in m_BaseLink.GetComponentsInChildren<Transform>())
+                if (part.name == m_HandName) return part;
+            return null;
+        }
+
+        /// <summary>보이는 모양 전체를 감싸는 상자. 보이는 것이 없으면 false.</summary>
+        internal static bool TryGetBounds(GameObject block, out Bounds bounds)
+        {
+            Renderer[] renderers = block.GetComponentsInChildren<Renderer>();
+            bounds = renderers.Length > 0 ? renderers[0].bounds : default;
+            foreach (Renderer part in renderers) bounds.Encapsulate(part.bounds);
+            return renderers.Length > 0;
+        }
+
+        void RemoveFromBox(string className)
+        {
+            if (!m_Placed.TryGetValue(className, out PlacedBlock placed)) return;
+
+            Destroy(placed.Block);
+            m_Placed.Remove(className);
+        }
+
+        /// <summary>
+        /// 보여 주기만 하는 블록을 parent 아래에 하나 만든다. 위치 갱신과 삭제는 부른 쪽이 맡는다.
+        /// 종류에 맞는 프리팹이 없으면 null.
+        /// </summary>
+        public GameObject CreateDisplayBlock(string className, Transform parent)
+        {
+            GameObject prefab = PrefabFor(className);
+            if (prefab == null)
+            {
+                Debug.LogWarning($"{name}: '{className}' 에 연결된 프리팹이 없습니다", this);
+                return null;
+            }
+
+            // 로봇 링크 아래에서 바로 만들면 물리를 끄기 전에 블록의 ArticulationBody 가 로봇에 엮일 수 있어, 끈 뒤에 옮긴다.
+            GameObject block = Spawn(prefab, parent.position, parent.rotation * prefab.transform.rotation, transform);
+            block.transform.SetParent(parent, true);
+            return block;
+        }
+
+        // 있는 블록은 옮기고 없으면 만든다. position 은 과일 윗면의 베이스 좌표다.
+        bool Place(string className, Vector3Mm position)
+        {
+            GameObject prefab = PrefabFor(className);
+            if (prefab == null)
+            {
+                Debug.LogWarning($"{name}: '{className}' 에 연결된 프리팹이 없습니다", this);
+                return false;
+            }
+
+            Vector3 top = ToWorld(position);
+
+            // 밖에서 지운 블록은 다시 만든다.
+            if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
+                placed.MoveTo(top, position);
+            else
+                m_Placed[className] = Create(prefab, top, position);
+            return true;
         }
 
         void RemoveMissing(HashSet<string> seen, CapturePose pose)
@@ -231,11 +364,8 @@ namespace ToyFactory.Perception
             foreach (string className in new List<string>(m_Placed.Keys))
             {
                 PlacedBlock placed = m_Placed[className];
-                if (!m_Absence.Observe(className, seen.Contains(className), view.Sees(pose, placed.BasePosition)))
-                    continue;
-
-                Destroy(placed.Block);
-                m_Placed.Remove(className);
+                if (m_Absence.Observe(className, seen.Contains(className), view.Sees(pose, placed.BasePosition)))
+                    RemoveFromBox(className);
             }
         }
 
@@ -272,7 +402,17 @@ namespace ToyFactory.Perception
         // 인식 위치는 블록의 윗면이고 프리팹마다 기준점 높이가 달라, 보이는 모양의 꼭대기를 그 높이에 맞춘다.
         PlacedBlock Create(GameObject prefab, Vector3 top, Vector3Mm basePosition)
         {
-            GameObject block = Instantiate(prefab, top, prefab.transform.rotation, transform);
+            GameObject block = Spawn(prefab, top, prefab.transform.rotation, transform);
+
+            if (TryGetBounds(block, out Bounds bounds))
+                block.transform.position += Vector3.up * (top.y - bounds.max.y);
+
+            return new PlacedBlock(block, top, basePosition);
+        }
+
+        static GameObject Spawn(GameObject prefab, Vector3 position, Quaternion rotation, Transform parent)
+        {
+            GameObject block = Instantiate(prefab, position, rotation, parent);
 
             // URDF 임포터가 붙인 조작 스크립트는 블록마다 매 프레임 입력 오류를 낸다. 첫 프레임 전에 끄면 실행되지 않는다.
             foreach (MonoBehaviour script in block.GetComponentsInChildren<MonoBehaviour>()) script.enabled = false;
@@ -283,15 +423,7 @@ namespace ToyFactory.Perception
             foreach (ArticulationBody body in block.GetComponentsInChildren<ArticulationBody>()) body.enabled = false;
             foreach (Collider part in block.GetComponentsInChildren<Collider>()) part.enabled = false;
 
-            Renderer[] renderers = block.GetComponentsInChildren<Renderer>();
-            if (renderers.Length > 0)
-            {
-                float highest = float.MinValue;
-                foreach (Renderer part in renderers) highest = Mathf.Max(highest, part.bounds.max.y);
-                block.transform.position += Vector3.up * (top.y - highest);
-            }
-
-            return new PlacedBlock(block, top, basePosition);
+            return block;
         }
 
         void UpdateTcpMarker(Vector3 position)
