@@ -59,7 +59,9 @@ HOLE_COLOR_DIST = 22.0      # 덩어리 모양을 채울 때 재료 색으로 �
 L_WEIGHT = 0.3              # 밝기는 조명에 흔들려서 색(a, b)보다 덜 믿는다 (팀 fruit_colors.yaml 과 같음)
 MAX_COLOR_DIST = 9.0        # 이보다 멀면 종류를 모름(uncertain). 맞는 종류는 5 이하, 가장 가까운 다른 종류는 약 12 (2026-11-25 두 사진)
 MIN_COLOR_MARGIN = 4.0      # 2등과의 거리 차가 이보다 작으면 모름
-NODEPTH_COLOR_DIST = 15.0   # 깊이가 없는 곳에서 재료 색으로 볼 거리 (어느 기준 색이든)
+NODEPTH_COLOR_DIST = 22.0   # 깊이가 없는 곳에서 재료 색으로 볼 거리 (어느 기준 색이든)
+                            # 2026-12-01: 15 → 22. 그리퍼 그림자 아래 오렌지가 기준 색과 14.7 떨어져 (색 기준 15 에 걸려) 후보에서 빠졌다.
+NODEPTH_MIN_AREA_PX = 750   # 깊이 없는 후보의 최소 넓이 (1/2 영상). 색 기준을 넓히며 생긴 작은 가짜 후보(625~653)를 거른다. 오렌지는 850~1270
 NODEPTH_HEIGHT_MM = 25.0    # 깊이가 없는 재료의 윗면 높이 추정값 (재료 높이 22~36 mm)
 
 # 새 작업박스 자리(scan_workbox, 2026-11-25)에서 잰 윗면 색. OpenCV 8비트 Lab.
@@ -335,7 +337,7 @@ def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_r
         num2, labels2, stats2, cents2 = cv2.connectedComponentsWithStats(cand)
         for i in range(1, num2):
             area = int(stats2[i, cv2.CC_STAT_AREA])
-            if area < MIN_AREA_PX or area > MAX_AREA_PX:
+            if area < max(MIN_AREA_PX, NODEPTH_MIN_AREA_PX) or area > MAX_AREA_PX:
                 continue
             if tray[int(round(cents2[i][1])), int(round(cents2[i][0]))] == 0:
                 continue
