@@ -3,6 +3,10 @@ import math
 import os
 import re
 
+from layout import load_layout
+
+CELL = load_layout()                         # 배치 값은 layout.yaml
+
 # ===== 여기만 고치면 됨 =====
 # (이름, 바닥 위치 x, y) — 모양·무늬는 make_pieces.py 가 사진에서 만든 meshes/pieces/<이름>.obj 와
 # textures/<이름>.png 를 쓴다. (사진을 바꿨다면 먼저 python3 make_pieces.py 실행)
@@ -20,8 +24,8 @@ PIECES = [
     ("cracker",         0.4725, -0.3),
     ("orange",          0.535, -0.3),
 ]
-# 꼬챙이 받침대 2개. 간격 17.8cm 는 2026-11-28 실물의 삽입 자세 두 개의 TCP 거리 (177.8mm). fr5_env.py 의 SKEWERS 와 같아야 함
-SKEWERS = [(0.40, -0.089), (0.40, 0.089)]
+# 꼬챙이 받침대 2개 (layout.yaml 의 skewers)
+SKEWERS = [tuple(p) for p in CELL["skewers"]]
 # 꼬챙이 치수 (과일 5개 높이 합 최대 약 17cm → 막대는 손잡이 위로 20cm, 여유 3cm)
 HANDLE_R, HANDLE_HALF_LEN = 0.010, 0.033     # 손잡이 길이 6.6cm (실측), 지름 2cm (사진 비율 추정). 받침 판 없이 탁자에 바로 선다
 ROD_R, ROD_LEN = 0.005, 0.169                # 막대 지름 10mm (구멍 12mm, 실측), 손잡이 위 16.9cm (실측)
@@ -30,15 +34,15 @@ BOARD_CENTER, BOARD_W, BOARD_D = (0.41, -0.26), 0.34, 0.275
 WALL_H, WALL_T = 0.030, 0.005
 # 키트박스 (폼보드, 칸 5개 한 줄). 긴 변이 x 방향, 초록 끝이 -x, 빨간 끝이 +x.
 # 칸 길이는 손그림 값, 벽 높이는 실측(바닥판 포함). 칸 폭·판 두께·로봇 기준 위치와 칸막이 높이(옆벽과 같게)는 추정
-KIT_CENTER = (0.40, 0.30)
-KIT_YAW = -math.pi / 2                              # 키트박스 긴 변이 y 방향, 초록 끝이 +y
-KIT_Z = 0.157                                       # 키트박스 바닥 높이 = LIMO 적재면 (Unity limo.urdf 의 cargo_link 윗면, 실측 아님)
+KIT_CENTER = tuple(CELL["kit_center"])
+KIT_YAW = CELL["kit_yaw"]                           # 키트박스 긴 변이 y 방향
+KIT_Z = CELL["kit_z"]                               # 키트박스 바닥판 밑면 = LIMO 적재면
 # LIMO: 앞이 +x 를 향해 정차. 키트박스는 차체를 가로질러, 가운데 평평한 구간(앞뒤 중심에서 2cm 뒤)에 놓는다. 로봇 기준 위치·방향은 추정
 LIMO_KIT_OFFSET = -0.02
-LIMO_YAW = 0.0
+LIMO_YAW = CELL["limo_yaw"]
 LIMO_POS = (KIT_CENTER[0] - LIMO_KIT_OFFSET * math.cos(LIMO_YAW), KIT_CENTER[1] - LIMO_KIT_OFFSET * math.sin(LIMO_YAW))
 KIT_CELLS = (0.034, 0.040, 0.040, 0.041, 0.040)     # 초록 끝부터
-KIT_W, KIT_T, KIT_WALL_H = 0.040, 0.005, 0.016
+KIT_W, KIT_T, KIT_WALL_H = 0.040, CELL["kit_t"], 0.016
 KIT_END_H_GREEN, KIT_END_H_RED = 0.050, 0.046
 KIT_FLOOR = 0.005                                   # 바닥판 두께: 칸 안의 과일은 이만큼 높이 놓인다
 
@@ -178,5 +182,5 @@ key = (f'<keyframe>\n    <key name="home"\n'
        f'         ctrl="{ARM_HOME} 0"/>\n  </keyframe>')
 s = re.sub(r'<keyframe>.*?</keyframe>', key, s, flags=re.S)
 open("scene.xml", "w").write(s)
-json.dump({"centers": kit_cell_centers(), "floor": KIT_Z + KIT_FLOOR, "yaw": KIT_YAW, "wall_top": KIT_Z + KIT_WALL_H, "cells": KIT_CELLS}, open("kit_cells.json", "w"))
+json.dump({"centers": kit_cell_centers(), "floor": KIT_Z + KIT_FLOOR, "yaw": KIT_YAW, "wall_top": KIT_Z + KIT_WALL_H, "end_top": KIT_Z + max(KIT_END_H_GREEN, KIT_END_H_RED), "cells": KIT_CELLS, "layout": CELL["name"]}, open("kit_cells.json", "w"))
 print("objects.xml 생성, scene.xml 갱신 완료")
