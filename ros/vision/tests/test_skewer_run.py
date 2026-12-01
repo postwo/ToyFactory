@@ -101,8 +101,8 @@ def test_insert_goes_once_to_fine_height_and_releases_after_confirm(monkeypatch)
     assert [m for m in program.robot.moves if not isinstance(m, tuple)] == ["scan_limo"]
     assert program.robot.moves[0][2] == 250 and program.robot.moves[-1] == "scan_limo"
     heights = [m[2] for m in program.robot.moves if isinstance(m, tuple)]
-    # 위 250 -> 200(보정) -> 200 -> 175, 수동 보정 때 184 로 올라갔다 175, 171, 놓고 250
-    assert heights == [250, 200, 200, 175, 184, 184, 175, 171, 250]
+    # 위 250 -> 200(보정) -> 200 -> 175, 수동 보정 때 184 로 올라갔다 175, 171, 168, 놓고 250
+    assert heights == [250, 200, 200, 175, 184, 184, 175, 171, 168, 250]
     assert program.robot.moves[-2][1] == pytest.approx(-276.7, abs=0.11)   # 웹캠 -1.5, 키 -1
     assert program.robot.grips == [100]
 
