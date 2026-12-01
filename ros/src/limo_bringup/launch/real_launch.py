@@ -16,6 +16,10 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    camera_params = PathJoinSubstitution(
+        [FindPackageShare('limo_bringup'), 'config', 'camera.yaml']
+    )
+
     hardware_bringup = IncludeLaunchDescription(
         PathJoinSubstitution(
             [FindPackageShare('wego'), 'launch', 'teleop_launch.py']
@@ -27,6 +31,7 @@ def generate_launch_description():
         executable='line_tracer_node',
         name='limo_line_tracer_node',
         output='screen',
+        parameters=[camera_params],
     )
 
     station_node = Node(
@@ -34,6 +39,7 @@ def generate_launch_description():
         executable='station_node',
         name='limo_station_node',
         output='screen',
+        parameters=[camera_params],
     )
 
     state_machine_node = Node(

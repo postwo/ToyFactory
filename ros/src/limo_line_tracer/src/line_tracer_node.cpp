@@ -51,6 +51,8 @@ public:
     // 반사광 등으로 끊긴 같은 테이프 조각으로 보고 1-line 모드로 처리한다.
     declare_parameter("min_line_separation_px", 100.0);
     declare_parameter("fail_window_sec", 1.0);
+    // 값은 limo_bringup/config/camera.yaml 에서 바꾼다.
+    declare_parameter("image_topic", std::string("/camera/color/image_raw/compressed"));
 
     load_parameters();
 
@@ -62,7 +64,7 @@ public:
       "/limo_line_tracer/debug_image/compressed", 1);
 
     image_sub_ = create_subscription<sensor_msgs::msg::CompressedImage>(
-      "/camera/color/image_raw/compressed",
+      get_parameter("image_topic").as_string(),
       rclcpp::SensorDataQoS(),
       std::bind(&LineTracerNode::image_callback, this, std::placeholders::_1));
   }

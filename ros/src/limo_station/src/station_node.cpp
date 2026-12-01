@@ -21,6 +21,9 @@ public:
   {
     declare_parameter("aruco_dictionary", std::string("DICT_4X4_50"));
     declare_parameter("marker_length_m", 0.10);
+    // 값은 limo_bringup/config/camera.yaml 에서 바꾼다.
+    declare_parameter("image_topic", std::string("/camera/color/image_raw/compressed"));
+    declare_parameter("camera_info_topic", std::string("/camera/color/camera_info"));
 
     const std::string dict_name = get_parameter("aruco_dictionary").as_string();
     marker_length_m_ = get_parameter("marker_length_m").as_double();
@@ -34,12 +37,12 @@ public:
       "/limo_station/debug_image/compressed", 1);
 
     camera_info_sub_ = create_subscription<sensor_msgs::msg::CameraInfo>(
-      "/camera/color/camera_info",
+      get_parameter("camera_info_topic").as_string(),
       rclcpp::SensorDataQoS(),
       std::bind(&StationNode::camera_info_callback, this, std::placeholders::_1));
 
     image_sub_ = create_subscription<sensor_msgs::msg::CompressedImage>(
-      "/camera/color/image_raw/compressed",
+      get_parameter("image_topic").as_string(),
       rclcpp::SensorDataQoS(),
       std::bind(&StationNode::image_callback, this, std::placeholders::_1));
   }
