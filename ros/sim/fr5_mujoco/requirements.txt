@@ -2,6 +2,7 @@
 # glfw, PyOpenGL 등 뷰어 의존성은 mujoco가 함께 설치하므로 따로 적지 않음
 mujoco==3.17.0
 numpy==2.2.6
+PyYAML>=5.4            # env_rules.yaml
 # 강화학습·모방학습 (train_ppo.py, bc_pretrain.py, collect_demos.py)
 gymnasium==1.4.0
 stable-baselines3==2.9.2

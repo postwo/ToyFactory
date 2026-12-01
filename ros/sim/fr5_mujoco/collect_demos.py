@@ -1,6 +1,6 @@
 """스크립트 전문가 정책으로 시연 데이터를 모은다 (모방학습용).
 
-사용법: python3 collect_demos.py [에피소드 수=400] [병렬 프로세스 수=8] [--no-noise]  → demos.npz
+사용법: python3 collect_demos.py [에피소드 수=400] [병렬 프로세스 수=env_rules.yaml] [--no-noise]  → demos.npz
 - 기본은 카메라 인식 오차 노이즈(fr5_env.py 의 DEFAULT_PERC_NOISE)를 섞는다. 전문가는 오차가 섞인 값(관측)을 보고 움직이므로,
   정책이 "인식값이 약간 틀린 상황"에서의 동작을 배운다. --no-noise 면 정답 값만 쓴다.
 - 일부 구간은 전문가 행동에 노이즈를 섞어 실행하되, 저장하는 정답 행동은 노이즈 없는 전문가 행동이다.
@@ -12,6 +12,7 @@ from multiprocessing import Pool
 
 import numpy as np
 
+from env_rules import load_rules
 from fr5_env import DEFAULT_PERC_NOISE, FR5SkewerEnv, expert_action
 
 GAMMA = 0.99
@@ -46,7 +47,7 @@ def rollout(args):
 if __name__ == "__main__":
     pos_args = [a for a in sys.argv[1:] if not a.startswith("--")]
     n = int(pos_args[0]) if pos_args else 400
-    procs = int(pos_args[1]) if len(pos_args) > 1 else 8
+    procs = int(pos_args[1]) if len(pos_args) > 1 else load_rules()["training"]["collect_procs"]
     perc = None if "--no-noise" in sys.argv else DEFAULT_PERC_NOISE
     print("인식 오차 노이즈:", perc or "없음")
     noises = [0.0, 0.15, 0.3]                          # 에피소드마다 번갈아 사용

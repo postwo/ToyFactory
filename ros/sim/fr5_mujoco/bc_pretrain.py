@@ -1,6 +1,6 @@
 """전문가 시연(demos.npz)으로 PPO 정책을 모방학습(BC)으로 먼저 학습시키고, DAgger 로 보강한다.
 
-사용법: python3 bc_pretrain.py [epochs=60] [dagger 라운드=5] [라운드당 에피소드=96] [병렬 프로세스=6]
+사용법: python3 bc_pretrain.py [epochs=60] [dagger 라운드=5] [라운드당 에피소드=96] [병렬 프로세스=env_rules.yaml]
         → fr5_bc.zip (PPO 모델, train_ppo.py 가 이어서 미세조정)
 - 정책(actor): 시연 행동과의 MSE 를 최소화
 - 가치함수(critic): 롤아웃에서 구한 할인 누적 보상으로 회귀 (보상은 환경에서 이미 ×0.01 스케일)
@@ -16,6 +16,7 @@ import torch
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv
 
+from env_rules import load_rules
 from fr5_env import DEFAULT_PERC_NOISE, FR5SkewerEnv, expert_action
 
 POLICY_KW = dict(net_arch=[256, 256])
@@ -104,7 +105,7 @@ def main():
     epochs = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 5
     per_round = int(sys.argv[3]) if len(sys.argv) > 3 else 96
-    procs = int(sys.argv[4]) if len(sys.argv) > 4 else 6
+    procs = int(sys.argv[4]) if len(sys.argv) > 4 else load_rules()["training"]["bc_procs"]
     d = np.load("demos.npz")
     obs, act, ret = d["obs"], d["act"], d["ret"]
     print(f"시연 샘플 {len(obs)}개")

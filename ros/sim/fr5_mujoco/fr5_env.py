@@ -14,6 +14,7 @@
 관측 (벡터): 관절각 6, 그리퍼 열림, TCP 위치, 목표 모형 구멍 위치, 상대 벡터들, 목표 모형 one-hot, 파지 여부,
             쌓임 위 안착 높이(rest_z), 목표 구멍과 rest_z 의 차, 꽂힌 개수/5
 보상: 접근 + 파지 + 들어올리기 + 꼬챙이 위 정렬 + 삽입 깊이 + 성공 보너스 (상세는 _reward)
+      + 파지 중심 + 누운 과일의 구멍 세우기, 감점: 닿으면 안 되는 접촉 + 막대를 세게 누름 (값은 env_rules.yaml)
 
 물리 메모
   - 핑거팁 끝은 TCP 보다 TIP_ABOVE_TCP(16.5mm) 위에 있다 (PGEA-100-40-O).
@@ -35,12 +36,18 @@ import mujoco
 import numpy as np
 from gymnasium import spaces
 
+from env_rules import load_rules
+from kit_cycle import KitCycle
+from layout import load_layout
+from rewards import EventReward, ShapingReward
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_STEP = 0.02          # 한 스텝 최대 손끝 이동 (m)
 SUBSTEPS = 25            # 스텝당 물리 25번 (0.05s, 20Hz 제어)
 REWARD_SCALE = 0.01      # 성공 보너스가 최대 ~3500 이라 그대로 두면 가치함수가 학습 못 함(explained_variance≈0) → step() 이 돌려주는 보상에만 곱함
 GRIP_OPEN, GRIP_CLOSE = 0.0, 0.02
-SKEWERS = np.array([[0.40, -0.089], [0.40, 0.089]]) # 꼬챙이 받침대 2개 (간격 17.8cm, 2026-11-28 실물 삽입 자세의 TCP 거리). 여러 개로 늘리면 코드가 그대로 따라간다. build_scene.py 의 SKEWERS 와 같아야 함
+CELL = load_layout()                             # 작업 셀 배치 (layout.yaml, env_rules.yaml 의 cell)
+SKEWERS = np.array(CELL["skewers"])              # 꼬챙이 받침대 2개. 여러 개로 늘리면 코드가 그대로 따라간다
 SKEWER_XY = SKEWERS[0]                           # 옛 코드 호환용 (첫 번째 꼬챙이)
 N_SKEWERS = len(SKEWERS)
 # 꼬챙이 기울기 최대값. 실물 막대가 비스듬히 붙어 있다 (2026-11-28 휴대폰 사진에서 약 2도, 대략값). 에피소드(키트)마다 받침 바닥을 축으로 무작위
@@ -55,32 +62,41 @@ RELEASE_Z = ROD_TOP_Z - 0.019        # 손에 쥔 채 내려갈 수 있는 구�
 DEFAULT_PERC_NOISE = {"pos": 0.005, "yaw": float(np.deg2rad(20)), "after_grasp": 0.3}
 MAX_ROLL_STEP = 0.15    # 한 스텝에 손목을 (닫히는 방향 축으로) 굴릴 수 있는 최대 각도 (rad)
 ROLL_LIM = np.deg2rad(105)  # 손목 굴림 한계. 90도면 도구가 수평(앞쪽 +x)을 향해 쓰러진 과일의 구멍이 수직이 된다
-ROLL_GOAL = np.pi / 2
+ROLL_GOAL = float(np.deg2rad(CELL["roll_deg"]))   # 눕혀 집은 과일을 세우는 손목 굴림각 (부호는 배치마다 다름)
 Z_ROLL = ROD_TOP_Z + 0.06            # 쥔 과일을 이 높이(구멍 중심) 이상으로 올린 뒤 손목을 굴린다 (막대 끝 6cm 위 여유)
 LIE_RELEASE_DEPTH = 0.020  # 쓰러진 과일: 막대 끝이 구멍 안으로 이만큼 들어가면 놓는다 (m)
 LIE_GRASP_DZ = 0.0       # 쓰러진 과일을 집는 높이 = 구멍 높이 + 이 값 - TIP_SHIFT (서 있는 과일은 +6mm - TIP_SHIFT)
 MAX_YAW_STEP = 0.25     # 한 스텝에 그리퍼를 돌릴 수 있는 최대 각도 (rad, 약 14도)
 YAW_LIM = np.deg2rad(100)   # 그리퍼 회전 한계 (손목은 이보다 훨씬 더 돈다)
 PIECE_DAMPING = 0.6      # 모형 이동 감쇠 (N·s/m). 높은 곳에서 놓을 때 아래 모형을 뚫고 내려가는 것을 막는다
-WS_LOW, WS_HIGH = np.array([0.15, -0.45, 0.008 - TIP_SHIFT]), np.array([0.75, 0.45, 0.45])  # 손끝 작업 공간
-READY_TCP = np.array([0.46, -0.29, 0.22])       # 시작 시 손끝 위치(모형들 위)
-READY_Q = np.array([-0.37, -1.66, -1.59, -1.45, 1.57, 0.09])  # IK 초기값 (팔꿈치가 위로 올라간 자세)
+WS_LOW = np.array([CELL["ws_x"][0], CELL["ws_y"][0], 0.008 - TIP_SHIFT])   # 손끝 작업 공간
+WS_HIGH = np.array([CELL["ws_x"][1], CELL["ws_y"][1], 0.45])
+READY_TCP = np.array(CELL["ready_tcp"])          # 시작 시 손끝 위치(모형들 위)
+DROP_CENTER, DROP_RADIUS = np.array(CELL["drop_center"]), CELL["drop_radius"]  # 목표 과일이 여기서 이만큼 벗어나면 낙하로 본다
+READY_Q = np.deg2rad(CELL["ready_q_deg"])        # IK 초기값 (팔꿈치가 위로 올라간 자세)
+YAW_CMD_LIM = float(np.deg2rad(CELL["yaw_lim_deg"]))
 # 무작위 배치: 틀(골판지 34 x 27.5cm, build_scene.py 의 BOARD_*) 안쪽 벽에서 4.5cm 이상 떨어진 영역. 손가락을 벌린 폭이 벽에 닿지 않게
-LAYOUT_X, LAYOUT_Y = (0.285, 0.535), (-0.3525, -0.1675)
+LAYOUT_X, LAYOUT_Y = tuple(CELL["spare_x"]), tuple(CELL["spare_y"])
 MIN_GAP = 0.065          # 모형 사이 최소 거리. 틀 안에 10개가 들어가고, 벌린 손가락(바깥 반폭 4.1cm)이 옆 모형(반폭 1.8cm)에 닿지 않는 값
 
 
 # LIMO 위 키트박스 (build_scene.py 가 kit_cells.json 에 쓴 값). 학습 과일은 여기서 집는다
 KIT = json.load(open(os.path.join(HERE, "kit_cells.json")))
 KIT_SIZE = len(KIT["centers"])
+VIEW_LOOKAT = (*((np.array(CELL["kit_center"]) + SKEWERS.mean(axis=0)) / 2).tolist(), 0.12)   # 렌더·뷰어가 보는 점
+assert KIT.get("layout") == CELL["name"], "kit_cells.json 이 다른 배치로 만들어졌습니다. python3 build_scene.py 를 실행하세요"
 KIT_TCP_MIN = KIT["wall_top"] + 0.006 - TIP_ABOVE_TCP   # TCP 최저 높이. 손가락 끝(TCP 위 16.5mm)이 칸 벽 위에 6mm 남는다 (벌린 손가락은 칸 폭보다 넓어 안으로 못 들어감)
-KIT_READY_TCP = np.array([0.45, 0.20, 0.30])    # 키트 모드 시작 손끝 위치
+KIT_READY_TCP = np.array(CELL["kit_ready_tcp"])  # 키트 모드 시작 손끝 위치
+
+
+KIT_SAFE_Z = KIT["end_top"] + 0.012 - TIP_ABOVE_TCP    # 전문가: xy 를 맞추기 전에는 손끝이 끝벽보다 이만큼 위에 있는 높이로 다닌다
 
 
 # 키트 모드의 무작위화 (새 키트를 채울 때마다 = LIMO 가 새로 정차할 때마다 새로 뽑음)
 KIT_RAND = {"xy": 0.05, "yaw": float(np.deg2rad(5)), "piece": 0.002, "skewer": 0.01}   # LIMO 정지 오차 ±5cm·±5도, 칸 안 과일 ±2mm, 꼬챙이 ±1cm
 KIT_YAW_NOISE = float(np.deg2rad(5))   # 키트 안 과일의 방향 인식 오차 한계. 칸 벽 때문에 크게 못 돌고, 크게 비틀면 손가락이 끝벽에 걸림
 # 접촉 감점(+ 닿고 성공하면 보너스 절반): 로봇이 키트·LIMO·다른 과일·목표가 아닌 꼬챙이에(든 과일은 다른 꼬챙이에) 닿으면 감점, 세게 부딪히면 실패로 끝냄
+STEP_REWARD_MAX = 12.0                 # 추가 가점을 뺀 한 스텝 최대 보상 (접근·파지·들기·운반·삽입)
 TOUCH_PENALTY = 15.0                   # 닿은 스텝마다 (REWARD_SCALE 곱하기 전)
 TOUCH_BONUS_RATE = 0.5                 # 한 번이라도 닿고 성공하면 성공 보너스에 곱함
 COLLIDE_FORCE = 10.0                   # N. 임시 기준 (실물 근거 없음)
@@ -99,9 +115,11 @@ def _Rx(a):
 class FR5SkewerEnv(gym.Env):
     metadata = {"render_modes": ["rgb_array"], "render_fps": 20}
 
-    def __init__(self, render_mode=None, max_steps=450, jitter=0.01, layout="kit", rand_yaw=True, perc_noise=None, lie_prob=0.5, act_noise=0.0, randomize=True, skewer_tilt=SKEWER_TILT):
+    def __init__(self, render_mode=None, max_steps=450, jitter=0.01, layout="kit", rand_yaw=True, perc_noise=None, lie_prob=0.5, act_noise=0.0, randomize=True, skewer_tilt=SKEWER_TILT, kit_lie_prob=None):
         """layout="kit"(기본): LIMO 위 키트박스 칸에 과일 5개를 세워 담고 하나씩 집는다. 꼬챙이에는 이 키트에서 이미 꺼낸 과일이 꽂혀 있다.
-        seed 없이 reset() 하면 다음 과일로 넘어가고, 5개를 다 쓰면 새로 무작위 5개를 채운다. seed 를 주면 그 시드로 새 키트(0~4개 쓴 상태)를 만든다.
+        seed 없이 reset() 하면 다음 과일로 넘어간다. 1번 꼬챙이에 5개를 다 꽂으면 남은 과일로 키트를 채워 2번에 꽂고(1번은 그대로),
+        2번까지 끝나면 모두 비우고 반복한다 (kit_cycle.py). seed·n_stacked·skewer 를 주면 그 상태에서 새로 시작한다.
+        kit_lie_prob: 키트 칸의 과일이 눕혀 놓일 확률. None 이면 env_rules.yaml 의 kit.lie_prob.
         layout="random": 매 에피소드 모형을 영역(LAYOUT_X/Y) 안에 무작위로 배치 (카메라가 위치를 알려주는 상황).
         layout="fixed": 원래 고정 배치에 ±jitter 만 흔듦.
         rand_yaw=True: 과일의 방향(위에서 본 회전각)도 전체 범위에서 무작위로 하고, 그리퍼의 시작 방향도 무작위로 한다.
@@ -116,7 +134,11 @@ class FR5SkewerEnv(gym.Env):
         skewer_tilt: 꼬챙이가 기울 수 있는 최대 각도 (rad). randomize=False 면 기울이지 않는다. reset(options={"tilt": [(각도, 방위), ...]}) 로 직접 줄 수 있다.
         """
         assert layout in ("kit", "random", "fixed")
-        self.kit, self.kit_used, self.kit_skewer = [], 0, 0
+        rules = load_rules()
+        self.shaping = ShapingReward(rules["reward"])
+        self.events = EventReward(rules["events"])
+        self.kit_lie_prob = float(rules["kit"]["lie_prob"] if kit_lie_prob is None else kit_lie_prob)
+        self.kit = []
         self.randomize = bool(randomize)             # 키트 모드에서 LIMO·꼬챙이·칸 안 과일 위치를 흔듦 (KIT_RAND)
         self.skewers = SKEWERS.copy()                # 이번 에피소드의 꼬챙이 위치
         self.skewer_tilt = float(skewer_tilt)
@@ -128,6 +150,7 @@ class FR5SkewerEnv(gym.Env):
         self.lie_prob = float(lie_prob)
         self.lying = {}                              # 과일 이름 → 0(서 있음) / +1·-1(쓰러짐, 얼굴이 위·아래)
         self.model = mujoco.MjModel.from_xml_path(os.path.join(HERE, "scene.xml"))
+        self.model.body_pos[self.model.body("base_link").id][2] = CELL["base_z"]   # 실물은 로봇 base 가 탁자보다 높다
         self.data = mujoco.MjData(self.model)
         self._ik = mujoco.MjData(self.model)       # IK 계산 전용 (실제 시뮬레이션 상태를 건드리지 않음)
         m = self.model
@@ -147,6 +170,8 @@ class FR5SkewerEnv(gym.Env):
         self.body_id = {n: m.body(n).id for n in self.pieces}
         self._nominal = {n: (m.body(n).id, m.body(n).pos.copy(), m.body(n).quat.copy())
                          for n in ["kit", "limo"] + [f"skewer_stand{k}" for k in range(N_SKEWERS)]}
+        self.cycle = KitCycle(self.pieces, {n: 2 * info[n]["half_w"] for n in self.pieces}, KIT["cells"], N_SKEWERS)
+        self._insert_force = self._max_insert_force = 0.0
         names = [m.body(b).name for b in m.geom_bodyid]
         self._robot_geoms = {g for g, n in enumerate(names) if n.startswith(("j", "base_link", "tool", "gripper", "left_f", "right_f"))}
         self._static_geoms = {g for g, n in enumerate(names) if n in ("kit", "limo")}
@@ -166,7 +191,7 @@ class FR5SkewerEnv(gym.Env):
         mujoco.mj_resetDataKeyframe(m, self.data, 0)
         mujoco.mj_forward(m, self.data)
         # 도구가 아래를 향하는 자세. 그리퍼는 좌우 대칭이라 도구 z축으로 180° 돌려 6번 관절이 한계에 걸리지 않게 함
-        self.rot_des = self.data.site_xmat[self.tcp_id].reshape(3, 3).copy() * np.array([-1, -1, 1])
+        self.rot_des = self.data.site_xmat[self.tcp_id].reshape(3, 3).copy() * np.array([-1, -1, 1] if CELL["tool_flip"] else [1, 1, 1])
         self.rot_base = self.rot_des.copy()                    # 그리퍼 회전 0 일 때의 자세
         self.yaw_cmd = 0.0
         self.roll_cmd = 0.0
@@ -325,39 +350,34 @@ class FR5SkewerEnv(gym.Env):
             if len(pts) == n:
                 return pts
 
-    def _new_kit(self, used=0):
-        """키트박스에 담을 과일 5개를 새로 뽑는다 (칸 순서 = 초록 끝부터). 꺼내는 순서도 이 순서를 섞은 것.
-        폭이 칸보다 넓은 과일은 그 칸에 넣지 않는다."""
-        info = json.load(open(os.path.join(HERE, "pieces_info.json")))
-        while True:
-            cells = [self.pieces[i] for i in self.np_random.permutation(len(self.pieces))[:KIT_SIZE]]
-            if all(2 * info[n]["half_w"] <= w + 0.0005 for n, w in zip(cells, KIT["cells"])):
-                break
-        self.kit = [cells[i] for i in self.np_random.permutation(KIT_SIZE)]      # 꺼내는 순서
-        self.kit_used = used
+    def _place_new_box(self, new_skewers):
+        """새 키트가 도착: 칸 위치를 흔들어 정한다. new_skewers 면 꼬챙이 위치·기울기도 새로 뽑는다 (한 바퀴 안에서는 고정)."""
         r = self.np_random.uniform(-1, 1, 3 + 2 * N_SKEWERS + 2 * KIT_SIZE) * (1.0 if self.randomize else 0.0)
         self.kit_shift = r[:2] * KIT_RAND["xy"]
         self.kit_dyaw = float(r[2] * KIT_RAND["yaw"])
-        self.skewer_shift = r[3:3 + 2 * N_SKEWERS].reshape(N_SKEWERS, 2) * KIT_RAND["skewer"]
-        self.kit_tilt = self._sample_tilt()
+        if new_skewers:
+            self.skewer_shift = r[3:3 + 2 * N_SKEWERS].reshape(N_SKEWERS, 2) * KIT_RAND["skewer"]
+            self.kit_tilt = self._sample_tilt()
         jit = r[3 + 2 * N_SKEWERS:].reshape(KIT_SIZE, 2) * KIT_RAND["piece"]
         center = self._nominal["kit"][1][:2]          # 키트박스 몸체 원점 (_place_fixtures 의 회전 중심과 같아야 함)
         R = _Rz(self.kit_dyaw)[:2, :2]
-        self.kit_cell = {n: center + self.kit_shift + R @ (np.array(c) - center + j) for n, c, j in zip(cells, KIT["centers"], jit)}
+        self.kit_cell = {n: center + self.kit_shift + R @ (np.array(c) - center + j)
+                         for n, c, j in zip(self.cycle.cells, KIT["centers"], jit)}
 
     def _next_from_kit(self, seed, opts):
-        """이번 에피소드의 (목표, 꼬챙이에 이미 꽂힌 순서, 꼬챙이 번호). 5개를 다 쓰면 새 키트."""
-        if seed is not None or "n_stacked" in opts or not self.kit:
-            k = int(opts.get("n_stacked", self.np_random.integers(0, KIT_SIZE)))
-            self._new_kit(used=k)
-            self.kit_skewer = int(self.np_random.integers(0, N_SKEWERS))
+        """이번 에피소드의 (목표, 꼬챙이에 이미 꽂힌 순서, 꼬챙이 번호, 다른 꼬챙이에 꽂힌 과일)."""
+        c = self.cycle
+        if seed is not None or "n_stacked" in opts or "skewer" in opts or not c.started:
+            used = int(opts.get("n_stacked", self.np_random.integers(0, KIT_SIZE)))
+            skewer = int(opts.get("skewer", self.np_random.integers(0, N_SKEWERS)))
+            c.start(self.np_random, skewer, used)
+            self._place_new_box(new_skewers=True)
         else:
-            self.kit_used += 1
-            if self.kit_used >= KIT_SIZE:                                     # 다 썼으면 새로 채우고 다음 꼬챙이로
-                self._new_kit()
-                self.kit_skewer = (self.kit_skewer + 1) % N_SKEWERS
-        self.kit_skewer = int(opts.get("skewer", self.kit_skewer))
-        return self.kit[self.kit_used], self.kit[:self.kit_used], self.kit_skewer
+            event = c.advance(self.np_random)
+            if event != "piece":
+                self._place_new_box(new_skewers=event == "cycle")
+        self.kit = list(c.order)
+        return c.target, c.stack, c.skewer, c.other
 
     def _sample_tilt(self):
         """꼬챙이별 (기울기 각도, 방위). 꺼져 있으면 0."""
@@ -400,7 +420,9 @@ class FR5SkewerEnv(gym.Env):
         """닿으면 안 되는 접촉의 최대 힘(N). 없으면 None."""
         m, d = self.model, self.data
         tgt = self.piece_geoms[self.target]
-        others = set().union(*(self.piece_geoms[n] for n in self._boxed if n != self.target)) if self._boxed else set()
+        stacked_elsewhere = [n for k, names in enumerate(self.stacks) if k != self.skewer for n in names]
+        protected = [n for n in (*self._boxed, *stacked_elsewhere) if n != self.target]
+        others = set().union(*(self.piece_geoms[n] for n in protected)) if protected else set()
         rods = set().union(*(g for k, g in enumerate(self._rod_geoms) if k != self.skewer))
         worst, f = None, np.zeros(6)
         for i, c in enumerate(d.contact[:d.ncon]):
@@ -409,6 +431,25 @@ class FR5SkewerEnv(gym.Env):
                     mujoco.mj_contactForce(m, d, i, f)
                     worst = max(worst or 0.0, abs(float(f[0])))
         return worst
+
+    def _contact_force(self, first, second):
+        """두 geom 묶음 사이의 가장 큰 접촉 힘(N). 닿지 않았으면 0."""
+        m, d = self.model, self.data
+        worst, f = 0.0, np.zeros(6)
+        for i, c in enumerate(d.contact[:d.ncon]):
+            if (c.geom1 in first and c.geom2 in second) or (c.geom2 in first and c.geom1 in second):
+                mujoco.mj_contactForce(m, d, i, f)
+                worst = max(worst, abs(float(f[0])))
+        return worst
+
+    def _rod_force(self):
+        """든 과일·로봇이 지금 꽂는 꼬챙이를 누르는 힘(N)."""
+        return self._contact_force(self.piece_geoms[self.target] | self._robot_geoms, self._rod_geoms[self.skewer])
+
+    def grasp_offset(self):
+        """그리퍼 축에서 과일 중심이 옆으로 벗어난 거리(m). 도구 좌표계에서 재므로 손목을 굴려도 값이 같다."""
+        R = self.data.site_xmat[self.tcp_id].reshape(3, 3)
+        return float(np.linalg.norm((R.T @ (self.data.xpos[self.body_id[self.target]] - self.tcp()))[:2]))
 
     def in_kit(self, name=None):
         """이번 에피소드에서 키트박스에 담겨 시작한 과일인가."""
@@ -466,8 +507,7 @@ class FR5SkewerEnv(gym.Env):
         opts = options or {}
         kit_mode = self.layout == "kit" and "target" not in opts and not opts.get("positions")
         if kit_mode:
-            target, stack, skewer = self._next_from_kit(seed, opts)
-            other = []
+            target, stack, skewer, other = self._next_from_kit(seed, opts)
         elif "target" in opts:                        # 지정: 꿸 꼬챙이 번호, 그 꼬챙이에 꽂힌 순서(아래→위), 이번 목표, 다른 꼬챙이에 꽂힌 순서
             target, stack = opts["target"], list(opts.get("stack", []))
             skewer, other = int(opts.get("skewer", 0)), list(opts.get("other_stack", []))
@@ -494,6 +534,8 @@ class FR5SkewerEnv(gym.Env):
         stacks = [[] for _ in range(N_SKEWERS)]
         stacks[skewer] = stack
         self._boxed = tuple(n for n in self.kit if n not in stack) if kit_mode else ()
+        self._insert_force = self._max_insert_force = 0.0
+        self.events.reset()
         if N_SKEWERS > 1:
             stacks[(skewer + 1) % N_SKEWERS] = other
         else:
@@ -516,7 +558,14 @@ class FR5SkewerEnv(gym.Env):
             for n in self._boxed:
                 a = self.free_adr[n]
                 d.qpos[a:a + 3] = [*self.kit_cell[n], KIT["floor"] + self.hz[n] + 0.0003]
-                yaws[n], lie[n] = KIT["yaw"] + self.kit_dyaw, 0       # 구멍이 위, 두께 방향이 칸 폭 쪽
+                yaws[n] = KIT["yaw"] + self.kit_dyaw                   # 두께 방향이 칸 폭 쪽
+                if n not in lie:                                       # 기본은 구멍이 위. kit_lie_prob 만큼은 눕힌다
+                    lie[n] = (int(self.np_random.choice([-1, 1]))
+                              if self.kit_lie_prob > 0 and self.np_random.random() < self.kit_lie_prob else 0)
+                if lie[n] and 2 * self.hz[n] > KIT["cells"][self.cycle.cells.index(n)] + 0.0005:
+                    lie[n] = 0                                         # 눕히면 길이가 칸보다 긴 과일은 세워 담긴다
+                if lie[n]:                                             # 칸 속에서는 구멍이 칸 길이 방향: 그래야 칸 폭 방향으로 쥐고 손목을 굴려 세울 수 있다
+                    yaws[n] += np.pi / 2
         elif self.layout in ("random", "kit"):        # 바닥 모형들을 영역 안에 서로 떨어뜨려 무작위 배치
             for n, xy in zip(loose, self._sample_layout(len(loose))):
                 d.qpos[self.free_adr[n]:self.free_adr[n] + 2] = xy
@@ -529,6 +578,8 @@ class FR5SkewerEnv(gym.Env):
             sign = lie[n] if n in lie else (int(self.np_random.choice([-1, 1])) if self.np_random.random() < self.lie_prob else 0)
             if sign:
                 self._lay_down(n, yaw, sign)
+                if n in self._boxed:                    # 키트 칸에 눕히면 바닥 높이가 칸 바닥
+                    d.qpos[self.free_adr[n] + 2] += KIT["floor"]
             else:
                 self._set_yaw(n, yaw)
         self._set_stacks(stacks)
@@ -572,7 +623,7 @@ class FR5SkewerEnv(gym.Env):
         a = np.zeros(6)
         a[:len(act)] = act                              # 4~5차원 행동(회전·굴림 없음)도 받는다
         # 회전 명령은 누적하지 않고 '현재 실제 각도 + 이번 스텝 변화량'으로 준다 (손목이 명령보다 늦게 따라와서, 누적하면 앞서 나가 진동한다)
-        self.yaw_cmd = float(np.clip(self.tool_yaw() + a[4] * MAX_YAW_STEP, -YAW_LIM, YAW_LIM))
+        self.yaw_cmd = float(np.clip(self.tool_yaw() + a[4] * MAX_YAW_STEP, -YAW_CMD_LIM, YAW_CMD_LIM))
         self.roll_cmd = float(np.clip(self.tool_roll() + a[5] * MAX_ROLL_STEP, -ROLL_LIM, ROLL_LIM))
         self.rot_des = _Rz(self.yaw_cmd) @ self.rot_base @ _Rx(self.roll_cmd)
         self.tcp_cmd = np.clip(self.tcp_cmd + a[:3] * MAX_STEP, WS_LOW, WS_HIGH)
@@ -580,6 +631,7 @@ class FR5SkewerEnv(gym.Env):
         self.g_cmd = GRIP_CLOSE if a[3] > 0 else GRIP_OPEN
         self.data.ctrl[:6], self.data.ctrl[6] = self.q_cmd, self.g_cmd
         force = None                                  # 이번 스텝의 닿으면 안 되는 접촉 힘
+        held, rod_force = bool(self._grasp), 0.0      # 쥔 채로 막대를 누른 힘
         for _sub in range(SUBSTEPS):
             self.data.qfrc_applied[self.arm_dof] = self.data.qfrc_bias[self.arm_dof]  # 중력 보상 (처짐 방지)
             mujoco.mj_step(self.model, self.data)
@@ -587,22 +639,27 @@ class FR5SkewerEnv(gym.Env):
                 f = self._bad_contact()
                 if f is not None:
                     force = max(force or 0.0, f)
+                rod_force = max(rod_force, self._rod_force())
         self.t += 1
         self._touched |= force is not None
         collided = force is not None and force > COLLIDE_FORCE
         self._collided = collided
         self._grasp = self.grasped()
+        self._insert_force = rod_force if (held or self._grasp) else 0.0
+        self._max_insert_force = max(self._max_insert_force, self._insert_force)
         site = self.site()
         placed = self.placed() and not collided
         reward = self._reward(a, site, placed)
         if force is not None:
             reward -= TOUCH_PENALTY
-        dropped = site[2] < min(0.004, self.hz[self.target] + self.hole_z[self.target] - 0.012) or np.linalg.norm(site[:2] - np.array([0.46, 0.0])) > 0.7
+        dropped = site[2] < min(0.004, self.hz[self.target] + self.hole_z[self.target] - 0.012) or np.linalg.norm(site[:2] - DROP_CENTER) > DROP_RADIUS
         terminated = bool(placed or dropped or collided)
         truncated = self.t >= self.max_steps
+        event_reward, events = self._event_reward(site, bool(placed), bool((terminated or truncated) and not placed))
+        reward += event_reward
         info = {"is_success": bool(placed), "grasped": self._grasp, "target": self.target,
                 "dropped": bool(dropped), "n_stacked": len(self.stack),
-                "touched": bool(self._touched), "collided": bool(collided)}
+                "touched": bool(self._touched), "collided": bool(collided), "insert_force": float(self._max_insert_force), "events": events}
         self._update_track(site)
         if terminated or truncated:
             info.update(self._episode_diag(site, placed, dropped))
@@ -660,17 +717,35 @@ class FR5SkewerEnv(gym.Env):
         if not self._grasp:
             r += 0.5 * (1 - np.tanh(3 * abs(self.yaw_error())))             # 그리퍼를 모형 방향에 맞추기
         dxy = np.linalg.norm(site[:2] - self.axis_xy(site[2]))
+        lying = self.is_lying()
+        axis_z = abs(float(self.hole_axis()[2]))                            # 1 = 구멍이 수직
         if self._grasp:
+            lift = np.clip((site[2] - self._z0) / max(clear - self._z0, 1e-3), 0, 1)
             r += 1.0                                                        # 파지
-            r += 2.0 * np.clip((site[2] - self._z0) / max(clear - self._z0, 1e-3), 0, 1)   # 들어올리기
+            r += self.shaping.centering(self.grasp_offset())                # 과일 중심을 바르게 잡기
+            r += 2.0 * lift                                                 # 들어올리기
             r += 2.0 * (1 - np.tanh(8 * dxy))                               # 꼬챙이 위로 운반
+            if lying:
+                r += self.shaping.upright(axis_z, lift)                     # 누운 과일의 구멍 세우기
         if dxy < 0.008:                                                     # 정렬되면 삽입 깊이 보상 (쌓임 위 안착 높이까지)
-            r += 5.0 * np.clip((clear - site[2]) / (clear - rz), 0, 1)
+            depth = np.clip((clear - site[2]) / (clear - rz), 0, 1)
+            r += 5.0 * depth * (axis_z if lying else 1.0)                   # 누운 과일은 구멍이 선 만큼만
         if placed:
-            # 성공하면 에피소드가 끝나므로, 남은 스텝에서 받을 수 있던 보상(스텝당 최대 약 12)보다 항상 크게 줘야
+            # 성공하면 에피소드가 끝나므로, 남은 스텝에서 받을 수 있던 보상(STEP_REWARD_MAX + 추가 가점)보다 항상 크게 줘야
             # 정책이 보상을 더 받으려고 성공을 미루지 않는다.
-            r += (50.0 + 12.0 * (self.max_steps - self.t)) * (TOUCH_BONUS_RATE if self._touched else 1.0)
-        return r - 0.01 * float(np.sum(a ** 2))
+            per_step = STEP_REWARD_MAX + self.shaping.extra_per_step
+            r += (50.0 + per_step * (self.max_steps - self.t)) * (TOUCH_BONUS_RATE if self._touched else 1.0)
+        return r - self.shaping.force_penalty(self._insert_force) - 0.01 * float(np.sum(a ** 2))
+
+    def _event_reward(self, site, placed, ended_without_success):
+        """파지·삽입 사건의 상벌 (rewards.EventReward). 시뮬레이터에서 필요한 값만 뽑아 넘긴다."""
+        bottom = site[2] - self.hz[self.target] - self.hole_z[self.target] * self.hole_sign()
+        axis = self.axis_xy(bottom)
+        return self.events.update(
+            closing=self.g_cmd == GRIP_CLOSE, grasped=self._grasp, lift=float(site[2] - self._z0),
+            offset=self.grasp_offset() if self._grasp else 0.0, bottom_below_tip=float(ROD_TOP_Z - bottom),
+            hole_dist=float(np.linalg.norm(site[:2] - axis)), hole_upright=bool(abs(self.hole_axis()[2]) > 0.9),
+            ended_without_success=ended_without_success)
 
     # ---------- 여러 개를 이어서 꿰기 (카드 한 장 = 꼬챙이 2줄, 5개씩) ----------
     def advance(self, target, skewer=None):
@@ -683,6 +758,7 @@ class FR5SkewerEnv(gym.Env):
         assert all(target not in st for st in self.stacks) and target != self.target and len(self.stack) < MAX_STACK
         self.target = target
         self.t, self._grasp, self._z0 = 0, False, self.site()[2]
+        self.events.reset()
         self._reset_track()
         return self._obs_vec()
 
@@ -691,6 +767,7 @@ class FR5SkewerEnv(gym.Env):
         n = self.target
         self.lying[n] = int(abs(self.data.xmat[self.body_id[n]].reshape(3, 3)[2, 2]) < 0.7) * (self.lying.get(n, 0) or 1)   # 떨어뜨렸다면 지금 자세로 다시 판단
         self.t, self._grasp, self._z0 = 0, False, self.site()[2]
+        self.events.reset()
         self._reset_track()
         return self._obs_vec()
 
@@ -724,14 +801,34 @@ class FR5SkewerEnv(gym.Env):
         if self._renderer is None:
             self._renderer = mujoco.Renderer(self.model, 480, 640)
         cam = mujoco.MjvCamera()
-        cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = (0.45, -0.1, 0.1), 1.0, 135, -30
+        cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = VIEW_LOOKAT, 1.4, 135, -30
         self._renderer.update_scene(self.data, cam)
         return self._renderer.render()
 
 
 # ---------- 점검용 스크립트 전문가 ----------
-ROLL_XY = np.array([0.40, -0.139])       # 쓰러진 과일을 들고 손목을 굴리는 자리 (꼬챙이 옆. 작업 영역 가장자리에서는 팔이 굴림을 못 따라온다)
-ROLL_YAW = np.pi / 2                    # 굴린 뒤 도구 방향: 수평으로 +y (접선 방향). 반경 방향(+x)이면 손목이 베이스에 너무 붙어 팔이 못 닿는다
+KIT_EXPERT_SPEED = 0.5      # 키트 위에서 한 스텝에 쓰는 최대 행동 (팔의 추종 지연을 줄인다)
+
+
+def _kit_approach(env, site, tcp, grasp_z, aligned):
+    """칸 속 과일로 가는 xyz 행동. 끝벽 위(KIT_SAFE_Z)에서 xy 를 맞추고 수직으로 내려간다.
+    명령 위치(tcp_cmd) 기준으로 움직여, 늦게 따라오는 팔 때문에 명령이 지나치게 쌓이지 않게 한다. 실제 오차는 가까울 때만 조금 더한다."""
+    cmd = env.tcp_cmd
+    err = site[:2] - tcp[:2]
+    descending = tcp[2] < KIT_SAFE_Z - 0.008 and np.linalg.norm(err) < 0.012   # 내려가기 시작했으면 작은 흔들림에는 되돌아가지 않는다
+    ok = aligned and (descending or np.linalg.norm(err) < 0.005)
+    if not ok and tcp[2] < KIT_SAFE_Z - 0.01:                               # 칸 안에서는 옆으로 가지 않고 먼저 올라간다
+        return np.array([0.0, 0.0, KIT_EXPERT_SPEED])
+    goal_z = grasp_z if ok else max(KIT_SAFE_Z, grasp_z)
+    goal_cmd = site[:2] + (cmd[:2] - tcp[:2])                               # 지금의 처짐만큼 더 보낸 명령
+    if np.linalg.norm(err) > 0.03:
+        goal_cmd = site[:2]
+    xy = np.clip(0.4 * (goal_cmd - cmd[:2]) / MAX_STEP, -KIT_EXPERT_SPEED, KIT_EXPERT_SPEED)
+    z = np.clip((goal_z - cmd[2]) / MAX_STEP, -KIT_EXPERT_SPEED, KIT_EXPERT_SPEED)
+    return np.array([*xy, z])
+
+ROLL_XY = np.array(CELL["roll_xy"])      # 쓰러진 과일을 들고 손목을 굴리는 자리 (꼬챙이 옆, layout.yaml)
+ROLL_YAW = float(np.deg2rad(CELL["roll_yaw_deg"]))   # 굴린 뒤 도구가 향하는 방향 (팔이 닿는 쪽, layout.yaml)
 
 
 def expert_action(env, phase=None):
@@ -760,19 +857,18 @@ def expert_action(env, phase=None):
         near = dxy_t < (0.004 if env.in_kit() else 0.006) and abs(tcp[2] - grasp_z) < (0.004 if env.in_kit() else 0.008) and aligned and abs(roll) < 0.1
         if near:                                         # 자리를 잡았으면 가만히 닫는다
             return np.array([0, 0, 0, 1.0, 0, 0], np.float32)
+        if env.in_kit():
+            return np.array([*_kit_approach(env, site, tcp, grasp_z, aligned and abs(roll) < 0.1), -1.0, turn, roll_back], np.float32)
         funnel = np.clip((dxy_t - 0.006) / 0.02, 0, 1) if aligned else 1.0   # xy·방향이 맞을수록 깔때기처럼 내려감
-        hover = grasp_z + 0.10 * funnel
-        mv = go(np.array([site[0], site[1], hover]), tcp)
-        if env.in_kit():                             # 높이는 이미 보낸 명령을 기준으로 계산: 팔이 늦게 따라와 명령이 쌓이면 목표보다 내려가 칸 벽을 누른다
-            mv[2] = np.clip((hover - env.tcp_cmd[2]) / MAX_STEP, -1, 1)
+        mv = go(np.array([site[0], site[1], grasp_z + 0.10 * funnel]), tcp)
         return np.array([*mv, -1.0, turn, roll_back], np.float32)
     # ---- 집은 뒤 ----
-    if lying and roll < ROLL_GOAL - 0.2:                 # 쓰러진 과일: 들어 올려 꼬챙이 옆으로 옮기고 손목을 굴려 구멍을 수직으로 만든다
-        if site[2] < Z_ROLL - 0.015 and roll < 0.3:      # 1) 먼저 충분히 들어 올림
+    if lying and roll * np.sign(ROLL_GOAL) < abs(ROLL_GOAL) - 0.25:                 # 쓰러진 과일: 들어 올려 꼬챙이 옆으로 옮기고 손목을 굴려 구멍을 수직으로 만든다
+        if site[2] < Z_ROLL - 0.015 and abs(roll) < 0.3:      # 1) 먼저 충분히 들어 올림
             lift = go(np.array([0, 0, Z_ROLL]), np.array([0, 0, site[2]]))[2]
             return np.array([0, 0, lift, 1.0, 0, 0], np.float32)
         far = np.linalg.norm(site[:2] - ROLL_XY)
-        if far > 0.015 and roll < 0.3:                   # 2) 굴리는 자리로 옮김 (높이 유지)
+        if far > 0.015 and abs(roll) < 0.3:                   # 2) 굴리는 자리로 옮김 (높이 유지)
             mv = go(np.array([*ROLL_XY, Z_ROLL]), np.array([*site[:2], site[2]]))
             return np.array([*mv, 1.0, 0, 0], np.float32)
         hold = go(np.array([*ROLL_XY, Z_ROLL]), np.array([*site[:2], site[2]]))   # 3) 제자리에서 굴리고 방향을 돌림
@@ -798,9 +894,11 @@ def expert_action(env, phase=None):
     # 서 있는 과일: 운반 · 꿰기 · 놓기 (도구는 아래)
     if dxy < 0.004 and site[2] <= max(RELEASE_Z, env.rest_z() + 0.003):   # 충분히 내려왔거나 쌓임에 닿았고 정렬됐으면 놓는다 (이후엔 막대를 따라 내려앉음)
         return np.array([*np.clip(err / MAX_STEP, -1, 1), 0.0, -1.0, 0.0, roll_back], np.float32)
-    if dxy < 0.006 or (site[2] < ROD_TOP_Z + 0.015 and dxy < 0.012):
+    high = site[2] > ROD_TOP_Z + 0.05                     # 과일 아랫면이 막대 끝보다 한참 위
+    if dxy < (0.02 if high else 0.006) or (site[2] < ROD_TOP_Z + 0.015 and dxy < 0.012):
         slow = site[2] < ROD_TOP_Z + 0.04                 # 막대 끝이 구멍에 들어가는 구간은 천천히 (미끄러짐/끼임 방지)
-        act = np.array([*np.clip(err / MAX_STEP, -1, 1), (-0.25 if slow else -0.5) if dxy < 0.002 else 0.0])
+        down = (-0.5 if dxy < 0.012 else 0.0) if high else ((-0.25 if slow else -0.5) if dxy < (0.002 if slow else 0.004) else 0.0)
+        act = np.array([*np.clip(0.3 * err / MAX_STEP, -1, 1), down])
     else:
         xy_gain = np.clip((tcp[2] - (ROD_TOP_Z + 0.05)) / 0.03, 0, 1)   # 쥔 과일 아랫면이 다른 꼬챙이 끝을 넘을 만큼 올라간 뒤에만 옆으로 이동
         lift = go(np.array([0, 0, ROD_TOP_Z + 0.12]), np.array([0, 0, tcp[2]]))[2:3]
