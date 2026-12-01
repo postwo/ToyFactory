@@ -18,7 +18,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -57,9 +57,13 @@ SPLIT_PEAK_RATIO = 0.45      # 봉우리 높이가 덩어리 최대 거리값의
 HOLE_MIN_ROUND = 0.45       # 둥근 정도 4πA/P² (원 = 1)
 HOLE_COLOR_DIST = 22.0      # 덩어리 모양을 채울 때 재료 색으로 보는 거리 (Lab, 밝기 가중 L_WEIGHT)
 L_WEIGHT = 0.3              # 밝기는 조명에 흔들려서 색(a, b)보다 덜 믿는다 (팀 fruit_colors.yaml 과 같음)
+MIN_BOARD_AREA_PX = 40000   # 작업박스 골판지의 가장 큰 덩어리 최소 넓이 (1/2 영상 기준). scan_workbox_r 에서는 약 9.7만~10.2만(영상의 19~20 %),
+                            # 팔이 다른 자리를 보면 5천대(1 %) → 그때는 재료를 찾지 않는다 (2026-12-01: 팔이 다른 자리에서 화면 오른쪽 끝의 케이블 등을 레몬·딸기로 인식)
 MAX_COLOR_DIST = 9.0        # 이보다 멀면 종류를 모름(uncertain). 맞는 종류는 5 이하, 가장 가까운 다른 종류는 약 12 (2026-11-25 두 사진)
 MIN_COLOR_MARGIN = 4.0      # 2등과의 거리 차가 이보다 작으면 모름
-NODEPTH_COLOR_DIST = 15.0   # 깊이가 없는 곳에서 재료 색으로 볼 거리 (어느 기준 색이든)
+NODEPTH_COLOR_DIST = 22.0   # 깊이가 없는 곳에서 재료 색으로 볼 거리 (어느 기준 색이든)
+                            # 2026-12-01: 15 → 22. 그리퍼 그림자 아래 오렌지가 기준 색과 14.7 떨어져 (색 기준 15 에 걸려) 후보에서 빠졌다.
+NODEPTH_MIN_AREA_PX = 750   # 깊이 없는 후보의 최소 넓이 (1/2 영상). 색 기준을 넓히며 생긴 작은 가짜 후보(625~653)를 거른다. 오렌지는 850~1270
 NODEPTH_HEIGHT_MM = 25.0    # 깊이가 없는 재료의 윗면 높이 추정값 (재료 높이 22~36 mm)
 
 # 새 작업박스 자리(scan_workbox, 2026-11-25)에서 잰 윗면 색. OpenCV 8비트 Lab.
@@ -85,6 +89,64 @@ class Item:
     base_hole_xyz: Optional[Tuple[float, float, float]] = None
     cam_z_mm: float = 0.0                          # 윗면의 카메라 깊이(광축 방향 거리). 깊이 없이 찾으면 추정값
     notes: List[str] = field(default_factory=list)
+
+
+FRUIT_DIAMETER_MM = 34.0    # 재료 지름(규격표 3.2~3.6 cm). 같은 재료의 조각인지 가르는 기준 길이
+MERGE_FRAC = 0.6            # 지름의 이 비율 안에 있는 검출은 한 재료로 본다 (붙어 있는 두 재료는 중심이 지름 가까이 떨어져 있어 합쳐지지 않는다)
+MERGE_FAR_FRAC = 1.3        # 옆으로 누운 긴 재료(레몬)는 조각 중심이 더 멀다: 지름의 이 비율 안이고 색이 거의 같으면(아래) 한 재료
+MERGE_FAR_LAB = 6.0         # 같은 재료의 조각끼리 색 차이 2.3~3.8, 서로 다른 재료의 기준색 사이 최소 10.6 (밝기 가중 Lab)
+_STATUS_RANK = {"ok": 0, "unsure": 1, "uncertain": 2}
+
+
+def merge_duplicates(items: List[Item], fx: float, diameter_mm: float = FRUIT_DIAMETER_MM, frac: float = MERGE_FRAC, refs=None) -> List[Item]:
+    """같은 재료가 여러 덩어리로 잡힌 것을 하나로 합친다. 재료가 가까울수록 크게 보여 깊이가 비는 반짝이는 윗면이 별도 덩어리가 되거나
+    큰 덩어리가 쪼개진다 (2026-12-01 포도 hover: 블루베리 1개에 2개, 레몬 1개에 3개). 화면에서 지름이 몇 px 인지는 카메라 거리로 구한다.
+    모양(위치·넓이)은 깊이로 찾은 가장 큰 덩어리를, 색 판정은 가장 좋은 쪽(확실한 정도, 색거리)을 쓴다."""
+    seeds: List[List[Item]] = []
+    for it in sorted(items, key=lambda t: (1 if t.notes else 0, -t.area_px)):      # 깊이로 찾은 큰 덩어리가 먼저 씨앗이 된다
+        thr = frac * fx * diameter_mm / max(it.cam_z_mm, 100.0)
+        for grp in seeds:
+            s0 = grp[0]
+            if np.hypot(it.px[0] - s0.px[0], it.px[1] - s0.px[1]) < max(thr, frac * fx * diameter_mm / max(s0.cam_z_mm, 100.0)):
+                grp.append(it)
+                break
+        else:
+            seeds.append([it])
+    w = np.array([L_WEIGHT, 1.0, 1.0])
+
+    def guess(t: Item) -> str:
+        """색 순위 1등 재료 (확정이 아니어도). 가까이서 반짝이는 조각은 확정이 안 돼 '?' 지만 1등은 같은 재료인 경우가 많다."""
+        if refs is None:
+            return ""
+        d = {n: float(np.min(np.sqrt((((np.atleast_2d(r) - np.asarray(t.lab, float)) * w) ** 2).sum(1)))) for n, r in refs.items()}
+        return min(d, key=d.get)
+    merged = True
+    while merged and len(seeds) > 1:            # 둘째 조건: 더 멀어도 색이 거의 같거나 1등 추정 재료가 같으면 같은 재료 (재료는 하나씩)
+        merged = False
+        for i in range(len(seeds)):
+            for j in range(i + 1, len(seeds)):
+                a, b = seeds[i][0], seeds[j][0]
+                far = MERGE_FAR_FRAC * fx * diameter_mm / max(min(a.cam_z_mm, b.cam_z_mm), 100.0)
+                if (np.hypot(a.px[0] - b.px[0], a.px[1] - b.px[1]) < far
+                        and (np.sqrt((((np.array(a.lab) - np.array(b.lab)) * w) ** 2).sum()) < MERGE_FAR_LAB
+                             or (refs is not None and guess(a) == guess(b)))):
+                    seeds[i] = seeds[i] + seeds[j]
+                    del seeds[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    out = []
+    for grp in seeds:
+        best = min(grp, key=lambda t: (_STATUS_RANK.get(t.status, 3), t.color_dist))
+        base = grp[0]
+        if best is not base:
+            base = replace(base, fruit=best.fruit, status=best.status, color_dist=best.color_dist, second=best.second,
+                           second_dist=best.second_dist, lab=best.lab, notes=base.notes + [f"조각 {len(grp)}개를 하나로 합침"])
+        elif len(grp) > 1:
+            base = replace(base, notes=base.notes + [f"조각 {len(grp)}개를 하나로 합침"])
+        out.append(base)
+    return out
 
 
 def load_refs() -> Dict[str, np.ndarray]:
@@ -274,6 +336,9 @@ def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_r
     # 작업박스 영역 = 골판지의 가장 큰 덩어리의 볼록 껍질을 조금 줄인 것
     cnts, _ = cv2.findContours(board.astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     big = max(cnts, key=cv2.contourArea)
+    if cv2.contourArea(big) < MIN_BOARD_AREA_PX:
+        raise RuntimeError(f"작업박스(골판지)가 화면에 충분히 안 보입니다 (넓이 {cv2.contourArea(big):.0f} < {MIN_BOARD_AREA_PX} px). "
+                           "팔이 scan_workbox 자세인지 확인하세요.")
     tray = np.zeros(board.shape, np.uint8)
     cv2.fillConvexPoly(tray, cv2.convexHull(big), 255)
     # 덩어리 모양은 껍질을 조금 넓힌 영역에서 잰다 (골판지 껍질이 가장자리 재료를 반쯤 자르는 일이 있다)
@@ -335,7 +400,7 @@ def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_r
         num2, labels2, stats2, cents2 = cv2.connectedComponentsWithStats(cand)
         for i in range(1, num2):
             area = int(stats2[i, cv2.CC_STAT_AREA])
-            if area < MIN_AREA_PX or area > MAX_AREA_PX:
+            if area < max(MIN_AREA_PX, NODEPTH_MIN_AREA_PX) or area > MAX_AREA_PX:
                 continue
             if tray[int(round(cents2[i][1])), int(round(cents2[i][0]))] == 0:
                 continue

@@ -121,22 +121,29 @@ TAPE_MAX_SAT = 190
 TAPE_S_MM = (-15.0, 0.0)        # 띠가 놓인 끝벽 윗면의 s 범위 (끝벽 두께 약 15 mm)
 TAPE_T_MAX_MM = 40.0            # 끝벽 가운데에서 가로로 이 안 (띠가 한쪽으로 치우쳐 붙어 있다)
 TAPE_WEIGHT = 2.0
+TAPE_ACCEPT_MM = 40.0            # 경계선·흰색으로 맞춘 박스의 초록 끝벽 자리에서 이 안에 있는 초록 덩어리만 띠로 본다
 
 
-def find_green_tape(color: np.ndarray) -> Optional[Tuple[float, float]]:
-    """초록 띠 중심 픽셀. 후보가 없으면 None, 여럿이면 가장 길쭉한 것."""
+def green_tape_candidates(color: np.ndarray) -> List[Tuple[float, float]]:
+    """초록 띠로 볼 수 있는 덩어리들의 중심 픽셀 (가장 길쭉한 것부터). 어느 것이 박스 띠인지는 박스를 맞춘 뒤에 정한다
+    (2026-11-30: 바닥 매트의 초록 띠가 더 길쭉해서 그것을 박스 띠로 잘못 고르고 점수에 벌점 24 px 을 줬다)."""
     hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
     m = ((hsv[..., 0] >= 40) & (hsv[..., 0] <= 95) & (hsv[..., 1] >= 70) & (hsv[..., 1] <= TAPE_MAX_SAT)
          & (hsv[..., 2] >= 50)).astype(np.uint8)
     n, _, st, cen = cv2.connectedComponentsWithStats(m)
-    best = None
+    found = []
     for i in range(1, n):
         area, w, h = st[i, cv2.CC_STAT_AREA], st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT]
         aspect = max(w, h) / max(1, min(w, h))
         if TAPE_AREA_PX[0] <= area <= TAPE_AREA_PX[1] and aspect >= TAPE_MIN_ASPECT:
-            if best is None or aspect > best[0]:
-                best = (aspect, (float(cen[i][0]), float(cen[i][1])))
-    return None if best is None else best[1]
+            found.append((aspect, (float(cen[i][0]), float(cen[i][1]))))
+    return [c for _, c in sorted(found, key=lambda f: -f[0])]
+
+
+def find_green_tape(color: np.ndarray) -> Optional[Tuple[float, float]]:
+    """초록 띠 중심 픽셀. 후보가 없으면 None, 여럿이면 가장 길쭉한 것 (박스 위치를 모를 때의 첫 추정)."""
+    c = green_tape_candidates(color)
+    return c[0] if c else None
 
 
 @dataclass
@@ -208,6 +215,14 @@ def _project(cam, xyz: np.ndarray) -> np.ndarray:
     return np.stack([u, v], 1)
 
 
+def _tape_off(cam, x: float, y: float, th_deg: float, z: float, tape_uv: Tuple[float, float]) -> float:
+    """초록 띠 픽셀이 박스 끝벽 윗면 칸(TAPE_S_MM, TAPE_T_MAX_MM)에서 얼마나 벗어나 있는지 [mm]. 안에 있으면 0."""
+    tp = cam.point_at_z(tape_uv[0], tape_uv[1], z)[:2] - np.array([x, y])
+    u = BoxFit(x, y, th_deg, z, 0.0, 0.0).u()
+    ts, tt = float(tp @ u), float(tp @ np.array([-u[1], u[0]]))
+    return max(TAPE_S_MM[0] - ts, ts - TAPE_S_MM[1], 0.0) + max(abs(tt) - TAPE_T_MAX_MM, 0.0)
+
+
 def _score(dist: np.ndarray, cam, params, white: Optional[np.ndarray] = None,
            tape_uv: Optional[Tuple[float, float]] = None) -> Tuple[float, float]:
     x, y, th, z = params
@@ -233,39 +248,53 @@ def _score(dist: np.ndarray, cam, params, white: Optional[np.ndarray] = None,
             cap_white = white[cuv[cok, 1].astype(int), cuv[cok, 0].astype(int)].mean()
             score += CAP_WEIGHT * EDGE_TRUNC_PX * (1.0 - cap_white)
     if tape_uv is not None:   # 초록 띠가 초록 끝벽 윗면 위에 있어야 한다 (박스 좌표 s, t 로 본다)
-        tp = cam.point_at_z(tape_uv[0], tape_uv[1], z)[:2] - np.array([x, y])
-        u = f.u()
-        ts, tt = float(tp @ u), float(tp @ np.array([-u[1], u[0]]))
-        ds = max(TAPE_S_MM[0] - ts, ts - TAPE_S_MM[1], 0.0) + max(abs(tt) - TAPE_T_MAX_MM, 0.0)
+        ds = _tape_off(cam, x, y, th, z, tape_uv)
         score += TAPE_WEIGHT * EDGE_TRUNC_PX * min(ds / 20.0, 1.0)
     return float(score), float(vis)
 
 
 def fit_box(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT, coarse_mm: float = 6.0,
             coarse_deg: float = 3.0) -> BoxFit:
-    """박스 위치·방향을 찾는다 (테두리 높이는 rim_z 로 고정): 거친 격자 → 좋은 후보 몇 개에서 Nelder-Mead."""
+    """박스 위치·방향을 찾는다 (테두리 높이는 rim_z 로 고정): 거친 격자 → 좋은 후보 몇 개에서 Nelder-Mead.
+
+    초록 띠: 처음에는 가장 길쭉한 초록 덩어리를 띠로 보고 맞춘다. 맞춘 박스의 초록 끝벽 자리(TAPE_ACCEPT_MM) 밖이면
+    박스 띠가 아니다 (2026-11-30: 바닥 매트의 초록 띠). 그러면 그 덩어리를 빼고, 박스 끝벽 자리에 있는 초록 덩어리가
+    있으면 그것을 띠로, 없으면 띠 없이 다시 맞춘다."""
     from scipy.optimize import minimize
 
-    dist, white, tape = edge_distance(color), white_mask(color), find_green_tape(color)
+    dist, white = edge_distance(color), white_mask(color)
+    cands = green_tape_candidates(color)
 
-    def score3(p):
-        return _score(dist, cam, (p[0], p[1], p[2], rim_z), white, tape)[0]
+    def solve(tape):
+        def score3(p):
+            return _score(dist, cam, (p[0], p[1], p[2], rim_z), white, tape)[0]
 
-    grid = []
-    for th in np.arange(SEARCH_THETA_DEG[0], SEARCH_THETA_DEG[1] + 1e-6, coarse_deg):
-        for x in np.arange(SEARCH_X[0], SEARCH_X[1] + 1e-6, coarse_mm):
-            for y in np.arange(SEARCH_Y[0], SEARCH_Y[1] + 1e-6, coarse_mm):
-                grid.append((score3((x, y, th)), (x, y, th)))
-    grid.sort(key=lambda g: g[0])
-    best = None
-    for _, p0 in grid[:8]:
-        p0 = np.array(p0)
-        simplex = np.vstack([p0, p0 + np.diag([coarse_mm, coarse_mm, coarse_deg]) * 0.5])
-        r = minimize(score3, p0, method="Nelder-Mead",
-                     options={"xatol": 0.2, "fatol": 0.005, "maxiter": 400, "initial_simplex": simplex})
-        if best is None or r.fun < best[0]:
-            best = (float(r.fun), r.x)
-    sc, p = best
+        grid = []
+        for th in np.arange(SEARCH_THETA_DEG[0], SEARCH_THETA_DEG[1] + 1e-6, coarse_deg):
+            for x in np.arange(SEARCH_X[0], SEARCH_X[1] + 1e-6, coarse_mm):
+                for y in np.arange(SEARCH_Y[0], SEARCH_Y[1] + 1e-6, coarse_mm):
+                    grid.append((score3((x, y, th)), (x, y, th)))
+        grid.sort(key=lambda g: g[0])
+        best = None
+        for _, p0 in grid[:8]:
+            p0 = np.array(p0)
+            simplex = np.vstack([p0, p0 + np.diag([coarse_mm, coarse_mm, coarse_deg]) * 0.5])
+            r = minimize(score3, p0, method="Nelder-Mead",
+                         options={"xatol": 0.2, "fatol": 0.005, "maxiter": 400, "initial_simplex": simplex})
+            if best is None or r.fun < best[0]:
+                best = (float(r.fun), r.x)
+        return best
+
+    tape = cands[0] if cands else None
+    sc, p = solve(tape)
+    if tape is not None and _tape_off(cam, p[0], p[1], p[2], rim_z, tape) > TAPE_ACCEPT_MM:
+        sc, p = solve(None)                     # 박스 띠가 아닌 초록: 띠 없이 경계선·흰색으로만 맞춘다
+        near = [(_tape_off(cam, p[0], p[1], p[2], rim_z, uv), uv) for uv in cands]
+        near = [c for c in near if c[0] <= TAPE_ACCEPT_MM]
+        tape = None
+        if near:                                # 박스 끝벽 자리에 있는 초록 덩어리가 따로 있으면 그것으로 다듬는다
+            tape = min(near, key=lambda c: c[0])[1]
+            sc, p = solve(tape)
     _, vis = _score(dist, cam, (p[0], p[1], p[2], rim_z))
     fit = BoxFit(float(p[0]), float(p[1]), float(p[2]), float(rim_z), sc, vis)
     fit.tape_uv = tape

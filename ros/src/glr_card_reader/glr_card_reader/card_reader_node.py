@@ -4,6 +4,8 @@
   1) D435 컬러 토픽의 최신 프레임으로 카드를 인식한다 (ros/vision/cards/card_id.py, SIFT → 색 대조).
      같은 카드가 need 번 확정되면 끝. 다른 카드가 섞여 나오거나 read_timeout_s 안에 못 정하면 실패.
   2) /perception/card_order (glr_interfaces/CardOrder) 를 한 번 발행한다.
+     같이 /perception/card_page (std_msgs/String, JSON {card_id, skewer, confidence, stamp}) 도 발행한다 (Unity 가 카드를 고른다).
+     card_page 는 마지막 값을 붙들어 두므로(transient_local) 나중에 켠 Unity 도 마지막 카드를 받는다.
   3) create_order 가 true 면 메인 서버 POST /orders 로 주문을 만든다 (과일 순서를 직접 넣음).
      주문은 LIMO 도착(wait_arrival)을 기다렸다가 꼬치 작업을 한다 → 카드 결과가 주문에 저장된다.
   응답 message 는 JSON: card_id, skewer, fruits, other_fruits, confidence, method, order_id (키팅 쪽이 재료 목록으로 쓴다).
@@ -24,14 +26,16 @@ import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
+from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from glr_interfaces.msg import CardOrder
-from glr_card_reader.logic import Vote, confidence, create_order, find_cards_dir, order_fields
+from glr_card_reader.logic import Vote, card_page_json, confidence, create_order, find_cards_dir, order_fields
 
 SENSOR_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 def image_to_bgr(msg: Image) -> np.ndarray:
@@ -68,6 +72,7 @@ class CardReaderNode(Node):
         self._frame_seq = 0
         self._busy = False
         self._pub = self.create_publisher(CardOrder, '/perception/card_order', 10)
+        self._page_pub = self.create_publisher(String, '/perception/card_page', LATCHED_QOS)
         self.create_subscription(Image, str(self.get_parameter('color_topic').value), self._on_color, SENSOR_QOS,
                                  callback_group=MutuallyExclusiveCallbackGroup())
         self.create_service(Trigger, '/perception/read_card', self._on_read,
@@ -130,6 +135,7 @@ class CardReaderNode(Node):
         m.other_fruits = info['other_fruits']
         m.method = info['method']
         self._pub.publish(m)
+        self._page_pub.publish(String(data=card_page_json(info, self.get_clock().now().nanoseconds / 1e9)))
 
     def _on_read(self, request, response):
         with self._lock:
