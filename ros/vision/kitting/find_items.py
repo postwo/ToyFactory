@@ -57,6 +57,8 @@ SPLIT_PEAK_RATIO = 0.45      # 봉우리 높이가 덩어리 최대 거리값의
 HOLE_MIN_ROUND = 0.45       # 둥근 정도 4πA/P² (원 = 1)
 HOLE_COLOR_DIST = 22.0      # 덩어리 모양을 채울 때 재료 색으로 보는 거리 (Lab, 밝기 가중 L_WEIGHT)
 L_WEIGHT = 0.3              # 밝기는 조명에 흔들려서 색(a, b)보다 덜 믿는다 (팀 fruit_colors.yaml 과 같음)
+MIN_BOARD_AREA_PX = 40000   # 작업박스 골판지의 가장 큰 덩어리 최소 넓이 (1/2 영상 기준). scan_workbox_r 에서는 약 9.7만~10.2만(영상의 19~20 %),
+                            # 팔이 다른 자리를 보면 5천대(1 %) → 그때는 재료를 찾지 않는다 (2026-12-01: 팔이 다른 자리에서 화면 오른쪽 끝의 케이블 등을 레몬·딸기로 인식)
 MAX_COLOR_DIST = 9.0        # 이보다 멀면 종류를 모름(uncertain). 맞는 종류는 5 이하, 가장 가까운 다른 종류는 약 12 (2026-11-25 두 사진)
 MIN_COLOR_MARGIN = 4.0      # 2등과의 거리 차가 이보다 작으면 모름
 NODEPTH_COLOR_DIST = 22.0   # 깊이가 없는 곳에서 재료 색으로 볼 거리 (어느 기준 색이든)
@@ -276,6 +278,9 @@ def detect(bgr: np.ndarray, depth: np.ndarray, hand_eye: HandEye, tcp_xyz, tcp_r
     # 작업박스 영역 = 골판지의 가장 큰 덩어리의 볼록 껍질을 조금 줄인 것
     cnts, _ = cv2.findContours(board.astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     big = max(cnts, key=cv2.contourArea)
+    if cv2.contourArea(big) < MIN_BOARD_AREA_PX:
+        raise RuntimeError(f"작업박스(골판지)가 화면에 충분히 안 보입니다 (넓이 {cv2.contourArea(big):.0f} < {MIN_BOARD_AREA_PX} px). "
+                           "팔이 scan_workbox 자세인지 확인하세요.")
     tray = np.zeros(board.shape, np.uint8)
     cv2.fillConvexPoly(tray, cv2.convexHull(big), 255)
     # 덩어리 모양은 껍질을 조금 넓힌 영역에서 잰다 (골판지 껍질이 가장자리 재료를 반쯤 자르는 일이 있다)
