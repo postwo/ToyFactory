@@ -10,6 +10,10 @@ find_items.py, pick_item.py)으로 보여 준다. 박스 안쪽(골판지 영역
 
 화면: 동그라미 색 = 상태 (초록 ok, 노랑 unsure = 색이 애매하지만 1등이 확실, 빨강 uncertain = 종류 모름).
       글자 = 재료 이름 (x, y) [mm, FR5 작업 좌표계 0, 보정 포함]. 구멍이 안 보이면 이름 앞에 ◌.
+자세 지정 (2026-12-01): 팔이 저장된 자세에 없으면 --tcp=x,y,z,rx,ry,rz (pose_tool show 의 값)를 준다. 이름 대신 그 자세로 계산한다.
+  팔이 멈춘 상태에서 읽은 값이어야 하고, 움직이면 다시 읽어 넣는다.  예: --kitbox --tcp=220.6,-540.6,368.7,175.8,6.7,85.1
+키트박스 모드 (2026-12-01): --pose scan_kitbox_r (또는 --kitbox)로 실행하면 박스와 다섯 칸(번호, 비어 있음/재료 이름/모름)을 그린다. 칸 찾기는
+  place_item.py 와 같다(kitbox_slots.py). 팔이 scan_kitbox_r 에 있어야 맞고, 박스가 안 보이면 이유를 제목에 보여 준다.
   s : 지금 화면과 목록(JSON)을 results/kitting/ 에 저장   q : 종료
 
 구조 (2026-12-01): 인식(깊이 5장 median + analyze, 약 1.2 초)은 백그라운드 스레드에서 돌고, 화면 루프는 새 영상이 올 때와
@@ -51,9 +55,19 @@ def find_font(size: int):
     return None
 
 
-def label_of(e: dict) -> str:
+def parse_tcp(text: str):
+    """"x,y,z,rx,ry,rz" (mm, deg; pose_tool show 의 값) → (xyz, rpy). 틀리면 ValueError."""
+    v = [float(t) for t in text.replace(" ", "").split(",")]
+    if len(v) != 6:
+        raise ValueError(f"--tcp 는 x,y,z,rx,ry,rz 여섯 개여야 합니다 (받은 {len(v)}개)")
+    return v[:3], v[3:]
+
+
+def label_of(e: dict, names_only: bool = False) -> str:
+    if e.get("label"):              # 키트박스 모드: "3번 비어 있음" 같은 칸 글자
+        return e["label"]
     name = W.NAMES_KO.get(e["fruit"], "?")
-    return f"{name} ({e['x']:.0f}, {e['y']:.0f})"
+    return name if names_only else f"{name} ({e['x']:.0f}, {e['y']:.0f})"
 
 
 def draw_entries(bgr: np.ndarray, entries: List[dict], font, header: str = "") -> np.ndarray:
@@ -64,13 +78,16 @@ def draw_entries(bgr: np.ndarray, entries: List[dict], font, header: str = "") -
         d.text((20, 14), header, fill=(255, 255, 255), font=font, stroke_width=3, stroke_fill=(0, 0, 0))
     for e in entries:
         u, v = e["px"]
+        if e.get("dot"):
+            d.ellipse((u - 3, v - 3, u + 3, v + 3), fill=(255, 0, 0))
+            continue
         rgb = STATUS_RGB.get(e["status"], (255, 255, 255))
         d.ellipse((u - RADIUS_PX, v - RADIUS_PX, u + RADIUS_PX, v + RADIUS_PX), outline=rgb, width=5)
         text = label_of(e)
         if font is not None:
             d.text((u - RADIUS_PX, max(0, v - RADIUS_PX - 44)), text, fill=rgb, font=font, stroke_width=3, stroke_fill=(0, 0, 0))
         else:
-            d.text((u - RADIUS_PX, max(0, v - RADIUS_PX - 20)), f"{e['fruit'] or '?'} ({e['x']:.0f},{e['y']:.0f})", fill=rgb)
+            d.text((u - RADIUS_PX, max(0, v - RADIUS_PX - 20)), text, fill=rgb)
     return cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
 
 
@@ -101,6 +118,84 @@ class Recognizer(threading.Thread):
         self._stop.set()
 
 
+class Tracker:
+    """인식 결과의 원을 영상이 움직여도 재료에 붙어 따라가게 한다 (광학 흐름, 1/4 크기 흑백).
+    인식은 약 1 초 전 프레임에서 한 것이라, 결과가 오면 그 프레임부터 지금 프레임까지 쌓아 둔 프레임을 차례로 따라가 따라잡는다.
+    팔이 움직이는 동안 원이 영상에서 밀려 보이던 것(2026-12-01)을 없앤다. 로봇 위치는 쓰지 않는다 (재료 좌표는 인식 때 값 그대로)."""
+    SCALE = 4                      # 1080p 좌표 → 1/4 크기 흑백 (480x270)
+
+    def __init__(self, keep: int = 40):
+        self.frames = []           # [(영상 객체, 흑백)] 오래된 것부터
+        self.keep = keep
+        self.entries: List[dict] = []
+        self.pts = np.zeros((0, 1, 2), np.float32)
+        self.lost = np.zeros(0, int)    # 흐름이 연달아 끊긴 횟수
+        self._last = -1            # 마지막으로 따라간 프레임의 번호
+
+    @staticmethod
+    def gray_of(frame_bgr: np.ndarray) -> np.ndarray:
+        return cv2.cvtColor(cv2.resize(frame_bgr, (480, 270), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+
+    def add_frame(self, token, gray: np.ndarray) -> None:
+        self.frames.append((token, gray))
+        if len(self.frames) > self.keep:
+            del self.frames[0]
+            self._last -= 1
+        self._advance()
+
+    def reset(self, src_token, entries: List[dict]) -> None:
+        """새 인식 결과(src_token 프레임에서 잰 것)로 바꾸고 지금 프레임까지 따라잡는다."""
+        self.entries = [dict(e, px=list(e["px"])) for e in entries]
+        self.pts = (np.array([[e["px"]] for e in entries], np.float32).reshape(-1, 1, 2) / self.SCALE) if entries else np.zeros((0, 1, 2), np.float32)
+        self.lost = np.zeros(len(entries), int)
+        idx = next((i for i, (t, _) in enumerate(self.frames) if t is src_token), None)
+        self._last = idx if idx is not None else len(self.frames) - 1       # 그 프레임이 이미 밀려났으면 따라잡기 없이 지금 것으로
+        self._advance()
+
+    def _drop_gone(self) -> None:
+        """흐름이 3번 연달아 끊겼거나 화면 밖으로 나간 재료는 뺀다 (가까이 가면 가장자리로 나가는 재료가 생긴다)."""
+        p = self.pts.reshape(-1, 2)
+        h, w = self.frames[-1][1].shape[:2]
+        keep = (self.lost < 3) & (p[:, 0] > -8) & (p[:, 0] < w + 8) & (p[:, 1] > -8) & (p[:, 1] < h + 8) if len(p) else np.zeros(0, bool)
+        if len(p) and not keep.all():
+            self.entries = [e for e, k in zip(self.entries, keep) if k]
+            self.pts, self.lost = self.pts[keep], self.lost[keep]
+
+    def _advance(self) -> None:
+        while self._last < len(self.frames) - 1:
+            if len(self.pts) and self._last >= 0:
+                prev, nxt = self.frames[self._last][1], self.frames[self._last + 1][1]
+                new, st, err = cv2.calcOpticalFlowPyrLK(prev, nxt, self.pts, None, winSize=(21, 21), maxLevel=3,
+                                                         criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.03))
+                ok = (st.reshape(-1) == 1) & (np.linalg.norm((new - self.pts).reshape(-1, 2), axis=1) < 60)   # 한 프레임에 60 px(1/4 크기) 넘게 가면 잘못 따라간 것
+                self.pts = np.where(ok.reshape(-1, 1, 1), new, self.pts).astype(np.float32)
+                self.lost = np.where(ok, 0, self.lost + 1)
+                self._drop_gone()
+            self._last += 1
+        for e, p in zip(self.entries, self.pts.reshape(-1, 2)):
+            e["px"] = [float(p[0] * self.SCALE), float(p[1] * self.SCALE)]
+
+
+KITBOX_EVERY_S = 0.1    # 키트박스 모드 인식 간격 (YOLO 0.01 초 + 칸 판정이라 가볍다. 박스 맞춤은 캐시)
+KITBOX_HOLD_S = 3.0     # 키트박스 모드에서 박스를 못 찾을 때 이전 결과를 붙잡는 시간 (작업박스 15 초는 가까이 갈 때의 깊이 실패용이라 길다)
+HOLD_S = 15.0       # 인식이 실패(너무 가까움 등)해도 마지막 결과를 이 시간 동안 따라가며 보여 준다
+
+
+def apply_result(tracker: "Tracker", res, now: float, last_ok: float, hold_s: float = HOLD_S):
+    """새 인식 결과 res = (entries, corr, note, c_big, src) 를 따라가기에 반영한다. (last_ok, 유지 중인지) 를 돌려준다.
+    결과가 있으면 그것으로 바꾼다. 아무것도 못 찾았는데 이유(note)가 있으면(골판지가 안 보임·너무 가까움) 이전 결과를 hold_s 동안 유지한다.
+    재료가 정말 없을 때(이유 없음)는 비운다. 가까이 가면 깊이가 거의 없고 골판지 색이 달라져 인식이 실패하는데(2026-12-01),
+    그때도 멀리서 인식한 재료의 이름표가 재료를 따라가게 한다."""
+    entries, note = res[0], res[2]
+    if entries or not note:
+        tracker.reset(res[4], entries)
+        return now, False
+    if tracker.entries and now - last_ok <= hold_s:
+        return last_ok, True
+    tracker.reset(res[4], [])
+    return last_ok, False
+
+
 def median_depth(frames: List[np.ndarray]) -> np.ndarray:
     """깊이 여러 장의 픽셀별 median (0 = 값 없음은 뺀다). np.nanmedian 은 1080p 5장에 약 0.5 초라, 정렬해서 가운데 값을 고른다.
     유효한 값이 짝수 개면 아래쪽 가운데 값을 쓴다 (nanmedian 은 두 가운데 값의 평균, 차이는 몇 mm 이하)."""
@@ -110,7 +205,8 @@ def median_depth(frames: List[np.ndarray]) -> np.ndarray:
     return np.where(n == 0, 0, mid).astype(np.uint16)
 
 
-def make_overlay(entries: List[dict], header: str, font, size=(1152, 648), full=(1920, 1080)):
+def make_overlay(entries: List[dict], header: str, font, size=(1152, 648), full=(1920, 1080), names_only: bool = False,
+                 outline=None):
     """원, 이름표, 제목을 투명 오버레이로 한 번 그려 둔다 (인식 결과가 바뀔 때만). 좌표는 full(1080p) 기준 → size 로 줄인다.
     돌려주는 것: (칠할 픽셀 인덱스, 그 자리의 BGR, 그 자리의 알파 0~1). 프레임마다 이 픽셀만 덮어쓴다."""
     w, h = size
@@ -119,16 +215,24 @@ def make_overlay(entries: List[dict], header: str, font, size=(1152, 648), full=
     d = ImageDraw.Draw(img)
     if header:
         d.text((int(20 * k), int(14 * k)), header, fill=(255, 255, 255, 255), font=font, stroke_width=2, stroke_fill=(0, 0, 0, 255))
+    for u, v in (outline or []):                       # 키트박스 모델 점선 (따라가지 않고 인식 때마다 새로 그린다)
+        d.ellipse((u * k - 1.5, v * k - 1.5, u * k + 1.5, v * k + 1.5), fill=(255, 0, 0, 255))
     for e in entries:
         u, v = e["px"][0] * k, e["px"][1] * k
+        if e.get("dot"):                                 # 키트박스 모델 빨간 점선의 한 점 (영상 흐름으로 따라간다)
+            d.ellipse((u - 1.5, v - 1.5, u + 1.5, v + 1.5), fill=(255, 0, 0, 255))
+            continue
         r = RADIUS_PX * k
         rgb = STATUS_RGB.get(e["status"], (255, 255, 255)) + (255,)
         d.ellipse((u - r, v - r, u + r, v + r), outline=rgb, width=3)
-        text = label_of(e)
-        if font is not None:
+        text = label_of(e, names_only)
+        if font is not None and e.get("slot"):          # 칸이 촘촘해서 글자가 겹치지 않게 칸 번호가 홀수면 원 위, 짝수면 원 아래에 쓴다
+            ty = v - r - 30 if e["slot"] % 2 else v + r + 2
+            d.text((u - r, max(0, ty)), text, fill=rgb, font=font, stroke_width=2, stroke_fill=(0, 0, 0, 255))
+        elif font is not None:
             d.text((u - r, max(0, v - r - 30)), text, fill=rgb, font=font, stroke_width=2, stroke_fill=(0, 0, 0, 255))
         else:
-            d.text((u - r, max(0, v - r - 14)), f"{e['fruit'] or '?'} ({e['x']:.0f},{e['y']:.0f})", fill=rgb)
+            d.text((u - r, max(0, v - r - 14)), text, fill=rgb)
     arr = np.array(img)
     idx = np.nonzero(arr[..., 3])
     bgr = arr[..., [2, 1, 0]][idx].astype(np.float32)
@@ -148,8 +252,19 @@ def compose(frame_bgr: np.ndarray, overlay, size=(1152, 648)) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pose", default=W.POSE, help="찍는 자세 이름 (taught_poses.csv)")
-    ap.add_argument("--every", type=float, default=1.0, help="인식을 다시 하는 간격 [초] (그림은 영상마다 새로 그린다)")
+    ap.add_argument("--every", type=float, default=None, help="인식을 다시 하는 간격 [초] (그림은 영상마다 새로 그린다). 기본: 작업박스 1.0, 키트박스 0.1")
+    ap.add_argument("--tcp", help="찍는 순간의 TCP 'x,y,z,rx,ry,rz' (mm, deg, pose_tool show 의 값). 주면 --pose 이름 대신 이 자세로 계산한다. "
+                                  "팔이 저장된 자세에 없을 때 쓴다. 팔이 멈춘 상태에서 읽은 값이어야 맞고, 움직이면 다시 읽어 넣는다. "
+                                  "음수로 시작하면 --tcp=-12,... 로 쓴다")
+    ap.add_argument("--kitbox", action="store_true", help="키트박스 모드 (--pose 이름에 kitbox 가 들어 있으면 자동). --tcp 로 자세를 줄 때 이걸 쓴다")
+    ap.add_argument("--no-yolo", action="store_true", help="키트박스 모드에서 팀 YOLO(runs/fruit10_v2)를 쓰지 않는다 (색 판정만)")
+    ap.add_argument("--names-only", action="store_true",
+                    help="재료 이름만 표시하고 로봇 좌표(x, y)는 숨긴다. 좌표는 팔이 --pose 자세에 있을 때만 맞으니, 팔을 움직이는 동안 쓰기 좋다")
     a = ap.parse_args()
+    try:
+        tcp = parse_tcp(a.tcp) if a.tcp else None
+    except ValueError as e:
+        ap.error(str(e))
 
     import rclpy
     from camera_stream import CameraStream
@@ -162,22 +277,43 @@ def main() -> None:
     cv2.resizeWindow(WINDOW, 1152, 648)
     rclpy.init()
     s = CameraStream(settings, buffer_size=5)
-    state = {"entries": [], "corr": {}, "note": ""}
+    state = {"entries": [], "corr": {}, "note": "", "outline": []}
+    kitbox = a.kitbox or "kitbox" in a.pose                      # 키트박스 모드: 박스와 다섯 칸, 칸 안 재료 이름 (kitbox_view.py)
+    every = a.every if a.every is not None else (KITBOX_EVERY_S if kitbox else 1.0)
+    hold_s = KITBOX_HOLD_S if kitbox else HOLD_S
+    seen = {"src": None}
+    yolo = None
+    if kitbox and not a.no_yolo:
+        import kitbox_view as KV0
+        yolo, why = KV0.load_yolo()
+        print("YOLO 켜짐" if yolo is not None else f"YOLO 못 켬 ({why}) → 색 판정만 합니다")
 
     def work():
         """인식 한 번 (스레드). 깊이 5장 median 과 analyze 가 합쳐 약 1.2 초라 화면 루프에서 떼어 냈다."""
-        color = s.color
+        src = s.color                        # 이 영상 객체를 따라가기(Tracker)가 알아본다
+        if kitbox:                           # 깊이를 쓰지 않는다 (칸 찾기는 컬러 경계선)
+            if src is None or src is seen["src"]:     # 같은 카메라 프레임은 다시 인식하지 않는다 (6 fps)
+                return None
+            seen["src"] = src
+            color = src.copy()
+            try:
+                import kitbox_view as KV
+                c_big = cv2.resize(color, (settings.color_width, settings.color_height)) if color.shape[1] != settings.color_width else color
+                dets, extra, note = KV.kitbox_work(c_big, a.pose, tcp, yolo, src)
+                return dets, extra, note, c_big, src
+            except (RuntimeError, SystemExit) as e:
+                return [], {}, str(e)[:70], None, src
         frames = s.recent_depth(5)
-        if color is None or not frames:
+        if src is None or not frames:
             return None
-        color = color.copy()
+        color = src.copy()
         depth = median_depth(frames)
         try:
             c_big, d_big = F.to_working_size(color, depth, (settings.color_width, settings.color_height))
-            entries, corr = W.analyze(c_big, d_big, a.pose)
-            return entries, corr, "", c_big
+            entries, corr = W.analyze(c_big, d_big, a.pose, tcp=tcp)
+            return entries, corr, "", c_big, src
         except (RuntimeError, SystemExit) as e:     # 골판지가 안 보임(자세가 다름) 등: 이전 결과를 지우고 이유를 보여 준다
-            return [], {}, str(e)[:70], None
+            return [], {}, str(e)[:70], None, src
 
     try:
         deadline = time.time() + 10
@@ -185,26 +321,57 @@ def main() -> None:
             if time.time() > deadline:
                 raise SystemExit("카메라 영상이 안 옵니다. realsense2_camera 노드와 ROS_DOMAIN_ID 를 확인하세요.")
             s.spin_once(0.1)
-        rec = Recognizer(work, a.every)
+        rec = Recognizer(work, every)
         rec.start()
-        last_color, last_ver, overlay, shown, last_print = None, -1, None, None, 0.0
+        tracker = Tracker()
+        kl = None
+        if kitbox:
+            import kitbox_view as KV2
+            kl = KV2.KitboxLive(Tracker)               # 칸·빨간 선·YOLO 검출을 영상 흐름으로 따라간다 (TCP 에 의존하지 않는다)
+        last_color, last_ver, overlay, shown, last_print, head, last_ok = None, -1, None, None, 0.0, "", 0.0
+        disp = []
         while True:
             s.spin_once(0.03)
             color = s.color
+            new_frame = color is not None and color is not last_color
+            if new_frame:
+                (kl or tracker).add_frame(color, Tracker.gray_of(color))     # 따라가기: 지금 프레임까지 원을 옮긴다
             ver, res = rec.latest()
             new_result = ver != last_ver
-            if new_result and res is not None:
-                state["entries"], state["corr"], state["note"] = res[0], res[1], res[2]
-                head = f"{a.pose}  재료 {len(state['entries'])}개" + (f"  [{state['note']}]" if state["note"] else "")
-                overlay = make_overlay(state["entries"], head, font_small)
+            if new_result and res is not None and kl is not None:
+                kl.on_result(res)
+                state["note"] = res[2]
                 last_ver = ver
-            if color is not None and overlay is not None and (color is not last_color or new_result):
+            elif new_result and res is not None:
+                last_ok, holding = apply_result(tracker, res, time.time(), last_ok, hold_s)       # 인식한 프레임부터 지금 프레임까지 따라잡는다
+                if not holding:
+                    state["entries"], state["corr"] = res[0], res[1]
+                    state["outline"] = res[1].get("outline", []) if kitbox else []
+                state["note"] = res[2]
+                where = "TCP 지정" if tcp else a.pose
+                n_slot = sum(1 for e in tracker.entries if e.get("slot"))
+                head = (f"{where}  키트박스 " + (f"칸 {n_slot}개" if n_slot else "못 찾음")
+                        + (f"  재료 {len(tracker.entries) - n_slot}개 (칸 밖)" if len(tracker.entries) > n_slot else "")
+                        + ("  +YOLO" if yolo is not None else "") if kitbox else f"{where}  재료 {len(tracker.entries)}개") \
+                    + ("  (추적 중)" if holding else "") \
+                    + (f"  [{state['note']}]" if state["note"] else "") + ("" if not a.names_only else "  (이름만)")
+                last_ver = ver
+            if color is not None and (new_frame or new_result):
                 last_color = color
-                shown = compose(color, overlay)
+                if kl is not None:
+                    if res is not None:
+                        disp = kl.entries(color)
+                        head = kl.header("TCP 지정" if tcp else a.pose, yolo is not None, disp)
+                        state["entries"] = [e for e in disp if not e.get("dot")]
+                        shown = compose(color, make_overlay(disp, head, font_small, names_only=a.names_only))
+                    else:
+                        shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA)
+                elif tracker.entries or head:
+                    overlay = make_overlay(tracker.entries, head, font_small, names_only=a.names_only, outline=state["outline"])
+                    shown = compose(color, overlay)
+                else:                                                         # 첫 인식 전: 영상만
+                    shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA)
                 cv2.imshow(WINDOW, shown)
-            elif color is not None and overlay is None and color is not last_color:     # 첫 인식 전: 영상만
-                last_color = color
-                cv2.imshow(WINDOW, cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA))
             if time.time() - last_print > 1.0:
                 last_print = time.time()
                 print(" | ".join(f"{e['fruit'] or '?'}({e['status']})" for e in state["entries"]) or f"(검출 없음) {state['note']}")
@@ -215,8 +382,9 @@ def main() -> None:
                 out = settings.results_dir / "kitting"
                 out.mkdir(parents=True, exist_ok=True)
                 stem = out / time.strftime("live_workbox_%Y%m%d_%H%M%S")
-                big = res[3] if len(res) > 3 and res[3] is not None else cv2.resize(color, (settings.color_width, settings.color_height))
-                full = draw_entries(big, state["entries"], font, f"{a.pose}  재료 {len(state['entries'])}개")
+                big = cv2.resize(color, (settings.color_width, settings.color_height)) if kl is not None else \
+                    (res[3] if len(res) > 3 and res[3] is not None else cv2.resize(color, (settings.color_width, settings.color_height)))
+                full = draw_entries(big, disp if kl is not None else state["entries"], font, head or f"{a.pose}  재료 {len(state['entries'])}개")
                 cv2.imwrite(str(stem.with_suffix(".jpg")), full)
                 stem.with_suffix(".json").write_text(json.dumps({"pose": a.pose, "correction": state["corr"], "items": state["entries"]},
                                                                  ensure_ascii=False, indent=1))
@@ -226,6 +394,9 @@ def main() -> None:
             rec.stop()
         except NameError:
             pass
+        if kitbox:
+            import kitbox_view as KV1
+            KV1.shutdown()
         cv2.destroyAllWindows()
         s.destroy_node()
         rclpy.try_shutdown()
