@@ -111,15 +111,15 @@ def item_entries(items: List[F.Item], cam: B.CameraPose, refs) -> List[dict]:
     return out
 
 
-def analyze(color: np.ndarray, depth: np.ndarray, pose: str = POSE, fill_holes: bool = True) -> Tuple[List[dict], dict]:
-    """(항목 목록, 보정 요약). color 는 find_items.to_working_size 를 거친 1920x1080, depth 는 같은 크기 uint16."""
+def analyze(color: np.ndarray, depth: np.ndarray, pose: str = POSE, fill_holes: bool = True, tcp=None) -> Tuple[List[dict], dict]:
+    """(항목 목록, 보정 요약). tcp = (xyz, rpy) 를 주면 pose 이름 대신 그 자세로 계산한다 (팔이 저장된 자세에 없을 때). color 는 find_items.to_working_size 를 거친 1920x1080, depth 는 같은 크기 uint16."""
     from handeye import HandEye
     from settings import VisionSettings
     from taught_poses import TaughtPoses
     settings = VisionSettings.from_env()
     if fill_holes:
         depth = fill_depth_holes(depth)
-    tcp_xyz, tcp_rpy = TaughtPoses(settings.pose_file).tcp(pose)
+    tcp_xyz, tcp_rpy = tcp if tcp is not None else TaughtPoses(settings.pose_file).tcp(pose)
     he0 = HandEye.load(settings.handeye_path, width=color.shape[1])
     corr = B.correct(color, depth, B.CameraPose.from_handeye(he0, tcp_xyz, tcp_rpy), B.load_ref(), use_walls=False)
     he = corr.cam.to_handeye(tcp_xyz, tcp_rpy)
@@ -128,6 +128,7 @@ def analyze(color: np.ndarray, depth: np.ndarray, pose: str = POSE, fill_holes: 
     F.MIN_AREA_PX = min(old_min, MIN_AREA_PX)
     try:
         items, _ = F.detect(color, depth, he, tcp_xyz, tcp_rpy, refs)
+        items = F.merge_duplicates(items, float(he.k["fx"]), refs=refs)      # 같은 재료의 조각(가까이서 쪼개짐)을 하나로
     finally:
         F.MIN_AREA_PX = old_min
     return item_entries(items, corr.cam, refs), {"tilt_deg": round(corr.tilt_deg, 2), "dz_mm": round(corr.dz_mm, 1)}
