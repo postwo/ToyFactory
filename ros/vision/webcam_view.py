@@ -5,7 +5,7 @@
 
   python3 webcam_view.py            # q 또는 창 닫기로 종료
 설정은 환경 변수: FR5_WEBCAM_DEVICE, FR5_WEBCAM_FRAME (insert_recipes.yaml 의 camera.frame_file 과 같게),
-FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다), FR5_WEBCAM_MARKS (0 이면 표시를 끈다).
+FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다), FR5_WEBCAM_MARKS (0 이면 표시를 끄고, side 면 옆보기 배치 표시).
 """
 import os
 import sys
@@ -20,7 +20,17 @@ FRAME = os.environ.get("FR5_WEBCAM_FRAME") or "/tmp/glr_webcam_latest.jpg"
 FOCUS = int(os.environ.get("FR5_WEBCAM_FOCUS") or 52)
 TITLE = "webcam (q: quit)"
 SAVE_PERIOD_S = 0.2
-MARKS = os.environ.get("FR5_WEBCAM_MARKS") != "0"
+MARKS = os.environ.get("FR5_WEBCAM_MARKS") or "1"   # 0 끔, side 옆보기 배치(side_view/config.yaml)
+
+
+def make_marker():
+    if MARKS == "0":
+        return None
+    if MARKS == "side":
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "side_view"))
+        from marks import SideMarker
+        return SideMarker()
+    return Marker()
 
 
 def main() -> None:
@@ -35,7 +45,7 @@ def main() -> None:
     cv2.namedWindow(TITLE, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(TITLE, 960, 540)
     saved_at = 0.0
-    marker = Marker() if MARKS else None
+    marker = make_marker()
     while True:
         ok, frame = cap.read()
         if not ok:
