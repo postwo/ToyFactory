@@ -254,7 +254,8 @@ def _score(dist: np.ndarray, cam, params, white: Optional[np.ndarray] = None,
 
 
 def fit_box(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT, coarse_mm: float = 6.0,
-            coarse_deg: float = 3.0) -> BoxFit:
+            coarse_deg: float = 3.0, prior: Optional[Tuple[float, float, float]] = None,
+            window: Tuple[float, float] = (8.0, 4.0)) -> BoxFit:
     """박스 위치·방향을 찾는다 (테두리 높이는 rim_z 로 고정): 거친 격자 → 좋은 후보 몇 개에서 Nelder-Mead.
 
     초록 띠: 처음에는 가장 길쭉한 초록 덩어리를 띠로 보고 맞춘다. 맞춘 박스의 초록 끝벽 자리(TAPE_ACCEPT_MM) 밖이면
@@ -264,15 +265,23 @@ def fit_box(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT, coarse_mm: flo
 
     dist, white = edge_distance(color), white_mask(color)
     cands = green_tape_candidates(color)
+    # prior=(x, y, theta): 이전에 정상으로 찾은 박스 자리. 주면 그 둘레(window = ±mm, ±deg)에서만 찾는다.
+    # (2026-12-02: 칸에 재료가 4개 들어가면 흰 칸 벽·재료 윤곽이 섞여 방향 68° 로 틀어졌다. LIMO·박스는 사이클 동안 움직이지 않는다.)
+    if prior is not None:
+        sx = (prior[0] - window[0], prior[0] + window[0]); sy = (prior[1] - window[0], prior[1] + window[0])
+        sth = (prior[2] - window[1], prior[2] + window[1])
+    else:
+        sx, sy, sth = SEARCH_X, SEARCH_Y, SEARCH_THETA_DEG
 
     def solve(tape):
         def score3(p):
             return _score(dist, cam, (p[0], p[1], p[2], rim_z), white, tape)[0]
 
         grid = []
-        for th in np.arange(SEARCH_THETA_DEG[0], SEARCH_THETA_DEG[1] + 1e-6, coarse_deg):
-            for x in np.arange(SEARCH_X[0], SEARCH_X[1] + 1e-6, coarse_mm):
-                for y in np.arange(SEARCH_Y[0], SEARCH_Y[1] + 1e-6, coarse_mm):
+        cmm, cdeg = (2.0, 1.0) if prior is not None else (coarse_mm, coarse_deg)
+        for th in np.arange(sth[0], sth[1] + 1e-6, cdeg):
+            for x in np.arange(sx[0], sx[1] + 1e-6, cmm):
+                for y in np.arange(sy[0], sy[1] + 1e-6, cmm):
                     grid.append((score3((x, y, th)), (x, y, th)))
         grid.sort(key=lambda g: g[0])
         best = None
@@ -336,8 +345,8 @@ def judge_slots(color: np.ndarray, cam, fit: BoxFit, inset_mm: float = 8.0) -> N
         fit.slot_stats.append(stat)
 
 
-def find_slots(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT) -> BoxFit:
-    fit = fit_box(color, cam, rim_z)
+def find_slots(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT, prior=None) -> BoxFit:
+    fit = fit_box(color, cam, rim_z, prior=prior)
     judge_slots(color, cam, fit)
     return fit
 
