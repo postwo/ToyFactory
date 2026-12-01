@@ -18,6 +18,7 @@
 #include "command_line.hpp"
 #include "gripper_controller.hpp"
 #include "robot_session.hpp"
+#include "packing_ros.hpp"
 
 namespace {
 
@@ -78,6 +79,7 @@ class GripperTool {
     } else if (cmd == "move") {
       if (!gripper.MoveAndWait(std::atoi(cli_.args()[0].c_str()))) rc = 1;
       gripper.PrintInfo();
+      if (cli_.Flag("ros")) ReportGripper(gripper);
     } else if (cmd == "demo") {
       if (!gripper.Demo()) rc = 1;
     }
@@ -101,6 +103,20 @@ class GripperTool {
   }
 
   const fr5::CommandLine& cli_;
+
+  // 함수를 벗어날 때 발행기가 전달을 마친다 (session.Exit 보다 먼저여야 한다).
+  void ReportGripper(fr5::GripperController& gripper) {
+    int position = 0, done = 0;
+    if (!gripper.ReadSettled(position, done)) {
+      std::cerr << "[경고] 그리퍼 상태를 읽지 못해 보내지 않습니다.\n";
+      return;
+    }
+    fr5::PackingPublisher ros(true);
+    if (!ros.active()) return;
+    // 화면의 손가락이 먼저 좁아진 뒤에 덮개가 붙도록 값부터 보낸다.
+    ros.PublishGripper(static_cast<float>(position));
+    if (const auto report = packing::gripped_report(done)) ros.Publish(*report);
+  }
 };
 
 }  // namespace
@@ -114,6 +130,7 @@ FR5_TOOL_MAIN(gripper_tool) {
       .AddValue("timeout-ms", "이동 완료 대기 시간 [ms]", "FR5_GRIPPER_TIMEOUT_MS", "10000")
       .AddFlag("confirm-motion", "그리퍼 동작을 실제로 실행한다")
       .AddFlag("apply", "config 변경을 실제로 적용한다")
+      .AddFlag("ros", "move 뒤의 열림 값을 /fr5/gripper_position 으로 보내고, 물체를 잡았으면 LID_GRIPPED 도 보낸다 (뚜껑 작업에만)")
       .AddFlag("help", "도움말");
   if (!cli.Parse(argc, argv)) {
     std::cerr << "[오류] " << cli.error() << "\n";

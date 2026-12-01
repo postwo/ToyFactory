@@ -49,4 +49,20 @@ std::string to_json(const Report& report) {
   return out.str();
 }
 
+Report align_start_report(bool lid_target) {
+  Report out;
+  out.phase = lid_target ? "PICK" : "CARRY";
+  out.state = lid_target ? "MOVING_TO_LID" : "MOVING_TO_BOX";
+  return out;
+}
+
+std::optional<Report> gripped_report(int gripper_state) {
+  // 1 목표 도달(빈손으로 닫힘), 3 놓침, 0 시간 초과는 잡은 것이 아니다.
+  if (gripper_state != 2) return std::nullopt;
+  Report out;
+  out.phase = "PICK";
+  out.state = "LID_GRIPPED";
+  return out;
+}
+
 }  // namespace packing

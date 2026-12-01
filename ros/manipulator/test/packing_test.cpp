@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "packing_logic.hpp"
+#include "packing_report.hpp"
 #include "packing_reference.hpp"
 #ifdef PACKING_TEST_TRACKER
 #include <opencv2/imgproc.hpp>
@@ -212,6 +213,16 @@ void TestClosure() {
   Check(State(packing::assess_closure(std::nullopt, 1.0)) == "HOLD_CLOSURE_CHECK", "덮개: 못 재면 보류");
 }
 
+void TestProgressReport() {
+  const auto lid = packing::align_start_report(true);
+  Check(std::string(lid.phase) == "PICK" && lid.state == "MOVING_TO_LID", "보고: 뚜껑 정렬 시작");
+  const auto box = packing::align_start_report(false);
+  Check(std::string(box.phase) == "CARRY" && box.state == "MOVING_TO_BOX", "보고: 박스로 이동");
+  Check(packing::gripped_report(2).has_value(), "보고: 잡았을 때");
+  Check(!packing::gripped_report(0) && !packing::gripped_report(1) && !packing::gripped_report(3),
+        "보고: 못 잡으면 없음");
+}
+
 void TestReferenceFile() {
   packing::Reference pair;
   pair.count = 2;
@@ -303,6 +314,7 @@ int main() {
   TestReferenceFile();
   TestTransferAlignment();
   TestClosure();
+  TestProgressReport();
 #ifdef PACKING_TEST_TRACKER
   TestPairTracker();
 #endif
