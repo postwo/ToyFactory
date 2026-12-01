@@ -3,7 +3,7 @@ import { LINE_LENGTH } from './cards';
 import type { ProcessState } from './processState';
 import { PACK_GAP_LIMIT_MM, PACK_RETRY_LIMIT } from './viewModel';
 
-export const LID_TILT_LIMIT_DEG = 3;
+export const LID_TILT_LIMIT_DEG = 4;
 export const STOP_ERROR_LIMIT_M = 0.05;
 
 export type GateResult = 'pass' | 'retry' | 'fail' | 'wait';
