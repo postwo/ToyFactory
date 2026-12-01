@@ -74,9 +74,12 @@ class YoloLocator:
         return [round(float(v), 1) for v in p]
 
 
-def draw(bgr: np.ndarray, found: list, font) -> np.ndarray:
+def draw(bgr: np.ndarray, found: list, font, roi=None) -> np.ndarray:
     img = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
     d = ImageDraw.Draw(img)
+    if roi:   # 키트박스 영역: 이 흰 테두리 밖의 검출은 버린다
+        points = [(float(x), float(y)) for x, y in roi.pixels(bgr.shape[1], bgr.shape[0])]
+        d.line(points + points[:1], fill=(255, 255, 255), width=3)
     for r in found:
         rgb = STATUS_COLOR[r["status"]][::-1]
         x0, y1 = r["box"][0], r["box"][3]
@@ -126,7 +129,7 @@ def run_camera(make_locator, settings: VisionSettings, store: ScanStore, once: b
             bgr = processed.copy()
             depth = median_depth(stream.recent_depth(None if once else settings.locate_live_frames))
             found = locator.locate(bgr, depth)
-            shown = draw(bgr, found, font)
+            shown = draw(bgr, found, font, locator.roi)
             tag = time.strftime("live_%Y%m%d_%H%M%S")
             if once:
                 report(found)
@@ -181,9 +184,10 @@ def main() -> None:
                            cfg.verifier(), cfg.policy(), roi)
 
     if scan:
-        found = make_locator(scan.color.shape[1]).locate(scan.color, scan.depth)
+        locator = make_locator(scan.color.shape[1])
+        found = locator.locate(scan.color, scan.depth)
         report(found)
-        save(store, scan.tag, scan.color, None, found, draw(scan.color, found, find_font(34)))
+        save(store, scan.tag, scan.color, None, found, draw(scan.color, found, find_font(34), locator.roi))
     else:
         run_camera(make_locator, settings, store, a.once)
 
