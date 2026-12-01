@@ -32,24 +32,71 @@ V_TOP_PER_MM = 3.5             # 재료가 1 mm 높을 때 윗변이 내려가�
 COLOR_TH = 22.0                # 색 거리 (face_check 와 같다)
 MIN_V_PX = 620                 # 이 위(그리퍼 몸체·손가락)는 보지 않는다
 WIDTH_PX = (150, 340)          # 대상 덩어리 가로 폭 (오렌지 252, 키위 256). 벽·골판지 같은 큰 덩어리를 거른다
+# 재료별 폭 상한 (2026-12-02): 블루베리는 hover 에서 화면 아래로 반쯤 잘려 폭이 366~399 px 로 나와 기본 상한(340)에 걸려 "안 보임"으로 멈췄다.
+WIDTH_MAX_ITEM = {"blueberry": 420}
+# 12-02: 블루베리는 색 거리 마스크가 노출에 따라 골판지와 붙어(화면 전체 덩어리) 안 보였고, 근처 찾기는 레몬을 블루베리로 잡았다.
+# 진한 파랑(OpenCV 색상 95~125, 채도 ≥160)만 보면 hover 사진 5장 모두 가로 833~842 px (있어야 할 832) 에서 분리된다. 연보라 포도(채도 122)는 안 걸린다.
+HSV_ITEMS = {"blueberry": (95, 125, 160, 60)}
+# 12-02: 키위는 구멍 속(어두운 올리브색)이 색 마스크에서 빠져 덩어리가 좌우로 갈라져 폭 필터에 걸렸다. 닫힘 커널을 키워 한 덩어리로 합친다.
+CLOSE_ITEM = {"kiwi": 71, "lemon": 71}
+SEARCH_MAX_DU, SEARCH_MAX_DV = 250.0, 150.0   # 근처 찾기에서는 있어야 할 자리에서 이보다 먼 덩어리는 받지 않는다
 TOP_MIN_PX = 850               # 윗변이 이보다 아래여야 한다 (대상은 화면 맨 아래 쪽에 보인다)
 MIN_AREA_PX = 2500
 TOL_MM = 2.5                   # 이 안이면 맞았다고 본다
 MAX_MOVE_MM = 20.0             # 이보다 많이 옮겨야 하면 멈춘다
 MAX_TRIES = 2
+# 못 찾았을 때 (2026-12-02 사용자 지시): 처음부터 다시 하지 않고 hover 자리 근처에서 조금씩 옮기며 다시 찍어 찾는다. (dx, dy) [mm], 처음 자리 기준.
+# (0, 0) 은 옮기지 않고 다시 찍기만 한다 (노출이 바뀌어 한 번 놓칠 수 있다).
+# 12-02 수정: 그리퍼 방향(rz)이 바뀌면 "화면 위쪽"이 가리키는 로봇 방향이 바뀐다 (rz -172.8 에서는 -y, 6.7 에서는 +y, -109.3 에서는 +x).
+# 그래서 로봇 x/y 고정이 아니라 현재 자세의 손-눈 모델로 구한 "앞쪽(= 팔이 그쪽으로 가면 재료가 화면 위로 올라옴)·오른쪽" 기준으로 옮긴다.
+# (앞쪽 mm, 오른쪽 mm). 재료가 화면 맨 아래에 걸려 안 보이는 경우가 많아 앞쪽을 먼저 늘린다.
+SEARCH_STEPS = [(0, 0), (4, 0), (8, 0), (12, 0), (8, 6), (8, -6), (4, 6), (4, -6), (-4, 0), (0, 6), (0, -6)]
 
 
 def enabled() -> bool:
     return os.environ.get("FR5_HOVER_CHECK", "1") != "0"
 
 
+# [공통 기준 모습 — 2026-12-02 사용자] hover 완료 화면에서 재료 구멍이 화면 맨 아래에 "잘리기 직전" 거의 맞닿아 있고(구멍 전체가 보임),
+# 그리퍼 몸체 두 나사에서 내린 선(왼쪽 x≈795 수직, 오른쪽은 (1115,370)→(905,1040)) 사이에 들어온다. 납작한 재료는 손가락이 무늬 면을 잡는
+# 방향(orient_check + face_check 로 정한 rz)에서만 이 기준이 의미가 있다. 아래 값은 모두 그 모습에서 잰 덩어리 (u, v_top).
 # 사용자가 hover 위치를 눈으로 "딱 맞다"고 확인한 자리에서 잰 화면 값 (가로 중심 u, 윗변 v). 재료마다 다르다:
 # 둥근 재료는 윗변이 공의 윗부분이고 납작한 재료는 윗면 가장자리라서, 높이만으로 공식을 세우면 딸기에서 약 66 px(≈10 mm) 틀렸다.
-#   orange   (833, 965)  2026-12-01 hover (573.5, 156.0) 사용자 맞춤 후 잡아 성공
-#   kiwi     (830, 993)  hover (625.6, -16.7), 두 번 잡아 성공
+#   orange   (834, 962)  2026-12-02 hover (704.8, -23.4) rz -12.7(손가락이 무늬 면을 잡는 방향: orient_check+face_check 로 정함),
+#                        hover 완료 화면에서 잼 → 잡아 성공(59 %). 사진 results/kitting/hover_ref_orange_20261202_022724/
+#                        (12-01 값 (833, 965) 과 3 px 이내로 같다)
+#   kiwi     (881, 971)  2026-12-02 hover (712.8, 160.5) rz -33.7(같은 방법), 사용자 "딱 좋아" → 잡아 성공(58 %).
+#                        사진 results/kitting/hover_ref_kiwi_20261202_023506/ (구멍이 화면 맨 아래에 반쯤 걸림)
+#                        (12-01 값 (830, 993) 은 대체. 방향 확인 없이 맞춘 값이었다)
 #   strawberry (821, 934) hover (571.1, 45.0) 사용자 "딱 맞아" (z -63 으로 잡아 성공, 75 %)
+#   blueberry (851, 948) 2026-12-02 hover (633.5, -14.1) 사용자 "딱 좋다" 로 잡아 성공(76 %), 그 자리에서 다시 찍어 잼.
+#                         구멍 중심 (849, 1029), 사진 results/kitting/hover_ref_blueberry_20261202_011524/
+#   grape     (832, 936)  2026-12-02 사용자 제공 화면 (Downloads/image (2).png, 위 블루베리는 image (1).png).
+#                         기준 모습: 구멍이 화면 맨 아래에 거의 닿고, 그리퍼 몸체의 두 나사에서 내린 선(왼쪽은 수직, 오른쪽은 비스듬)이
+#                         구멍 양옆으로 모이는 자리 (구멍 중심 약 (846, 1025)). 다른 재료도 이 모습이 되게 맞춘다.
+#                         (처음 저장한 (885, 916) 은 구멍이 위·오른쪽에 떠 있어 틀렸다. 12-02)
+#   starfruit (860, 881)  2026-12-02 hover (627.4, 155.2) rz -24.8(orient_check 로 -7.8 → 앞 테두리 -17° 고쳐 -24.8, 앞면 민무늬),
+#                         사용자가 구멍을 두 나사 선 사이로 옮겨 맞추고 "잡아봐" → 잡아 성공(59 %).
+#                         사진 results/kitting/hover_ref_starfruit_20261202_032218/
+#   pineapple (856, 925)  2026-12-02 hover (726.9, 40.4) rz -19.3(방향 확인: 자동 측정 실패 → 화면으로 앞 비탈면 무늬 확인 후 90° 돌림,
+#                         -19.3 에서 앞면 민무늬·차이 -0.3°). 구멍이 두 나사 선 사이에 들어온 화면에서 "잡아봐" → 잡아 성공(58 %).
+#                         사진 results/kitting/hover_ref_pineapple_20261202_032932/
+#   dragonfruit (885, 894) 2026-12-02 hover (566.7, 128.9) rz -23.5(방향 확인: -113.5 에서 앞면 점무늬(pattern) → 90° 돌린 -23.5 에서 앞면 민무늬, 차이 +0.7°).
+#                         구멍이 화면 맨 아래에 거의 닿는 화면에서 "잡아봐" → 잡아 성공(59 %). 가로는 구멍이 선 사이 오른쪽으로 약간 치우침.
+#                         사진 results/kitting/hover_ref_dragonfruit_20261202_033951/
+#   lemon     (824, 890)  2026-12-02 (처음 (820, 886) 은 색 거리 마스크로 잼 → 밝은 크림색 전용 마스크로 같은 승인 사진을 다시 잼) 사용자 제공 화면 (Pictures/Screenshots/2026-12-02_03-58.png → results/kitting/hover_ref_user_20261202/lemon_user.png)
+#                         = hover (631.2, 74.6) rz 6.7 에서 "딱 좋아" 로 잡은 화면. 레몬은 구멍 방향이 일정하지 않아 구멍이 아니라
+#                         **몸통 덩어리**(구멍을 닫힘으로 메운 것, 가로 291 px)가 화면 맨 아래에서 두 나사 선 사이에 들어오는 위치를 기준으로 한다
+#                         (몸통 왼쪽 끝이 왼쪽 선, 오른쪽 끝이 오른쪽 선 근처). 방향(rz)은 날마다 레몬이 놓이는 방향에 따라 달라 매번 orient_check 로 확인한다.
+#                         사진 results/kitting/hover_ref_lemon_20261202_035645/ 는 hover_lemon_20261202_035645/
+#   strawberry (890, 910) 2026-12-02 hover (696.1, 98.2) 사용자 "ok". 초록 꼭지+분홍 몸통 덩어리, 구멍 중심 약 (890, 1005).
+#                         사진 results/kitting/hover_ref_strawberry_20261202_020521/  (12-01 의 (821, 934) 는 다른 판정 방식이라 대체)
+#   watermelon (901, 925) 2026-12-02 hover (572.9, 44.9) 사용자 "지금 모습이 최종". 구멍 중심 약 (905, 1010).
+#                         사진 results/kitting/hover_ref_watermelon_20261202_014350/
 # 여기 없는 재료는 아래 공식(오렌지·키위 2점)으로 추정한다 → 믿을 만하지 않으니 재료마다 사용자가 확인한 값을 넣어 간다.
-REF_PX = {"orange": (833.0, 965.0), "kiwi": (830.0, 993.0), "strawberry": (821.0, 934.0)}
+REF_PX = {"orange": (834.0, 962.0), "kiwi": (881.0, 971.0), "strawberry": (890.0, 910.0), "blueberry": (851.0, 948.0),
+          "grape": (832.0, 936.0), "watermelon": (901.0, 925.0), "starfruit": (860.0, 881.0), "pineapple": (856.0, 925.0),
+          "dragonfruit": (885.0, 894.0), "lemon": (824.0, 890.0)}
 
 
 def target_px(height_mm: float, item: str | None = None) -> tuple[float, float]:
@@ -65,16 +112,31 @@ def find_target(color: np.ndarray, name: str, refs: dict, height_mm: float, item
     w = np.array([F.L_WEIGHT, 1.0, 1.0])
     dist = np.min(np.sqrt((((lab[..., None, :] - np.atleast_2d(refs[name])[None, None]) * w) ** 2).sum(-1)), -1)
     m = ((dist < COLOR_TH) & (F.cardboard_mask(color) == 0)).astype(np.uint8)
+    if (item or name) in HSV_ITEMS:   # 색 거리 마스크가 골판지·레몬과 붙는 재료는 채도 높은 색상 범위로 본다
+        hlo, hhi, smin, vmin = HSV_ITEMS[item or name]
+        hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
+        m = ((hsv[..., 0] >= hlo) & (hsv[..., 0] <= hhi) & (hsv[..., 1] >= smin) & (hsv[..., 2] >= vmin)).astype(np.uint8)
+    if (item or name) == "strawberry":   # 딸기: 색 거리 기준이 조명에 안 맞아 못 찾았다. 초록 꼭지 + 분홍 몸통을 색상으로 본다 (12-02)
+        hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
+        green = (hsv[..., 0] >= 55) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 120) & (hsv[..., 2] < 170)
+        pink = ((hsv[..., 0] >= 160) | (hsv[..., 0] <= 8)) & (hsv[..., 1] >= 60) & (hsv[..., 2] >= 150)
+        m = (green | pink).astype(np.uint8)
+    if (item or name) == "lemon":   # 레몬: 윗면이 조명에 따라 L 218, b 133 까지 밝아져 기준 색(L 181~187, b 145)에서 벗어난다. 흰 물체(a≈128)·골판지는 빼고 밝은 크림색만 본다 (12-02)
+        lab_ = cv2.cvtColor(color, cv2.COLOR_BGR2LAB).astype(float)
+        m = ((lab_[..., 0] >= 170) & (lab_[..., 1] <= 123) & (lab_[..., 2] >= 129) & (lab_[..., 2] <= 152)
+             & (F.cardboard_mask(color) == 0)).astype(np.uint8)
+        m[:TOP_MIN_PX - 10] = 0
     m[:MIN_V_PX] = 0
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
-    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    k = CLOSE_ITEM.get(item or name, 15)
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
     n, _, st, ce = cv2.connectedComponentsWithStats(m)
     exp_u, exp_v = target_px(height_mm, item or name)
     best = None
     for i in range(1, n):
         area, width = int(st[i, cv2.CC_STAT_AREA]), int(st[i, cv2.CC_STAT_WIDTH])
         top = int(st[i, cv2.CC_STAT_TOP])
-        if area < MIN_AREA_PX or not (WIDTH_PX[0] <= width <= WIDTH_PX[1]) or top < TOP_MIN_PX:
+        if area < MIN_AREA_PX or not (WIDTH_PX[0] <= width <= WIDTH_MAX_ITEM.get(item or name, WIDTH_PX[1])) or top < TOP_MIN_PX:
             continue
         c = {"u": float(ce[i][0]), "v_top": float(top), "area": area, "width": width}
         c["score"] = abs(c["u"] - exp_u) + abs(c["v_top"] - exp_v) * 0.5
@@ -109,6 +171,34 @@ def adjust(item: str, x: float, y: float, yaw: float, height_mm: float, logdir: 
         color, depth, xyz, rpy = P.capture(f"hover_check{k}", logdir, settle_s=1.0, frames=3)
         seen = find_target(color, item, refs, height_mm, item)
         tu, tv = target_px(height_mm, item)
+        if seen is None:
+            x0, y0 = x, y
+            import box_correct as B
+            cam_ = B.CameraPose.from_handeye(he, np.asarray(xyz, float), np.asarray(rpy, float))
+            z_ = B.FLOOR_Z + height_mm
+            f_ = (cam_.point_at_z(tu, tv + 80, z_) - cam_.point_at_z(tu, tv, z_))[:2]
+            r_ = (cam_.point_at_z(tu + 80, tv, z_) - cam_.point_at_z(tu, tv, z_))[:2]
+            f_, r_ = f_ / np.linalg.norm(f_), r_ / np.linalg.norm(r_)
+            for si, (df_, dr_) in enumerate(SEARCH_STEPS):
+                sx, sy = (f_ * df_ + r_ * dr_).tolist()
+                if (df_ or dr_) and np.hypot(df_, dr_) > MAX_MOVE_MM:
+                    continue
+                if df_ or dr_:
+                    print(f"  [hover 찾기 {si}] 못 찾음 → 근처로 옮겨 다시 찍음: ({x0 + sx:.1f}, {y0 + sy:.1f}) (처음 자리에서 앞쪽 {df_:+d}, 오른쪽 {dr_:+d} mm → 로봇 {sx:+.1f}, {sy:+.1f})")
+                    P.run_tool(["nudge_tool", "to", f"--ax={x0 + sx:.1f}", f"--ay={y0 + sy:.1f}", f"--az={xyz[2]:.1f}", f"--arx={P.VERTICAL_RX}",
+                                "--ary=0", f"--arz={yaw:.2f}", "--min-z=0", f"--max-travel={MAX_MOVE_MM + 10:.0f}"], "hover 근처 찾기", True, "approach")
+                else:
+                    print(f"  [hover 찾기 {si}] 못 찾음 → 같은 자리에서 다시 찍음")
+                color, depth, xyz, rpy = P.capture(f"hover_search{k}_{si}", logdir, settle_s=1.0, frames=3)
+                seen = find_target(color, item, refs, height_mm, item)
+                if seen is not None and (abs(seen["u"] - tu) > SEARCH_MAX_DU or abs(seen["v_top"] - tv) > SEARCH_MAX_DV):
+                    print(f"  [hover 찾기 {si}] 덩어리가 있어야 할 자리에서 멉니다 (u {seen['u']:.0f}, v {seen['v_top']:.0f}) → 무시")
+                    seen = None
+                if seen is not None:
+                    x, y = x0 + sx, y0 + sy
+                    print(f"  [hover 찾기 {si}] 찾았습니다 → 이 자리({x:.1f}, {y:.1f}) 기준으로 맞춥니다")
+                    runlog.vision("hover", "search_found", detail={"item": item, "offset_mm": [round(sx, 1), round(sy, 1)], "forward_right_mm": [df_, dr_]})
+                    break
         if seen is None:
             runlog.vision("hover", "not_found", cause_code="HOVER_NOT_FOUND", detail={"item": item, "xy": [round(x, 1), round(y, 1)],
                                                                                     "photo": str(logdir / f"hover_check{k}.npz")})
