@@ -48,8 +48,22 @@ def move_low(tx: float, ty: float, tz: float, yaw: float, what: str) -> None:
 base = -109.29
 s = VisionSettings.from_env(); he = HandEye.load(s.handeye_path, width=1920)
 out = P.F.results_dir() / time.strftime("orient_check_%Y%m%d"); out.mkdir(parents=True, exist_ok=True)
+measured_ok = True
 if rz_arg is None:
     look = np.array([x, y]) - P.look_offset(he, base)
+    # 2026-12-02: 작업박스 앞쪽 재료는 관찰 자세가 작업 범위(FR5_TRAY_X/Y_MIN/MAX)를 벗어나 tray_pick_tool 이 거부한다 → 범위 안으로 맞춘다 (재료는 화면에 조금 아래로 보인다).
+    import os as _os
+    def _rng(name, default):
+        try:
+            return float(_os.environ.get(name, ""))
+        except ValueError:
+            return default
+    lo = np.array([_rng("FR5_TRAY_X_MIN", -1e9), _rng("FR5_TRAY_Y_MIN", -1e9)]) + 1.0
+    hi = np.array([_rng("FR5_TRAY_X_MAX", 1e9), _rng("FR5_TRAY_Y_MAX", 1e9)]) - 1.0
+    clamped = np.clip(look, lo, hi)
+    if np.linalg.norm(clamped - look) > 0.05:
+        print(f"  관찰 자세 ({look[0]:.1f}, {look[1]:.1f}) 가 작업 범위 밖이라 ({clamped[0]:.1f}, {clamped[1]:.1f}) 로 맞춥니다")
+        look = clamped
     P.run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}", f"--yaw={base}",
                 f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "관찰 자세", True, "orient")
     t0 = time.monotonic()
@@ -57,16 +71,20 @@ if rz_arg is None:
     r = FP.analyze(str(out / f"{name}.npz"), name)
     if r is None or "normal" not in r:
         runlog.vision("orient", "not_measured", latency_s=time.monotonic() - t0, cause_code="ORIENT_NOT_MEASURED",
-                      detail={"stage": "measure", "segs": r and r.get("segs"), "photo": str(out / f"{name}.npz")})
-        print("방향을 못 쟀습니다:", r and r.get("segs"))
-        stop("방향을 못 쟀습니다", "ORIENT_NOT_MEASURED")
-    ang = r["normal"]
-    cands = [ang - 180.0, ang, ang - 360.0]
-    rz = min(cands, key=lambda a: abs(a - base))
-    runlog.vision("orient", "measured", score=r.get("plain_pattern"), latency_s=time.monotonic() - t0,
-                  detail={"stage": "measure", "normal_deg": round(ang, 1), "grip_rz": round(rz, 2), "base_rz": base,
-                          "photo": str(out / f"{name}.npz")})
-    print(f"[1] 무늬 면 방향 {ang:.1f}° (무늬 점수 {r['plain_pattern']:.2f}) → 잡을 rz {rz:.1f} (기본 {base} 대비 {rz - base:+.1f}°)")
+                      detail={"stage": "measure", "segs": r and r.get("segs"), "photo": str(out / f"{name}.npz"), "fallback": "base_rz"})
+        # 2026-12-02: 파인애플처럼 자동으로 무늬 면 방향을 못 재는 재료는 멈추지 않고 기본 방향에서 시작한다. 뒤의 정면 판단(face_check)이
+        # 이 방향과 90° 돌린 방향을 비교해 맞는 쪽을 고르고, 앞 테두리 각도로 고친다.
+        print("방향을 못 쟀습니다:", r and r.get("segs"), f"→ 기본 방향 rz {base} 에서 확인을 시작합니다")
+        rz = base
+        measured_ok = False
+    else:
+        ang = r["normal"]
+        cands = [ang - 180.0, ang, ang - 360.0]
+        rz = min(cands, key=lambda a: abs(a - base))
+        runlog.vision("orient", "measured", score=r.get("plain_pattern"), latency_s=time.monotonic() - t0,
+                      detail={"stage": "measure", "normal_deg": round(ang, 1), "grip_rz": round(rz, 2), "base_rz": base,
+                              "photo": str(out / f"{name}.npz")})
+        print(f"[1] 무늬 면 방향 {ang:.1f}° (무늬 점수 {r['plain_pattern']:.2f}) → 잡을 rz {rz:.1f} (기본 {base} 대비 {rz - base:+.1f}°)")
 else:
     rz = rz_arg
     print(f"[1] 건너뜀: 잡을 rz {rz:.1f} (--rz)")
@@ -77,8 +95,7 @@ zt = P.B.FLOOR_Z + P.FRUITS[name]["height"] / 2
 look = np.array([x, y]) - P.look_offset(he, rz)
 first = look.copy(); track = np.array([x, y])
 tag = f"{name}_check_{time.strftime('%H%M%S')}"
-for k in range(3):
-    print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
+def go_look() -> None:
     if P.read_tcp()[0][2] < P.LOOK_Z + 30:      # 이미 관찰 높이 → 그 높이에서 바로 옮기고 돌린다
         move_low(look[0], look[1], P.LOOK_Z, rz, "확인 자세 (관찰 높이에서 바로)")
     else:                                        # scan 자세 등 높은 곳에서 시작 (--rz)
@@ -87,6 +104,25 @@ for k in range(3):
                         f"--hover-clear={P.LOOK_Z - P.B.FLOOR_Z:.1f}"], "확인 자세", True, "orient")
         except P.Stop as e:
             sys.exit(f"확인 자세: {e}")
+
+
+flipped = False
+for k in range(3):
+    print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
+    try:
+        go_look()
+    except SystemExit as e:
+        # 2026-12-02: 손가락 닫힘 방향은 180° 주기라 rz 와 rz±180 은 같은 잡기다. 고른 각도가 팔이 닿지 않으면 (움직이지 않았을 때만) 반대 각도로 한 번 더.
+        if k == 0 and not flipped and "닿지 않음" in str(e.code):
+            flipped = True
+            rz = (rz + 180.0 + 180.0) % 360.0 - 180.0
+            look = np.array([x, y]) - P.look_offset(he, rz); first = look.copy()
+            print(f"  [닿지 않음] 같은 잡기인 반대 각도 rz {rz:.1f} 로 다시 시도")
+            runlog.vision("orient", "flipped_180", detail={"stage": "reach", "grip_rz": round(rz, 2)})
+            print(f"[2.{k}] 확인 자세: TCP ({look[0]:.1f}, {look[1]:.1f}, z {P.LOOK_Z:.0f}) rz {rz:.1f}")
+            go_look()
+        else:
+            raise
     color, depth, lxyz, lrpy = P.capture(tag, out, settle_s=1.5)
     seen, cam = T.locate(color, he, lxyz, lrpy, name, track, refs)
     if seen is None:
