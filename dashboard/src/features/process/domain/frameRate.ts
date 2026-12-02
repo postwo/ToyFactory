@@ -5,8 +5,13 @@ export const FRAME_RATE = {
   windowMs: 2000,
   /** 이 시간(ms) 넘게 안 오면 끊김 */
   staleMs: 1500,
-  /** 이보다 낮으면 경고 */
-  warnBelowFps: 15,
+  /** 카메라 설정 fps. realsense2_camera rs_launch.py rgb_camera.color_profile:=1280,720,15 */
+  nominalFps: 15,
+  /**
+   * 이보다 낮으면 경고. 설정값(15)과 같게 두면 재는 값이 14.9~15.1 을 오가며 경고·정상이 번갈아 나옵니다.
+   * 설정의 80% 아래로 떨어졌을 때만 실제로 느려진 것으로 봅니다.
+   */
+  warnBelowFps: 12,
 } as const;
 
 /** waiting 받은 적 없음 · measuring 아직 셀 수 없음 · ok · low 기준 미만 · stopped 받다가 끊김 */

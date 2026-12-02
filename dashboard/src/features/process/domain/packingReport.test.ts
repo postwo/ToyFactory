@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProcessEvent } from './events';
-import { isRepeatedPacking, parsePackingReport } from './packingReport';
+import { DUPLICATE_WINDOW_MS, isDuplicateEvent, isRepeatedPacking, parsePackingReport } from './packingReport';
 
 const report = (body: object) => ({ data: JSON.stringify(body) });
 const history = (...codes: ProcessEvent['code'][]): ProcessEvent[] => codes.map((code) => ({ time: 0, code }));
@@ -56,5 +56,30 @@ describe('isRepeatedPacking', () => {
 
   it.each(['OPERATOR_START', 'LOADED', 'DONE'] as const)('%s 뒤의 패킹은 새 작업', (code) => {
     expect(isRepeatedPacking(history(code, 'PACKING'), { code: 'PACKING' })).toBe(false);
+  });
+});
+
+describe('isDuplicateEvent', () => {
+  const at = (time: number, code: ProcessEvent['code'], extra: Partial<ProcessEvent> = {}): ProcessEvent => ({ time, code, ...extra });
+
+  it('패킹 재시도를 두 길로 받으면 한 번만 남긴다 (값이 달라도)', () => {
+    const history = [at(1000, 'PACK_RETRY', { gapMm: 6.1 })];
+
+    expect(isDuplicateEvent(history, at(1200, 'PACK_RETRY'))).toBe(true);
+    expect(isDuplicateEvent(history, at(60_000, 'PACK_RETRY'))).toBe(true);
+  });
+
+  it('다시 덮은 뒤의 재시도는 새 사건이다', () => {
+    const history = [at(2000, 'PACKING'), at(1000, 'PACK_RETRY')];
+
+    expect(isDuplicateEvent(history, at(3000, 'PACK_RETRY'))).toBe(false);
+  });
+
+  it('내용이 같은 사건이 곧바로 또 오면 버리고, 과일이 다르거나 시간이 지났으면 남긴다', () => {
+    const history = [at(1000, 'ITEM_PACKED', { fruit: 'lemon' })];
+
+    expect(isDuplicateEvent(history, at(1500, 'ITEM_PACKED', { fruit: 'lemon' }))).toBe(true);
+    expect(isDuplicateEvent(history, at(1500, 'ITEM_PACKED', { fruit: 'kiwi' }))).toBe(false);
+    expect(isDuplicateEvent(history, at(1000 + DUPLICATE_WINDOW_MS + 1, 'ITEM_PACKED', { fruit: 'lemon' }))).toBe(false);
   });
 });

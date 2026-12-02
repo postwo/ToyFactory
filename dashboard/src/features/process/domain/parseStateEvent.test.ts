@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_CODES } from './events';
-import { parseStateEvent } from './parseStateEvent';
+import { parseStateEvent, toStateMessage } from './parseStateEvent';
 
 const message = (body: unknown) => ({ data: JSON.stringify(body) });
 
@@ -48,5 +48,32 @@ describe('parseStateEvent 의 과일', () => {
 
     expect(event?.code).toBe('ITEM_SKEWERED');
     expect(event?.fruit).toBeUndefined();
+  });
+});
+
+describe('RUN_STOPPED', () => {
+  it('멈춘 이유와 원인 코드를 읽고, 녹화했다가 다시 읽어도 같다', () => {
+    const body = { code: 'RUN_STOPPED', reason: '  카드를 확정하지 못했습니다  ', stop_code: 'CARD_NOT_READ' };
+    const event = parseStateEvent({ data: JSON.stringify(body) }, 5)!;
+
+    expect(event).toMatchObject({ code: 'RUN_STOPPED', reason: '카드를 확정하지 못했습니다', stopCode: 'CARD_NOT_READ' });
+    expect(parseStateEvent(toStateMessage(event), 5)).toEqual(event);
+  });
+
+  it('원인 코드 모양이 아니면 버리고, 긴 이유는 자른다', () => {
+    const event = parseStateEvent({ data: JSON.stringify({ code: 'RUN_STOPPED', reason: 'x'.repeat(500), stop_code: 'rm -rf' }) }, 0)!;
+
+    expect(event.stopCode).toBeUndefined();
+    expect(event.reason).toHaveLength(200);
+  });
+});
+
+describe('CARD_PARSED 의 카드 이름', () => {
+  it('card_<번호>_<면> 모양만 받는다', () => {
+    const read = (cardId: unknown) => parseStateEvent({ data: JSON.stringify({ code: 'CARD_PARSED', card_id: cardId }) }, 0)!.cardId;
+
+    expect(read('card_17_b')).toBe('card_17_b');
+    expect(read('mock_card')).toBeUndefined();
+    expect(read(17)).toBeUndefined();
   });
 });

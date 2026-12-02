@@ -7,6 +7,8 @@ export interface ReceptionTopic {
   /** 이 시간(초) 넘게 새 값이 없으면 끊김 */
   readonly limitS: number;
   readonly unityInput: boolean;
+  /** 명령처럼 일이 있을 때만 오는 토픽. 한 번 받은 뒤에는 오래 안 와도 끊김으로 보지 않습니다. */
+  readonly onDemand: boolean;
 }
 
 export interface ReceptionTopicNames {
@@ -16,8 +18,8 @@ export interface ReceptionTopicNames {
   readonly lineError?: string;
 }
 
-const topic = (name: string, type: string, limitS: number, unityInput = false): ReceptionTopic =>
-  ({ name, type, limitS, unityInput });
+const topic = (name: string, type: string, limitS: number, unityInput = false, onDemand = false): ReceptionTopic =>
+  ({ name, type, limitS, unityInput, onDemand });
 
 /**
  * 지켜보는 8개. 이름과 형식은 로봇 코드(dev)에 맞췄습니다.
@@ -25,7 +27,8 @@ const topic = (name: string, type: string, limitS: number, unityInput = false): 
  */
 export function receptionTopics(names: ReceptionTopicNames): ReceptionTopic[] {
   return [
-    topic(names.command, 'std_msgs/String', 2.0),
+    // 작업자 명령은 버튼을 누를 때만 옵니다 (2026-12-02: 2 초 기준을 두면 누른 뒤 늘 '끊김' 으로 보였다).
+    topic(names.command, 'std_msgs/String', 2.0, false, true),
     topic('/perception/detections', 'glr_interfaces/DetectionArray', 1.0),
     topic(names.lineError ?? '/line_error', 'limo_msgs/LineError', 0.5),
     topic('/station', 'limo_msgs/StationMarker', 0.5),
@@ -48,5 +51,5 @@ export interface ReceptionRow extends ReceptionTopic {
 export function receptionRow(rule: ReceptionTopic, receivedAt: number | null, now: number): ReceptionRow {
   if (receivedAt === null) return { ...rule, ageS: null, state: 'waiting' };
   const ageS = Math.max(0, (now - receivedAt) / 1000);
-  return { ...rule, ageS, state: ageS > rule.limitS ? 'lost' : 'ok' };
+  return { ...rule, ageS, state: !rule.onDemand && ageS > rule.limitS ? 'lost' : 'ok' };
 }

@@ -1,6 +1,6 @@
 import { formatClock } from '../../../shared/lib/math';
 import type { OperatorCommand } from './events';
-import { elapsedSeconds, type ProcessState } from './processState';
+import { elapsedSeconds, type ProcessState, type RunStop } from './processState';
 import { stepOf, type StepNo } from './steps';
 
 /* 공정 상태를 배너·할 일·제어 버튼의 문구로 바꿉니다. 문구는 목업을 따릅니다. */
@@ -61,7 +61,18 @@ const gapText = (state: ProcessState): string => {
   return `틈 ${gap === undefined ? '—' : gap.toFixed(1)} / ${PACK_GAP_LIMIT_MM} mm`;
 };
 
-function idle(): ProcessView {
+/** 실행이 중간에 멈춰 끝난 뒤의 대기. 이유를 보여 주고, 확인한 뒤 다시 시작하게 합니다. */
+function stoppedRun(stopped: RunStop): ProcessView {
+  const code = stopped.code ? ` · ${stopped.code}` : '';
+  return {
+    banner: { kind: 'fail', title: '키팅 멈춤 — 다시 시작할 수 있음', code: `RUN_STOPPED${code}`, next: null, voice: '키팅이 멈췄습니다' },
+    task: task(`키팅이 멈췄습니다: ${stopped.reason}`, '원인을 확인하고, 팔과 작업대를 정리한 뒤 상단의 시작을 누르세요'),
+    control: 'START',
+  };
+}
+
+function idle(state: ProcessState): ProcessView {
+  if (state.stopped) return stoppedRun(state.stopped);
   return {
     banner: { kind: 'idle', title: '대기 중', code: 'IDLE · 시작을 누르면 카드 인식부터 진행', next: null, voice: '작업 준비가 완료되었습니다' },
     task: task('카드를 작업대에 올려주세요', '올린 뒤 상단의 시작을 누르면 FR5가 카드를 인식합니다'),
@@ -183,7 +194,7 @@ const ISSUE_VIEWS = { PACK_RETRY: packRetry, PACK_FAIL: packFail, MATCH_FAIL: ma
 /** 우선순위: 비상 정지 > 완료·대기 > 작업자 정지 > 사람 감지 > 실패·재시도 > 진행 */
 export function describeProcess(state: ProcessState): ProcessView {
   if (state.mode === 'ESTOP') return estop();
-  if (state.mode === 'IDLE') return idle();
+  if (state.mode === 'IDLE') return idle(state);
   if (state.mode === 'DONE') return done(state);
   if (state.mode === 'PAUSED') return paused(state);
   if (state.personStop) return personStop(state);

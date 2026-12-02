@@ -3,9 +3,10 @@ import { CameraControl, CompressedImageParser, VideoFeed, type RobotCamera } fro
 import { AiServerClient, LlmService } from '../features/llm';
 import { BrowserMicrophone, createSpeaker, OrderClient, ProcessRobotControl, VoiceAiClient, VoiceService } from '../features/voice';
 import { browserTimers } from '../shared/rosbridge';
-import { createProcessServices, type ProcessServices } from '../features/process';
+import { createProcessServices, MainServerClient, type ProcessServices } from '../features/process';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
 import { ThemePalette } from '../shared/theme/ThemePalette';
+import { ConnectionMonitor } from './ConnectionMonitor';
 import { CAMERAS, createReplayServices } from './replayServices';
 
 /** 앱 전체에서 한 번만 만드는 서비스 묶음(조립 지점) */
@@ -19,6 +20,7 @@ export class AppServices {
   private readonly rosbridge: RosbridgeClient;
   readonly llm: LlmService;
   readonly voice: VoiceService;
+  readonly connections: ConnectionMonitor;
 
   constructor(readonly config: AppConfig = loadConfig(), search: string = window.location.search) {
     this.palette = new ThemePalette();
@@ -49,6 +51,11 @@ export class AppServices {
       createSpeaker(config.voice.speech, voiceAi),
       new AiServerClient(() => config.aiServer.host, config.aiServer, config.analysis.probeTimeoutMs),
     );
+    // 상단 바 연결 요약: AI 서버 주소는 LLM 분석 탭에서 바꾼 값을 따릅니다.
+    const mainServer = new MainServerClient(config.process.mainServerPath, config.process.requestTimeoutMs);
+    const aiServer = new AiServerClient(() => this.llm.store.getSnapshot().settings.aiServerHost, config.aiServer, config.analysis.probeTimeoutMs);
+    this.connections = new ConnectionMonitor({ main: () => mainServer.status(), ai: () => aiServer.health() }, browserTimers);
+    this.connections.start();
   }
 
   private createCamera(id: string, title: string, settings: VideoConfig): RobotCamera {
@@ -58,6 +65,7 @@ export class AppServices {
   }
 
   dispose(): void {
+    this.connections.dispose();
     this.replay.controller.exit();
     this.replay.recorder.stop();
     this.process.dispose();

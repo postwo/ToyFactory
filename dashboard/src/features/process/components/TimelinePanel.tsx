@@ -1,6 +1,7 @@
 import { useStore } from '../../../shared/hooks/useStore';
+import { Panel } from '../../../shared/ui';
 import { stepOf } from '../domain/steps';
-import { layoutTimeline, type TimelineBlock, type TimelineLayout } from '../domain/timeline';
+import { AXIS_MIN_S, layoutTimeline, TICK_S, type TimelineBlock, type TimelineLayout } from '../domain/timeline';
 import { spacedTicks, timelineScale, type TimelineScale } from '../domain/timelineScale';
 import { useProcessServices } from './ProcessContext';
 import { useNow } from './useNow';
@@ -36,58 +37,65 @@ interface TimelineViewProps {
   readonly partial: boolean;
 }
 
-export function TimelineView({ layout, partial }: TimelineViewProps) {
-  const scale: TimelineScale = layout ? timelineScale(layout) : () => 0;
+/** 기록이 없을 때도 빈 축(0~16분)과 FR5·LIMO 줄은 보여 줍니다. */
+export const EMPTY_LAYOUT: TimelineLayout = {
+  axisS: AXIS_MIN_S,
+  ticksS: Array.from({ length: AXIS_MIN_S / TICK_S + 1 }, (_, i) => i * TICK_S),
+  lanes: { fr5: [], limo: [] },
+  marks: [],
+  round2AtS: null,
+  longest: null,
+};
+
+export function TimelineView({ layout: recorded, partial }: TimelineViewProps) {
+  const layout = recorded ?? EMPTY_LAYOUT;
+  const scale: TimelineScale = timelineScale(layout);
   const at = (seconds: number) => ({ left: `${scale(seconds)}%` });
-  const longest = layout?.longest;
+  const longest = layout.longest;
   return (
-    <section className="p-card p-panel p-timeline">
-      <h3>
-        단계별 타임라인
-        <small>숫자 = 그 구간에 걸린 시간(초) · 마우스를 올리면 단계 이름 · 점선 = 아직 안 한 단계(1라운드 시간) · 짧은 구간은 넓혀 그림{partial && ' · 시작을 보지 못해 처음 받은 사건부터'}</small>
-        {longest && (
-          <small>
-            가장 긴 단계 <b>{longest.step}. {stepOf(longest.step).title}</b>
-            {longest.roundSeconds.map((seconds, i) => seconds !== null && ` · R${i + 1} ${duration(seconds)}`)}
-          </small>
-        )}
-      </h3>
-      {!layout && <p className="p-empty">아직 기록 없음 · 작업을 시작하면 그려져요</p>}
-      {layout && (
-        <>
-          <div className="p-tl-row p-tl-axis">
-            <span />
-            <div>{spacedTicks(layout.ticksS, scale).map((tick) => <small key={tick} style={at(tick)}>{tick / 60}분</small>)}</div>
-          </div>
-          {LANES.map(({ owner, name }) => (
-            <div key={owner} className={`p-tl-row owner-${owner}`}>
-              <span>{name}</span>
-              <div className="p-tl-lane">
-                {layout.lanes[owner].map((block) => (
-                  <Block key={`${block.status}-${block.round}-${block.step}-${block.startS}`} block={block} scale={scale} />
-                ))}
-                {layout.round2AtS !== null && <i className="p-tl-round" style={at(layout.round2AtS)} />}
-              </div>
-            </div>
-          ))}
-          <div className="p-tl-row">
-            <span>사건</span>
-            <div className="p-tl-marks">
-              {layout.round2AtS !== null && <small style={at(layout.round2AtS)}>2라운드 →</small>}
-              {layout.marks.map((mark, i) => (
-                // 같은 시각에 사건이 겹칠 수 있어 번호를 함께 씁니다.
-                <b key={`${i}-${mark.atS}`} style={at(mark.atS)} title={`${duration(mark.atS)} ${mark.label}`}>◆</b>
-              ))}
-            </div>
-          </div>
-          {layout.marks.length > 0 && (
-            <ul className="p-tl-list">
-              {layout.marks.map((mark, i) => <li key={`${i}-${mark.atS}`}>◆ {duration(mark.atS)} {mark.label}</li>)}
-            </ul>
-          )}
-        </>
+    <Panel
+      title="단계별 타임라인" className="span2 p-timeline"
+      note={recorded === null ? '아직 기록 없음 · 작업을 시작하면 그려져요' : `숫자 = 걸린 초 · 굵은 테두리 = 지금 · 점선 = 아직 안 한 단계(1라운드 시간)${partial ? ' · 시작을 보지 못해 처음 받은 사건부터' : ''}`}
+      aside={longest && (
+        <span className="tl-longest">
+          가장 긴 단계 <b>{longest.step}. {stepOf(longest.step).title}</b>
+          {longest.roundSeconds.map((seconds, i) => seconds !== null && <span key={i} className="mono"> · R{i + 1} {duration(seconds)}</span>)}
+        </span>
       )}
-    </section>
+    >
+      <>
+        <div className="p-tl-row p-tl-axis">
+          <span />
+          <div>{spacedTicks(layout.ticksS, scale).map((tick) => <small key={tick} style={at(tick)}>{tick / 60}분</small>)}</div>
+        </div>
+        {LANES.map(({ owner, name }) => (
+          <div key={owner} className={`p-tl-row owner-${owner}`}>
+            <span>{name}</span>
+            <div className="p-tl-lane">
+              {layout.lanes[owner].map((block) => (
+                <Block key={`${block.status}-${block.round}-${block.step}-${block.startS}`} block={block} scale={scale} />
+              ))}
+              {layout.round2AtS !== null && <i className="p-tl-round" style={at(layout.round2AtS)} />}
+            </div>
+          </div>
+        ))}
+        <div className="p-tl-row">
+          <span>사건</span>
+          <div className="p-tl-marks">
+            {layout.round2AtS !== null && <small style={at(layout.round2AtS)}>2라운드 →</small>}
+            {layout.marks.map((mark, i) => (
+              // 같은 시각에 사건이 겹칠 수 있어 번호를 함께 씁니다.
+              <b key={`${i}-${mark.atS}`} style={at(mark.atS)} title={`${duration(mark.atS)} ${mark.label}`}>◆</b>
+            ))}
+          </div>
+        </div>
+        {layout.marks.length > 0 && (
+          <ul className="p-tl-list">
+            {layout.marks.map((mark, i) => <li key={`${i}-${mark.atS}`}>◆ {duration(mark.atS)} {mark.label}</li>)}
+          </ul>
+        )}
+      </>
+    </Panel>
   );
 }
 

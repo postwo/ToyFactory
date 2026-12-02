@@ -16,4 +16,14 @@ describe('TimelineView', () => {
     expect(html).toContain('<span>12초</span>');
     expect(html).toContain('R1 3. 키팅 2:05');
   });
+
+  it('기록이 없어도 0~16분 눈금과 FR5 · LIMO 줄을 그린다', () => {
+    const html = renderToStaticMarkup(<TimelineView layout={null} partial={false} />);
+
+    expect(html).toContain('아직 기록 없음');
+    expect(html).toContain('>0분<');
+    expect(html).toContain('>16분<');
+    expect(html).toContain('>FR5<');
+    expect(html).toContain('>LIMO<');
+  });
 });
