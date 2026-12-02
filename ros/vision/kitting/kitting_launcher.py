@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""대시보드의 시작 버튼으로 키팅 1사이클을 실행하는 상주 실행기 (로봇이 움직인다!).
+
+터미널에서 run_kitting.py 를 매번 띄우지 않아도, 이 실행기를 한 번 켜 두면 대시보드의 [시작] 으로 키팅이 돈다.
+  /operator_command 의 START 를 받으면 → run_kitting.py --card --no-wait --confirm-motion
+  (카드 읽기 → 이번 꼬치 5개를 키트박스에 넣고 끝. 2사이클은 '꽂기 완료' 토픽이 생기면 붙인다)
+
+지키는 것
+  - 키팅이 도는 동안 온 START 는 무시한다 (두 번 실행하지 않는다).
+  - 시작 조건 확인(팔이 시작 자세인지, 카드 인식 노드, 그리퍼)과 정지·재개는 run_kitting.py 가 그대로 한다.
+  - 대시보드에 '시작됨'(OPERATOR_START)은 run_kitting.py 가 준비를 마친 뒤에 보낸다. 실행기가 대신 보내지 않는다.
+  - 키팅이 멈춰 끝나면(종료 코드 0 이 아님) 실행기가 /state_event 로 RUN_STOPPED 를 보낸다
+    ({"code": "RUN_STOPPED", "reason": "<멈춘 이유>", "stop_code": "<원인 코드>"}).
+    대시보드는 대기로 돌아가 이유를 보여 주고, 다시 시작할 수 있다.
+  - 사람은 이때도 비상정지 버튼을 들고 옆에 있어야 한다. 대시보드는 원격에서도 열 수 있으므로,
+    작업 영역에 사람이 손을 넣고 있을 때는 이 실행기를 끄거나 대시보드를 누르지 않게 알린다.
+
+실행 (ros/vision 에서, run_kitting.py 와 같은 셸 준비):
+  source /opt/ros/humble/setup.bash && source ../install/setup.bash && export ROS_DOMAIN_ID=87
+  set -a; source ../manipulator/.env; set +a
+  (카드 인식 노드도 다른 셸에서 먼저: ROS_DOMAIN_ID=87 ros2 launch glr_bringup kitting_perception.launch.py)
+  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py                # 실제로 움직인다
+  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --plan-only    # 버튼 → 실행 연결만 시험 (계획만, 움직이지 않음)
+  run_kitting.py 에 더 넘길 옵션은 -- 뒤에: kitting_launcher.py -- --immediate-pause
+끄기: Ctrl+C (키팅이 도는 중이면 키팅도 함께 멈춘다 — 움직이던 동작은 끝까지 갈 수 있으니 비상정지를 쓰세요)
+기록: results/kitting/launcher/<시각>.log (실행마다 run_kitting.py 출력 전체)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, Optional, Protocol
+
+HERE = Path(__file__).resolve().parent
+VISION = HERE.parent
+COMMAND_TOPIC = "/operator_command"
+STATE_TOPIC = "/state_event"
+DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
+CYCLE1_ARGS = ["--card", "--no-wait"]
+
+
+class Child(Protocol):
+    def poll(self) -> Optional[int]: ...
+
+    @property
+    def stop_line(self) -> Optional[str]: ...
+
+
+Spawn = Callable[[list[str]], Child]
+
+STOP_CODE = re.compile(r"\(원인 코드 ([A-Z][A-Z0-9_]*)\)")
+
+
+def stop_event(code: int, stop_line: Optional[str]) -> dict:
+    """키팅이 멈춰 끝났을 때 대시보드로 보낼 사건. run_kitting.py 의 '[멈춤] <이유>  (원인 코드 X). 팔은 …' 줄을 읽는다."""
+    if code == 130:
+        return {"code": "RUN_STOPPED", "reason": "사람이 Ctrl+C 로 중단", "stop_code": "INTERRUPTED"}
+    if not stop_line:
+        return {"code": "RUN_STOPPED", "reason": f"키팅이 멈췄습니다 (종료 코드 {code}). 실행기 기록을 확인하세요.",
+                "stop_code": "RUN_FAILED"}
+    reason = stop_line.replace("[멈춤]", "", 1)
+    found = STOP_CODE.search(reason)
+    reason = reason[:found.start()] if found else reason
+    return {"code": "RUN_STOPPED", "reason": reason.strip().rstrip(".") or "이유 없음",
+            "stop_code": found.group(1) if found else "RUN_FAILED"}
+
+
+class KittingLauncher:
+    """명령 한 줄씩 받아 키팅을 띄운다. ROS·프로세스는 밖에서 넣어 시험할 수 있게 한다."""
+
+    def __init__(self, spawn: Spawn, extra: list[str], confirm: bool, say: Callable[[str], None] = print,
+                 notify: Callable[[dict], None] = lambda event: None):
+        self._spawn = spawn
+        self._notify = notify
+        self._extra = extra
+        self._confirm = confirm
+        self._say = say
+        self._child: Optional[Child] = None
+
+    def set_notify(self, notify: Callable[[dict], None]) -> None:
+        self._notify = notify
+
+    @property
+    def busy(self) -> bool:
+        if self._child is None:
+            return False
+        code = self._child.poll()
+        if code is None:
+            return True
+        self._say(f"[실행기] 키팅이 끝났습니다 (종료 코드 {code}{', 정상' if code == 0 else ', 멈춤 — 원인은 위 출력과 실행 기록'}). "
+                  "다음 시작을 기다립니다.")
+        if code != 0:
+            # 대시보드가 '동작 중' 에 남지 않게, 멈춘 이유와 함께 대기로 돌려 보낸다.
+            self._notify(stop_event(code, self._child.stop_line))
+        self._child = None
+        return False
+
+    def command(self, text: str) -> None:
+        if text.strip() != "START":
+            return               # 정지·재개는 도는 중인 run_kitting.py 가 직접 받는다
+        if self.busy:
+            self._say("[실행기] 키팅이 이미 도는 중이라 시작 명령을 무시합니다.")
+            return
+        args = [sys.executable, str(HERE / "run_kitting.py"), *CYCLE1_ARGS, *self._extra]
+        if self._confirm:
+            args.append("--confirm-motion")
+        self._say(f"[실행기] 시작 명령을 받았습니다 → {' '.join(args[1:])}")
+        self._child = self._spawn(args)
+
+
+class LoggedChild:
+    """띄운 run_kitting.py. 출력에서 마지막 '[멈춤]' 줄을 기억한다."""
+
+    def __init__(self, process: subprocess.Popen):
+        self.process = process
+        self.stop_line: Optional[str] = None
+        self.done = threading.Event()
+
+    def poll(self) -> Optional[int]:
+        code = self.process.poll()
+        # 출력을 다 읽기 전에는 끝난 것으로 보지 않는다 (멈춘 이유 줄을 놓치지 않게).
+        return code if code is None or self.done.is_set() else None
+
+
+def spawn_logged(logdir: Path) -> Spawn:
+    """run_kitting.py 를 ros/vision 에서 띄우고, 출력을 화면과 기록 파일에 함께 남긴다."""
+    def spawn(args: list[str]) -> Child:
+        logdir.mkdir(parents=True, exist_ok=True)
+        path = logdir / time.strftime("%Y%m%d_%H%M%S.log")
+        # 파이프로 받으면 파이썬 출력이 쌓였다가 늦게 나온다. 진행이 바로 보이게 버퍼를 끈다.
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+        process = subprocess.Popen(args, cwd=VISION, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                   text=True, encoding="utf-8", errors="replace", env=env)
+
+        child = LoggedChild(process)
+
+        def pump() -> None:
+            try:
+                with path.open("w", encoding="utf-8") as f:
+                    for line in process.stdout:
+                        print(line, end="", flush=True)
+                        f.write(line)
+                        f.flush()
+                        if line.lstrip().startswith("[멈춤]"):
+                            child.stop_line = line.strip()
+            finally:
+                child.done.set()
+        threading.Thread(target=pump, daemon=True).start()
+        print(f"[실행기] 기록: {path}")
+        return child
+    return spawn
+
+
+def run_ros(launcher: KittingLauncher) -> None:
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from std_msgs.msg import String
+
+    context = Context()
+    rclpy.init(context=context, domain_id=int(os.environ.get("GLR_STATE_DOMAIN", DEFAULT_DOMAIN)))
+    node = rclpy.create_node("kitting_launcher", context=context)
+    events = node.create_publisher(String, STATE_TOPIC, 10)
+    launcher.set_notify(lambda event: events.publish(String(data=json.dumps(event, ensure_ascii=False))))
+    node.create_subscription(String, COMMAND_TOPIC, lambda m: launcher.command(m.data), 10)
+    executor = SingleThreadedExecutor(context=context)
+    executor.add_node(node)
+    print(f"[실행기] 대시보드의 시작 버튼을 기다립니다 ({COMMAND_TOPIC}, 도메인 {os.environ.get('GLR_STATE_DOMAIN', DEFAULT_DOMAIN)}). "
+          "끄려면 Ctrl+C.")
+    try:
+        while True:
+            executor.spin_once(timeout_sec=0.5)
+            launcher.busy       # 끝난 키팅을 알리고 다음 시작을 받을 수 있게 한다
+    finally:
+        node.destroy_node()
+        context.try_shutdown()
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    extra = argv[argv.index("--") + 1:] if "--" in argv else []
+    own = argv[:argv.index("--")] if "--" in argv else argv
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--plan-only", action="store_true", help="시작 버튼을 받으면 계획만 출력한다 (로봇이 움직이지 않음)")
+    a = ap.parse_args(own)
+    for bad in ("--confirm-motion", "--card", "--no-wait", "--cycle2", "--wait-start"):
+        if bad in extra:
+            ap.error(f"{bad} 는 실행기가 정합니다. -- 뒤에 넣지 마세요.")
+    try:
+        # 카드 인식(glr_interfaces)은 키팅이 팔을 card 자세까지 옮긴 뒤에 쓴다. 빠져 있으면 켜지 않는다.
+        import glr_interfaces.msg  # noqa: F401
+    except ImportError as e:
+        print(f"[실행기] glr_interfaces 를 불러오지 못해 켜지 않습니다 ({e}).\n"
+              "         ros/vision 에서: source /opt/ros/humble/setup.bash && source ../install/setup.bash", file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(VISION))
+    from settings import VisionSettings  # noqa: E402  기록 폴더를 run_kitting.py 의 results/kitting 과 맞춘다
+    logdir = VisionSettings.from_env().results_dir / "kitting" / "launcher"
+    launcher = KittingLauncher(spawn_logged(logdir), extra, confirm=not a.plan_only)
+    if a.plan_only:
+        print("[실행기] 계획만 모드: 시작 버튼을 받아도 로봇은 움직이지 않습니다.")
+    try:
+        run_ros(launcher)
+    except KeyboardInterrupt:
+        print("\n[실행기] 끕니다.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

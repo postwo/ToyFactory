@@ -1,31 +1,24 @@
-import type { StepCell } from '../domain/stepBar';
+import type { StepCell, StepTone } from '../domain/stepBar';
 
-const LEGEND = [['fr5', 'FR5'], ['limo', 'LIMO'], ['system', '작업자·시스템']] as const;
+/** 현재 칸의 모양. alarm 은 비상 정지입니다. */
+const CURRENT_CLASS: Readonly<Record<StepTone, string>> = { owner: 'run', warn: 'pause', fail: 'fail', person: 'pause' };
 
-export function StepBar({ cells }: { readonly cells: readonly StepCell[] }) {
+export function StepBar({ cells, alarm = false }: { readonly cells: readonly StepCell[]; readonly alarm?: boolean }) {
   return (
-    <section className="p-card p-steps" aria-label="공정 12단계">
-      <div className="p-steps-head">
-        <b>공정 12단계</b>
-        <div className="p-legend">
-          {LEGEND.map(([owner, label]) => <span key={owner} className={`owner-${owner}`}><i />{label}</span>)}
-        </div>
-      </div>
-      <div className="p-steps-scroll">
-        <ol>
-          {cells.map(({ step, status, tone }) => (
-            <li
-              key={step.no}
-              className={`owner-${step.owner} is-${status} tone-${tone}`}
-              aria-current={status === 'current' ? 'step' : undefined}
-            >
-              <i />
-              <span className="p-step-name"><em>{step.no}</em> {step.title}</span>
-              <small>{step.ownerLabel}</small>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
+    <ol className="progress" aria-label="공정 12단계">
+      {cells.map(({ step, status, tone }) => {
+        const state = status === 'current' ? ` cur ${alarm ? 'alarm' : CURRENT_CLASS[tone]}` : status === 'done' ? ' done' : '';
+        return (
+          <li
+            key={step.no} className={`pstep${state}`} title={`${step.no}. ${step.title} · ${step.ownerLabel}`}
+            aria-current={status === 'current' ? 'step' : undefined}
+          >
+            <span className="n">{step.no}</span>
+            <span className="nm">{step.title}</span>
+            <span className="ow">{step.ownerLabel}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

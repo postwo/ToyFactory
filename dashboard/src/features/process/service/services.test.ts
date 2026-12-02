@@ -74,6 +74,23 @@ describe('CardStore', () => {
     expect(channel.sent).toContainEqual({ op: 'subscribe', topic: '/card', type: 'glr_interfaces/CardOrder' });
   });
 
+  it('카드 토픽이 없어도 /state_event 의 CARD_PARSED 에 실린 카드 이름을 쓴다', () => {
+    const { channel, event, id } = watch();
+    event('OPERATOR_START');
+    channel.publish('/state_event', { data: JSON.stringify({ code: 'CARD_PARSED', round: 1, card_id: 'card_17_b' }) });
+
+    expect(id()).toBe('card_17_b');
+  });
+
+  it('카드 이름이 없는 CARD_PARSED 는 보관한 카드를 지우지 않는다', () => {
+    const { show, event, id } = watch();
+    event('OPERATOR_START');
+    show('card_16_a');
+    event('CARD_PARSED');
+
+    expect(id()).toBe('card_16_a');
+  });
+
   it('첫 시작 전에 받은 카드는 시작해도 남는다', () => {
     const { show, event, id } = watch();
     show('card_16_a');

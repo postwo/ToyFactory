@@ -2,6 +2,7 @@ import { systemClock, type Clock } from '../../../shared/lib/clock';
 import { Store } from '../../../shared/lib/Store';
 import type { TopicSource } from '../../../shared/rosbridge';
 import type { EventCode, ProcessEvent } from '../domain/events';
+import { isDuplicateEvent } from '../domain/packingReport';
 import { parseStateEvent } from '../domain/parseStateEvent';
 import { acknowledgeDone, acknowledgeReset, INITIAL_STATE, reduceProcess, type ProcessState } from '../domain/processState';
 
@@ -34,7 +35,8 @@ export class ProcessStore {
     const subscription = { topic: this.topic, type: ProcessStore.MESSAGE_TYPE, throttleMs: 0 };
     this.unsubscribe = this.source.subscribe(subscription, (message) => {
       const event = parseStateEvent(message, this.clock.now());
-      if (event) this.apply(event);
+      // 같은 일을 두 길(/packing/report 와 /state_event)이나 중계 노드로 두 번 받으면 한 번만 남깁니다.
+      if (event && !isDuplicateEvent(this.snapshot.getSnapshot().history, event)) this.apply(event);
     });
   }
 

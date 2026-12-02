@@ -14,6 +14,8 @@ export interface StepCell {
 
 function currentTone(state: ProcessState): StepTone {
   if (state.mode === 'ESTOP') return 'fail';
+  // 실행이 멈춰 끝난 단계는 빨갛게 남깁니다.
+  if (state.mode === 'IDLE' && state.stopped) return 'fail';
   if (state.mode === 'PAUSED') return 'warn';
   if (state.personStop) return 'person';
   if (state.issue === 'PACK_RETRY') return 'warn';

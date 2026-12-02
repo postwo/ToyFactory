@@ -99,9 +99,17 @@ describe('layoutTimeline', () => {
 });
 
 describe('receptionRow', () => {
-  const [rule] = receptionTopics({ command: '/operator_command', jointStates: '/joints', odometry: '/odom' });
+  const rules = receptionTopics({ command: '/operator_command', jointStates: '/joints', odometry: '/odom' });
+  const joints = rules.find((rule) => rule.name === '/joints')!;
+  const command = rules.find((rule) => rule.name === '/operator_command')!;
 
-  it.each([[null, 0, 'waiting'], [0, 2000, 'ok'], [0, 2001, 'lost']] as const)('받은 시각 %s, 지금 %s → %s', (at, now, state) => {
-    expect(receptionRow(rule!, at, now).state).toBe(state);
+  it.each([[null, 0, 'waiting'], [0, 1000, 'ok'], [0, 1001, 'lost']] as const)('주기 토픽: 받은 시각 %s, 지금 %s → %s', (at, now, state) => {
+    expect(receptionRow(joints, at, now).state).toBe(state);
+  });
+
+  it('명령 토픽은 누를 때만 오므로 한 번 받은 뒤에는 오래 지나도 끊김이 아니다', () => {
+    expect(command.onDemand).toBe(true);
+    expect(receptionRow(command, null, 0).state).toBe('waiting');
+    expect(receptionRow(command, 0, 600_000)).toMatchObject({ state: 'ok', ageS: 600 });
   });
 });

@@ -1,29 +1,52 @@
-/* 색·글꼴 토큰. 캔버스 렌더러(ThemePalette)도 이 값을 읽습니다. */
+/*
+ * 색·글꼴 토큰. 캔버스 렌더러(ThemePalette)도 이 값을 읽습니다.
+ * 컨셉색은 남색(--accent) 하나와 무채색입니다. 빨강(--danger)은 비상 정지·실패에만 씁니다.
+ * 과일 아이콘 색은 카드 인쇄 그림과 맞추기 위해 예외로 둡니다.
+ * 예전 이름(--go, --wait …)은 모두 아래 색으로 모읍니다.
+ */
 :root {
   color-scheme: light;
-  --paper: #e6e8e3; --sheet: #f3f4f0; --sunk: #dde0da; --ink: #16191b; --ink-2: #41474b; --ink-3: #5c6367;
-  --rule: #c6cac2; --rule-2: #9ea39c; --tape: #24282b;
-  --safety: #e2a900; --safety-ink: #6f5200; --kraft: #b98a4f; --kraft-2: #8a6131;
-  --go: #1d7a4c; --wait: #8a6100; --alert: #b4490a; --fault: #c4243a; --manual: #1d63c9; --hold: #4a5866; --on: #ffffff;
-  --sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --paper: #eceeeb; --sheet: #f8f9f7; --sheet-2: #f0f2ef; --sunk: #e3e6e2;
+  --ink: #1c2023; --ink-2: #464c51; --ink-3: #686f74;
+  --rule: #d3d7d1; --rule-2: #b9beb8; --line-2: #e4e7e2; --tape: #1c2023;
+  --accent: #2c5a86; --accent-bg: #e2eaf2; --accent-ink: #ffffff;
+  --danger: #c4243a; --danger-bg: #f8e1e3;
+  --estop: #c4243a; --estop-hover: #a81c30;
+  --strong-bg: #1c2023; --strong-fg: #ffffff;
+  --video-bg: #1b1f22; --video-fg: #cfd5da;
+  --safety: var(--accent); --safety-ink: var(--accent); --kraft: #8a9095; --kraft-2: #686f74;
+  --go: var(--accent); --wait: var(--ink-2); --alert: var(--ink-2); --fault: var(--danger);
+  --manual: var(--accent); --hold: var(--ink-3); --on: #ffffff;
+  --sans: "IBM Plex Sans KR", "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, "D2Coding", monospace;
+  --radius: 6px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #101214; --sheet: #171a1d; --sunk: #1f2327; --ink: #e8eae5; --ink-2: #b6bbb7; --ink-3: #8e9591;
-    --rule: #2b2f33; --rule-2: #454a4f; --tape: #d6d9d3;
-    --safety: #f2c230; --safety-ink: #f2c230; --kraft: #c99a5e; --kraft-2: #9c7240;
-    --go: #3ccf91; --wait: #f2c14e; --alert: #ff8a3d; --fault: #ff6b78; --manual: #5aa9ff; --hold: #aab6c3; --on: #0b0d0f;
+    --paper: #141719; --sheet: #1c2023; --sheet-2: #22272a; --sunk: #2c3236;
+    --ink: #e9ebe6; --ink-2: #c0c6c1; --ink-3: #9aa19c;
+    --rule: #363d42; --rule-2: #4a5257; --line-2: #2a3034; --tape: #e9ebe6;
+    --accent: #7fb1e3; --accent-bg: #1c3047; --accent-ink: #0f1a26;
+    --danger: #ff7083; --danger-bg: #43181f;
+    --estop: #e0344b; --estop-hover: #f04a60;
+    --strong-bg: #e9ebe6; --strong-fg: #141719;
+    --video-bg: #0d0f10;
+    --kraft: #9aa19c; --kraft-2: #c0c6c1; --on: #0f1a26;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --paper: #101214; --sheet: #171a1d; --sunk: #1f2327; --ink: #e8eae5; --ink-2: #b6bbb7; --ink-3: #8e9591;
-  --rule: #2b2f33; --rule-2: #454a4f; --tape: #d6d9d3;
-  --safety: #f2c230; --safety-ink: #f2c230; --kraft: #c99a5e; --kraft-2: #9c7240;
-  --go: #3ccf91; --wait: #f2c14e; --alert: #ff8a3d; --fault: #ff6b78; --manual: #5aa9ff; --hold: #aab6c3; --on: #0b0d0f;
+  --paper: #141719; --sheet: #1c2023; --sheet-2: #22272a; --sunk: #2c3236;
+  --ink: #e9ebe6; --ink-2: #c0c6c1; --ink-3: #9aa19c;
+  --rule: #363d42; --rule-2: #4a5257; --line-2: #2a3034; --tape: #e9ebe6;
+  --accent: #7fb1e3; --accent-bg: #1c3047; --accent-ink: #0f1a26;
+  --danger: #ff7083; --danger-bg: #43181f;
+  --estop: #e0344b; --estop-hover: #f04a60;
+  --strong-bg: #e9ebe6; --strong-fg: #141719;
+  --video-bg: #0d0f10;
+  --kraft: #9aa19c; --kraft-2: #c0c6c1; --on: #0f1a26;
   color-scheme: dark;
 }
 

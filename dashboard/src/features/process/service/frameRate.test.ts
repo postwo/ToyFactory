@@ -20,7 +20,9 @@ describe('frameRate', () => {
     expect(rate.fps).toBeCloseTo(25);
   });
 
-  it('15 미만이면 경고', () => {
+  it('설정 15fps 근처(14.x)는 정상, 12 미만이면 경고', () => {
+    // 15fps 카메라가 조금 늦게 온 경우: 2초에 29장(약 14.5fps)
+    expect(frameRate(every(69, 29), 2000)).toMatchObject({ state: 'ok' });
     expect(frameRate(every(100, 21), 2000)).toMatchObject({ state: 'low', fps: 10 });
   });
 

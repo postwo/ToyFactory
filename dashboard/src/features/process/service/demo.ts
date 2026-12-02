@@ -42,7 +42,8 @@ const codes = (...list: readonly EventCode[]): Body[] => list.map((code) => ({ c
 const LINE = ['blueberry', 'lemon', 'starfruit', 'grape', 'pineapple'] as const;
 const KITTED: Body[] = [
   ...codes('OPERATOR_START', 'CARD_PARSED'),
-  ...LINE.map((fruit): Body => ({ code: 'ITEM_PACKED', fruit })),
+  // 넣는 칸은 로봇의 slot_plan 과 같습니다: 블루베리는 3번 칸, 나머지는 빈 칸을 앞에서부터.
+  ...LINE.map((fruit, i): Body => ({ code: 'ITEM_PACKED', fruit, slot: [3, 1, 2, 4, 5][i] })),
   ...codes('KITTING_DONE', 'PACKING'),
 ];
 const DELIVERED: Body[] = [...KITTED, { code: 'PACK_OK', gap_mm: 3.2, tilt_deg: 1.1 }, ...codes('LOADED', 'DRIVING')];

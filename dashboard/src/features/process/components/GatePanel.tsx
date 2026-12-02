@@ -1,18 +1,24 @@
-import type { Gate } from '../domain/gates';
+import { Panel, Pill, type PillKind } from '../../../shared/ui';
+import type { Gate, GateResult } from '../domain/gates';
 
-export function GatePanel({ gates }: { readonly gates: readonly Gate[] }) {
+const KIND: Readonly<Record<GateResult, PillKind>> = { pass: 'ok', retry: 'wait', fail: 'fail', wait: 'idle' };
+const ICON: Readonly<Record<GateResult, string>> = { pass: '✓', retry: '↻', fail: '✕', wait: '…' };
+
+export function GatePanel({ gates, round }: { readonly gates: readonly Gate[]; readonly round?: number }) {
   return (
-    <section className="p-card p-panel" aria-label="품질 게이트">
-      <h3>품질 게이트 <small>측정값 / 기준</small></h3>
-      <ul className="p-rows p-gates">
-        {gates.map((gate) => (
-          <li key={gate.label}>
-            <span>{gate.label}</span>
-            <code>{gate.value}</code>
-            <b className={`result-${gate.result}`}>{gate.resultText}</b>
-          </li>
-        ))}
+    <Panel title="품질 게이트" label="품질 게이트" note={round ? `라운드 ${round} · 측정값 / 기준` : '측정값 / 기준'} className="qpanel">
+      <ul className="qg">
+        {gates.map((gate) => {
+          const [value, limit] = gate.value.split(' / ');
+          return (
+            <li key={gate.label}>
+              <span>{gate.label}</span>
+              <span className="v">{value} <small>/ {limit}</small></span>
+              <span className={`result-${gate.result}`}><Pill kind={KIND[gate.result]}>{ICON[gate.result]} {gate.resultText}</Pill></span>
+            </li>
+          );
+        })}
       </ul>
-    </section>
+    </Panel>
   );
 }

@@ -12,7 +12,8 @@ const IDLE: CommandStatus = { kind: 'idle' };
 
 /** 로봇이 이 사건을 보내면 명령이 받아들여진 것으로 봅니다. 회수 확인은 응답 사건이 없습니다. */
 export const CONFIRMED_BY: Readonly<Record<Exclude<OperatorCommand, 'ACK_COLLECTED'>, readonly EventCode[]>> = {
-  START: ['OPERATOR_START'],
+  // 실행이 준비 중에 멈춰도 시작 요청에 대한 답입니다.
+  START: ['OPERATOR_START', 'RUN_STOPPED'],
   PAUSE: ['OPERATOR_PAUSE'],
   RESUME: ['OPERATOR_RESUME'],
   ACK_PACK_CHECK: ['PACKING', 'PACK_OK', 'LOADED'],

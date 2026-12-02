@@ -58,6 +58,7 @@ export const EVENT_TEXT: Readonly<Record<EventCode, string>> = {
   OPERATOR_PAUSE: '작업자 정지',
   OPERATOR_RESUME: '작업 재개',
   ESTOP_BUTTON: '비상 정지',
+  RUN_STOPPED: '키팅 멈춤',
   TWIN_LAG: '동기화 지연 기준 초과',
   TWIN_STALE: 'Unity 데이터 수신 끊김',
 };
@@ -76,9 +77,9 @@ function clockOfDay(ms: number): string {
 
 /** 받은 순서의 반대(최신 순)로 온 기록을 표의 줄로 바꿉니다. 이번 실행의 사건은 시작부터의 경과로 보여 줍니다. */
 export function logRows(history: readonly ProcessEvent[], startedAt: number | null): LogRow[] {
-  return history.map(({ time, code, fruit }) => ({
+  return history.map(({ time, code, fruit, reason, stopCode }) => ({
     time: startedAt !== null && time >= startedAt ? formatClock((time - startedAt) / 1000) : clockOfDay(time),
     code,
-    text: fruit ? `${EVENT_TEXT[code]} · ${fruit}` : EVENT_TEXT[code],
+    text: [EVENT_TEXT[code], fruit, stopCode, reason].filter(Boolean).join(' · '),
   }));
 }

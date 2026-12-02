@@ -4,6 +4,10 @@
 
 흐름 (기존 도구를 그대로 부르고, 이 파일은 순서와 멈춤 판단만 한다)
   0. 실행 로그 시작 (analysis.fr5_run start kitting)
+     시작 자세가 아니면 확인된 길로 돌아온 뒤 시작한다 (2026-12-02 사용자 결정). 그 밖의 자리면 움직이지 않고 멈춘다.
+       조립 쪽(J1 < -100°, 가르친 자세와 관절마다 10° 안): via_wall_assemble → via_wall_kitbox → scan_kitbox_r
+         (곧바로 가면 손목 카메라가 벽에 닿는다)
+       카드 자세 위(카드 읽기 중에 멈춘 자리): 그 방향 그대로 z 200 까지 올림 → scan_workbox_r
   1. 키트박스 칸 찾기: 빈손으로 scan_kitbox_r 에서 한 번 찍어 다섯 칸 위치를 구한다 (place_item 과 같은 kitbox_slots).
      시작할 때 박스는 비어 있다고 본다 (5번 칸은 이 자세에서 그리퍼에 가려 비었는지 모르지만 위치는 박스 모델로 나온다).
      LIMO·박스는 고정되어 있지 않으므로, 재료를 하나 넣고 빈손으로 scan_kitbox_r 에 돌아올 때마다 다시 찍어 칸 위치를 새로 구한다.
@@ -85,6 +89,17 @@ DEFAULT_ITEMS = "blueberry,strawberry,orange,grape,starfruit"
 WORK_POSE = "scan_workbox_r"
 KIT_POSE = "scan_kitbox_r"
 START_TOL_MM = 10.0            # 시작할 때 팔이 두 scan 자세 중 하나에 이만큼 안에 있어야 한다
+# 조립 쪽(꼬치·LIMO 스캔 자리, J1 < -100°)에서 시작하면 벽을 피해 돌아서 온다 (2026-12-02 사용자 결정).
+# 곧바로 scan_kitbox_r 로 가면 손목 카메라가 벽에 닿는다 (2026-11-28). 11-28 에 확인한 경로:
+#   via_wall_assemble → via_wall_kitbox (J1 만 크게 돈다) → scan_kitbox_r
+ASSEMBLY_J1_MAX = -100.0       # J1 이 이보다 작으면 조립 쪽
+ASSEMBLY_NEAR_DEG = 10.0       # 조립 쪽 가르친 자세와 관절마다 이만큼 안이어야 돌아서 온다 (아니면 멈춘다)
+WALL_ROUTE = ("via_wall_assemble", "via_wall_kitbox", "scan_kitbox_r")
+# 카드 읽기 중에 멈춘 자리(card 자세 ~ 그 위 z 200)에서 시작하면, 카드 읽기가 끝날 때와 같은 길로 나온다:
+# card 자세 방향 그대로 z 200 까지 수직으로 올라간 뒤 scan_workbox_r (2026-12-02 사용자 결정)
+CARD_NEAR_XY_MM = 30.0         # card 자세와 x·y 거리
+CARD_NEAR_RPY_DEG = 10.0       # card 자세와 rx·ry·rz 차이 (손으로 비틀어 놓은 자리는 아니어야 한다)
+CARD_NEAR_Z_MARGIN_MM = 10.0   # card 자세 높이 - 이것 ~ CARD_ABOVE_Z + 이것 사이
 GRIPPER_OPEN_MIN = 90          # 집기 전에 그리퍼 위치가 이 % 이상이어야 열린 것
 SLOT_HOVER_Z = 150.0           # 칸 위에서 내리기 전·올린 뒤 높이 (2026-11-28 실행과 같다)
 PLACE_MIN_Z = 82.0             # 놓을 때 이 아래로는 내려가지 않는다 (2026-11-30 사용자: 칸 위 확인에서 본 z 82.0 보다 더 내리지 않는다. 이전 70)
@@ -112,6 +127,10 @@ ANCHOR_FILE = "kitbox_placed.json"   # results/kitting/ 아래. 실제로 넣은
 ANCHOR_MAX_AGE_S = 3 * 3600          # 이보다 오래된 기준은 쓰지 않는다 (LIMO 가 움직였을 수 있다)
 ANCHOR_SHIFT_MIN_MM = 3.0            # 새로 찾은 칸이 기준과 이보다 다르면 기준에 맞춰 옮긴다
 ANCHOR_SHIFT_MAX_MM = 15.0           # 이보다 다르면 LIMO·박스가 움직인 것 → 멈춘다
+# 칸 찾기가 칸 하나만큼 밀려 맞는 경우 (2026-12-02: 포도를 1번 칸에 넣은 뒤 1번 칸이 '모름' 으로 보이자
+# 박스 모델이 칸 하나(약 44 mm) 옆으로 맞춰져, 차 있는 칸이 [2, 4] 로 나오고 KITBOX_MOVED 로 멈췄다. 실제는 [1, 3]).
+# 한 칸 밀어서 이미 넣은 칸 자리와 이만큼 안으로 맞고, 사진의 차 있는 칸도 넣은 칸과 같을 때만 바로잡는다.
+SLIP_MATCH_MM = 10.0
 CONNECT_TRIES = 6
 CARD_POSE = "card"
 CARD_ABOVE_Z = 200.0           # card 자세 위에서 내려가기 전 높이 (작업박스 벽·카드 위로 지나가게)
@@ -225,6 +244,78 @@ def near_pose(pose: str, tol: float = START_TOL_MM) -> bool:
     return float(np.linalg.norm(np.array(xyz) - np.array(want))) <= tol
 
 
+def assembly_side_pose(joints: list[float], poses: TaughtPoses) -> str | None:
+    """지금 관절이 조립 쪽(J1 < -100°) 가르친 자세 중 하나와 관절마다 10° 안이면 그 자세 이름, 아니면 None.
+    가르친 자세 근처가 아닌 곳(손으로 아무 데나 옮겨 둔 자리)에서는 경로를 확인한 적이 없으므로 돌아서 오지 않는다."""
+    if joints[0] >= ASSEMBLY_J1_MAX:
+        return None
+    best, best_diff = None, ASSEMBLY_NEAR_DEG
+    for name in poses.names():
+        want = poses.joints(name)
+        if want[0] >= ASSEMBLY_J1_MAX:
+            continue
+        diff = max(abs(a - b) for a, b in zip(joints, want))
+        if diff <= best_diff:
+            best, best_diff = name, diff
+    return best
+
+
+def angle_diff(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def card_area(xyz: list[float], rpy: list[float], card_xyz: list[float], card_rpy: list[float]) -> bool:
+    """카드 읽기 중에 멈춘 자리인가: card 자세 바로 위(x·y 30 mm 안), 높이 card 자세 ~ z 200, 방향이 card 자세와 같다."""
+    dxy = float(np.hypot(xyz[0] - card_xyz[0], xyz[1] - card_xyz[1]))
+    in_z = card_xyz[2] - CARD_NEAR_Z_MARGIN_MM <= xyz[2] <= CARD_ABOVE_Z + CARD_NEAR_Z_MARGIN_MM
+    same_dir = all(angle_diff(a, b) <= CARD_NEAR_RPY_DEG for a, b in zip(rpy, card_rpy))
+    return dxy <= CARD_NEAR_XY_MM and in_z and same_dir
+
+
+# 시작 자세가 아닐 때 돌아오는 길. ("card", None) 또는 ("assembly", 가까운 자세 이름). 확인된 자리만 있다.
+Recovery = tuple[str, str | None]
+
+
+def start_position() -> tuple[bool, bool, Recovery | None]:
+    """(scan_kitbox_r 인가, scan_workbox_r 인가, 시작 자세가 아니면 돌아오는 길)"""
+    at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
+    if at_kit or at_work:
+        return at_kit, at_work, None
+    xyz, rpy = P.read_tcp()
+    card_xyz, card_rpy = card_tcp()
+    if card_area(xyz, rpy, card_xyz, card_rpy):
+        return False, False, ("card", None)
+    near = assembly_side_pose(P.read_joints(), TaughtPoses(VisionSettings.from_env().pose_file))
+    return False, False, (("assembly", near) if near else None)
+
+
+def describe_recovery(recovery: Recovery) -> str:
+    kind, near = recovery
+    if kind == "card":
+        return f"카드 자세 위 → 그 방향 그대로 z {CARD_ABOVE_Z:.0f} 까지 올림 → {WORK_POSE}"
+    return f"조립 쪽({near} 근처) → {' → '.join(WALL_ROUTE)} (벽을 피해 돌아서 옴)"
+
+
+def recover(recovery: Recovery) -> tuple[bool, bool]:
+    """시작 자세로 돌아온다. 사람이 비상정지를 들고 있어야 한다. 돌아온 뒤의 (at_kit, at_work)."""
+    kind, near = recovery
+    print(f"\n[경로] 시작 자세가 아니어서 돌아옵니다: {describe_recovery(recovery)}")
+    runlog.event("start_route", result="info", detail={"kind": kind, "from_near": near})
+    if kind == "card":
+        xyz, rpy = card_tcp()
+        tool(["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={CARD_ABOVE_Z:.1f}", f"--arx={rpy[0]:.2f}",
+              f"--ary={rpy[1]:.2f}", f"--arz={rpy[2]:.2f}", "--min-z=0", "--max-travel=300"], "card 자세 위로", "start_route")
+        goto(WORK_POSE, "start_route")
+        return False, True
+    for pose in WALL_ROUTE:
+        goto(pose, "start_route")
+    return True, False
+
+
+NOT_AT_START = (f"팔이 {KIT_POSE} 나 {WORK_POSE}, 카드 자세 위, 또는 조립 쪽 가르친 자세 근처(관절마다 {ASSEMBLY_NEAR_DEG:.0f}° 안)에 "
+                "있어야 시작합니다 (그 밖의 자리에서는 돌아오는 길을 확인한 적이 없음).")
+
+
 def fr5_run(*args: str) -> None:
     subprocess.run([sys.executable, "-m", "analysis.fr5_run", *args], cwd=REPO, check=True)
 
@@ -247,6 +338,31 @@ def save_anchor(slot: int, xy: tuple[float, float], reset: bool = False) -> None
         data[str(slot)] = {"xy": [round(xy[0], 1), round(xy[1], 1)], "time": time.time(),
                            "at": time.strftime("%Y-%m-%d %H:%M:%S")}
     f.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def slot_slip(slots: list[tuple[float, float]], occupied: list, anchors: dict[int, tuple[float, float]]) -> int:
+    """칸 찾기가 칸 하나만큼 밀렸으면 k (+1 또는 -1, 진짜 n번 칸 = 찾은 n+k번 칸), 아니면 0.
+    셋 다 맞을 때만: (1) 한 칸 밀면 이미 넣은 칸 자리와 SLIP_MATCH_MM 안 (2) 밀어서 본 차 있는 칸이 넣은 칸과 같다
+    (넣은 칸이 '비어 있음' 이면 안 되고, 넣지 않은 칸이 '차 있음' 이면 안 된다) (3) 넣은 칸 중 하나 이상은 사진에서도 '차 있음'."""
+    if not anchors or len(slots) < 2:
+        return 0
+    pts = np.array(slots, float)
+    if max(float(np.linalg.norm(pts[a - 1] - np.array(xy))) for a, xy in anchors.items()) <= ANCHOR_SHIFT_MAX_MM:
+        return 0            # 밀리지 않았다 (평소의 작은 흔들림은 anchor_slots 가 맞춘다)
+    pitch = (pts[-1] - pts[0]) / (len(pts) - 1)
+    for k in (1, -1):
+        shifted = pts + k * pitch
+        if max(float(np.linalg.norm(shifted[a - 1] - np.array(xy))) for a, xy in anchors.items()) > SLIP_MATCH_MM:
+            continue
+        real = [occupied[n + k] if 0 <= n + k < len(occupied) else None for n in range(len(pts))]
+        if any(real[a - 1] is False for a in anchors):
+            continue
+        if any(o is True and (n + 1) not in anchors for n, o in enumerate(real)):
+            continue
+        if not any(real[a - 1] is True for a in anchors):
+            continue
+        return k
+    return 0
 
 
 def anchor_slots(slots: list[tuple[float, float]], anchors: dict[int, tuple[float, float]], confirm: bool):
@@ -359,7 +475,30 @@ def find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
                    f"사진: {logdir / (tag + '_slots.jpg')}", "KITBOX_FIT_BAD")
     if full:
         print(f"  사진에서 차 있다고 본 칸: {full}")
-    return anchor_slots([(float(x), float(y)) for x, y in fit.slots], load_anchors(), confirm)
+    slots = [(float(x), float(y)) for x, y in fit.slots]
+    anchors = load_anchors()
+    k = slot_slip(slots, list(fit.occupied), anchors)
+    if k:
+        pts = np.array(slots)
+        pitch = (pts[-1] - pts[0]) / (len(pts) - 1)
+        slots = [(float(x), float(y)) for x, y in pts + k * pitch]
+        real = [n + 1 for n in range(len(slots)) if 0 <= n + k < len(fit.occupied) and fit.occupied[n + k]]
+        print(f"  [칸 찾기] 칸 하나만큼 밀려 맞춰졌습니다 ({'+' if k > 0 else '-'}1칸, {float(np.linalg.norm(pitch)):.1f} mm). "
+              f"이미 넣은 칸 {sorted(anchors)} 에 맞춰 바로잡습니다 → 차 있는 칸 {real}")
+        if confirm:
+            runlog.event("kitbox", result="info", cause_code="KITBOX_SLOT_SLIP",
+                         detail={"k": k, "pitch_mm": round(float(np.linalg.norm(pitch)), 1), "anchors": sorted(anchors),
+                                 "occupied_seen": full, "occupied_fixed": real})
+        save_fit_prior(_Shifted(fit, k * pitch))        # 다음 다시 맞춤의 기준도 바로잡은 자리로
+    return anchor_slots(slots, anchors, confirm)
+
+
+class _Shifted:
+    """칸 하나만큼 밀린 맞춤을 바로잡은 박스 자리 (save_fit_prior 가 x, y, theta_deg, score 만 읽는다)."""
+
+    def __init__(self, fit, delta):
+        self.x, self.y = float(fit.x + delta[0]), float(fit.y + delta[1])
+        self.theta_deg, self.score = fit.theta_deg, fit.score
 
 
 def pick_ball(item: str) -> None:
@@ -789,7 +928,7 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
         place(item, n, slots[n - 1])
         save_anchor(n, slots[n - 1])
         step(stage="placed", item=item, slot=n, title=title)
-        SE.emit("ITEM_PACKED", fruit=item)
+        SE.emit("ITEM_PACKED", fruit=item, slot=n)   # 대시보드 키트박스: 실제로 넣은 칸 (꼬치 순서와 다르다)
         print(f"  {item} → {n}번 칸 완료")
         if idx < len(items) - 1 and not all(m in SLOT_FINAL for m in plan[idx + 1:]):   # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
             nxt = plan[idx + 1]
@@ -907,11 +1046,12 @@ def main() -> None:
             topics.placed(kw["item"], kw["slot"], kw.get("title", ""))
 
     try:
-        at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
-        if not (at_kit or at_work):
-            raise Stop(f"팔이 {KIT_POSE} 나 {WORK_POSE} 에 있어야 시작합니다 (그 밖의 자리에서는 벽 경로를 확인해야 함).",
-                       "ARM_NOT_AT_START")
+        at_kit, at_work, recovery = start_position()
+        if not (at_kit or at_work or recovery):
+            raise Stop(NOT_AT_START, "ARM_NOT_AT_START")
         print("계획:")
+        if recovery:
+            print(f"  시작 전: {describe_recovery(recovery)}")
         if a.card:
             xyz, rpy = card_tcp()
             print(f"  0. 카드 읽기: card 자세 위 z {CARD_ABOVE_Z:.0f} → card 자세 z {xyz[2]:.1f} → /perception/card_order")
@@ -953,6 +1093,13 @@ def main() -> None:
             print(f"계획만 끝. 실제로 하려면 --confirm-motion. 기록: {logdir}")
             return
 
+        if a.card:
+            # 카드는 팔을 card 자세까지 옮긴 뒤에 읽는다. 인식 노드가 없으면 다 움직인 뒤에야 멈추므로 움직이기 전에 본다
+            # (2026-12-02: 실행기 셸에 ros/install 을 불러오지 않아 경유 경로·card 자세까지 간 뒤 CARD_READER_UNAVAILABLE).
+            why = card_reader_ready()
+            if why is not None:
+                raise Stop(f"카드 인식 노드를 쓸 수 없어 움직이기 전에 멈춥니다: {why}", "CARD_READER_UNAVAILABLE")
+            print("카드 인식 노드: 준비됨")
         what = "카드 키팅" if a.card else "키팅 나중 꼬치 (--cycle2)" if a.cycle2 else "키팅"
         SE.start()
         gate = operator_gate()
@@ -963,9 +1110,9 @@ def main() -> None:
             if not gate.wait_start(a.start_timeout):
                 raise Stop("시작 명령이 오지 않았습니다.", "START_TIMEOUT")
             # 기다리는 동안 사람이 팔을 옮겼을 수 있다.
-            at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
-            if not (at_kit or at_work):
-                raise Stop(f"팔이 {KIT_POSE} 나 {WORK_POSE} 에 있어야 시작합니다.", "ARM_NOT_AT_START")
+            at_kit, at_work, recovery = start_position()
+            if not (at_kit or at_work or recovery):
+                raise Stop(NOT_AT_START, "ARM_NOT_AT_START")
         if a.immediate_pause:
             if not os.environ.get("FR5_SERVER_SOCK"):
                 raise Stop("즉시 정지는 FR5 상주 서버가 있어야 합니다 (--no-server 없이).", "PAUSE_NEEDS_SERVER")
@@ -980,13 +1127,15 @@ def main() -> None:
             SE.set_round(2)          # 이어서 하는 것이라 시작 사건은 보내지 않는다
         else:
             SE.emit("OPERATOR_START")
+        if recovery:
+            at_kit, at_work = recover(recovery)
         done_items = []
         if a.card:
             if at_kit:
                 goto(WORK_POSE, "move")
             cs = read_card_cycle(logdir)
             step(stage="card", **{k: cs.get(k) for k in ("card_id", "skewer", "fruits", "other_fruits")})
-            SE.emit("CARD_PARSED")
+            SE.emit("CARD_PARSED", card_id=cs.get("card_id"))   # 대시보드 주문 카드 (카드 토픽은 서버 도메인에 없다)
             ordered = balls_first(cs["fruits"])
             print(f"  하는 순서(둥근 것 먼저): {', '.join(ordered)}  (카드 순서: {', '.join(cs['fruits'])})")
             items = ordered[:a.max_items] if a.max_items > 0 else ordered

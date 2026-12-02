@@ -34,6 +34,7 @@ export const MARK_TEXT: Partial<Readonly<Record<EventCode, string>>> = {
   MATCH_FAIL: '물품 불일치',
   OPERATOR_PAUSE: '작업자 정지',
   ESTOP_BUTTON: '비상 정지',
+  RUN_STOPPED: '키팅 멈춤',
   TWIN_LAG: '동기화 지연',
   TWIN_STALE: '데이터 끊김',
 };
@@ -52,7 +53,7 @@ export function recordTimeline(record: TimelineRecord | null, event: ProcessEven
   const label = MARK_TEXT[event.code];
   const marks = label ? [...base.marks, { time: event.time, label }] : base.marks;
   // 끝난 실행이나 대기 중에 온 사건은 막대를 바꾸지 않습니다.
-  if (state.mode === 'DONE' || state.mode === 'ESTOP') {
+  if (state.mode === 'DONE' || state.mode === 'ESTOP' || event.code === 'RUN_STOPPED') {
     return { ...base, marks, segments: close(base.segments, state.endedAt ?? event.time) };
   }
   if (state.mode === 'IDLE' || state.step === null) return { ...base, marks };

@@ -169,3 +169,26 @@ describe('물품 진행', () => {
     expect(run(['OPERATOR_START'], done).items).toEqual({});
   });
 });
+
+describe('RUN_STOPPED (키팅 실행기가 알리는 멈춤)', () => {
+  const run = (...events: Array<Pick<ProcessEvent, 'code'> & Partial<ProcessEvent>>) =>
+    events.reduce((state, event, i) => reduceProcess(state, { time: (i + 1) * 1000, ...event }), INITIAL_STATE);
+
+  it('진행 중에 멈추면 대기로 돌아가 다시 시작할 수 있고, 이유와 멈춘 단계를 남긴다', () => {
+    const state = run({ code: 'OPERATOR_START' }, { code: 'RUN_STOPPED', reason: '카드를 확정하지 못했습니다', stopCode: 'CARD_NOT_READ' });
+
+    expect(state.mode).toBe('IDLE');
+    expect(state.step).toBe(2);
+    expect(state.endedAt).toBe(2000);
+    expect(state.stopped).toEqual({ reason: '카드를 확정하지 못했습니다', code: 'CARD_NOT_READ' });
+    expect(reduceProcess(state, { time: 9000, code: 'OPERATOR_START' })).toMatchObject({ mode: 'RUNNING', stopped: null, startedAt: 9000 });
+  });
+
+  it('시작 전에 멈춰도 이유를 남긴다', () => {
+    expect(run({ code: 'RUN_STOPPED', reason: '팔이 시작 자세가 아님' }).stopped?.reason).toBe('팔이 시작 자세가 아님');
+  });
+
+  it('비상 정지는 풀지 않는다', () => {
+    expect(run({ code: 'OPERATOR_START' }, { code: 'ESTOP_BUTTON' }, { code: 'RUN_STOPPED' }).mode).toBe('ESTOP');
+  });
+});
