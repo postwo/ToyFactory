@@ -26,9 +26,10 @@ def test_rightmost_slot_uses_flipped_wrist():
 
 
 def test_y_correction_matches_measured_case():
-    # 12-01: 구멍이 막대선보다 약 5 px 왼쪽 -> y -1.5 mm 로 맞았다
-    assert run.y_correction(-5.1, CONFIG["insert"]) == pytest.approx(-1.5, abs=0.01)
-    assert run.y_correction(2.0, CONFIG["insert"]) == 0.0
+    # 맞은 상태(du_target_px)에서 벗어난 만큼만 옮긴다. 12-03: 실측 -11.6 px 은 이미 맞은 것
+    target = CONFIG["insert"]["du_target_px"]
+    assert run.y_correction(target - 5.1, CONFIG["insert"]) == pytest.approx(-1.5, abs=0.01)
+    assert run.y_correction(-11.6, CONFIG["insert"]) == 0.0
 
 
 def test_status_and_gripper_parsing():
@@ -95,16 +96,26 @@ def make_run(webcam, answers, monkeypatch):
 
 
 def test_insert_goes_once_to_fine_height_and_releases_after_confirm(monkeypatch):
-    program = make_run(FakeWebcam(), ["", "", "a", "ok", "", ""], monkeypatch)
+    program = make_run(FakeWebcam(du=CONFIG["insert"]["du_target_px"] - 5.1), ["", "", "a", "ok", "", ""], monkeypatch)
     program.insert_fruit([-682.5, -274.2])
     # 1번까지 직행: scan_limo 는 놓고 돌아올 때 마지막 한 번만
     assert [m for m in program.robot.moves if not isinstance(m, tuple)] == ["scan_limo"]
     assert program.robot.moves[0][2] == 250 and program.robot.moves[-1] == "scan_limo"
     heights = [m[2] for m in program.robot.moves if isinstance(m, tuple)]
-    # 위 250 -> 200(보정) -> 200 -> 175, 수동 보정 때 184 로 올라갔다 175, 171, 168, 놓고 250
-    assert heights == [250, 200, 200, 175, 184, 184, 175, 171, 168, 250]
+    # 위 250 -> 200(보정) -> 200 -> 173, 수동 보정 때 184 로 올라갔다 173, 168, 놓고 250
+    assert heights == [250, 200, 200, 173, 184, 184, 173, 168, 250]
     assert program.robot.moves[-2][1] == pytest.approx(-276.7, abs=0.11)   # 웹캠 -1.5, 키 -1
     assert program.robot.grips == [100]
+
+
+def test_auto_mode_holds_at_fine_height(monkeypatch):
+    # 자동 실행은 정렬을 확인할 수 없으므로 173 에서 잡은 채 멈춘다
+    program = make_run(FakeWebcam(du=CONFIG["insert"]["du_target_px"]), ["", ""], monkeypatch)
+    monkeypatch.setattr(run, "AUTO", True)
+    with pytest.raises(RobotStop, match="눈으로 확인"):
+        program.insert_fruit([-682.5, -274.2])
+    assert program.robot.moves[-1][2] == CONFIG["insert"]["fine_z"]
+    assert program.robot.grips == []
 
 
 def test_pushed_rod_stops_without_opening(monkeypatch):
@@ -123,3 +134,14 @@ def test_refuses_to_start_low():
 def test_only_blueberry_is_grasped_lower():
     assert run.grasp_height("blueberry", CONFIG["pick"]) == 80
     assert run.grasp_height("orange", CONFIG["pick"]) == CONFIG["pick"]["grasp_z"] == 82
+
+
+def test_dashboard_events_for_skewer():
+    import json
+    sent = []
+    run.SE.start(lambda: (sent.append, lambda: None))
+    run.SE.emit("SKEWERING")
+    run.SE.emit("ITEM_SKEWERED", fruit="strawberry")
+    run.SE.stop()
+    assert [json.loads(s) for s in sent] == [
+        {"code": "SKEWERING", "round": 1}, {"code": "ITEM_SKEWERED", "round": 1, "fruit": "strawberry"}]

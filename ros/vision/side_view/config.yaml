@@ -10,13 +10,13 @@ rod_tip_px: [975, 145]                      # 12-01 19:4x 1번(화면 오른쪽)
 contact_z: 172.0                            # 구멍이 막대 끝에 닿는 TCP 높이 [mm] (12-01 삽입 경험값, 오차 약 3 mm)
 
 marks:                                      # 웹캠 창 표시 (FR5_WEBCAM_MARKS=side). 이 화면에서는 오른쪽이 1번
-  reference_image: ../results/side_view_ref.jpg
+  reference_image: ../results/side_view_ref_1203.jpg
   patch_half_px: 30
-  search_px: 60
+  search_px: 12
   min_score: 0.8
   rods:                                     # tip: 막대 끝, low: 막대 위의 아래쪽 한 점 [u, v]
-    1: {tip: [975, 145], low: [1038, 440]}
-    2: {tip: [381, 204], low: [345, 440]}
+    1: {tip: [975, 261], low: [1018, 556]}
+    2: {tip: [387, 265], low: [323, 501]}
 
 skewer_target:                              # 삽입 TCP xy = d435_tip_xy + hand_offset_xy
   1:

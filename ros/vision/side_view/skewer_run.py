@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """LIMO 키트박스의 과일 하나를 집어 1번 꼬챙이에 꽂는다 (옆보기 웹캠 배치).
 
-순서: D435 로 막대 끝 측정(빈손) -> scan_limo 에서 과일 찾기 -> 집기 -> 1번 위로 직행 -> 웹캠으로 y 맞춤
+순서: (막대는 고정 좌표) -> scan_limo 에서 과일 찾기 -> 집기 -> 1번 위로 직행 -> 웹캠으로 y 맞춤
       -> 178 까지 한 번에 내려가 세밀 조정(키 입력) -> 단계 하강(막대 밀림 감시) -> 확인 후 놓기
 
   source /opt/ros/humble/setup.bash
   FR5_WEBCAM_MARKS=side python3 ../webcam_view.py        # 다른 터미널에서 켜 둔다
   python3 skewer_run.py strawberry                       # 단계마다 Enter 로 확인
-  python3 skewer_run.py strawberry --skip-rod-measure    # 저장된 목표를 그대로 쓴다
+  python3 skewer_run.py strawberry --measure-rod         # 막대를 옮겼을 때: D435 로 다시 잰다
+  python3 skewer_run.py strawberry --no-notify           # 대시보드 /state_event 알림 끄기 (기본은 보낸다: SKEWERING, ITEM_SKEWERED, 멈추면 RUN_STOPPED)
 
 로봇은 자동 모드여야 한다. Ctrl+C 는 다음 명령을 막을 뿐 움직이는 팔은 못 멈춘다: 비상 정지를 쓴다.
 이상(고장, 파지 풀림, 막대 밀림)이 있으면 그 자리에서 멈추고 그리퍼를 열지 않는다.
@@ -27,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 VISION = HERE.parent
 sys.path.insert(0, str(VISION))
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(VISION / "kitting"))
 os.environ.setdefault("ROS_DOMAIN_ID", "87")
 os.environ.setdefault("ROS_LOCALHOST_ONLY", "0")
 os.environ.setdefault("FR5_COMPRESSED", "1")
@@ -36,7 +38,8 @@ from settings import VisionSettings  # noqa: E402
 from taught_poses import TaughtPoses  # noqa: E402
 
 import rods  # noqa: E402
-from robot import Robot, RobotStop  # noqa: E402
+import state_event as SE  # noqa: E402  (대시보드 /state_event, 키팅과 같은 길)
+from robot import HOLDING, Robot, RobotStop  # noqa: E402
 from webcam_check import Webcam  # noqa: E402
 
 YOLO_PYTHON = Path.home() / "venvs/yolo/bin/python"
@@ -56,10 +59,11 @@ def pick_target(hole_xy, pick: dict):
 
 
 def y_correction(du_px: float, insert: dict) -> float:
-    """구멍이 막대 중심선에서 du_px 벗어났을 때 옮길 로봇 y [mm]. 허용 범위 안이면 0."""
-    if abs(du_px) <= insert["du_ok_px"]:
+    """구멍 - 막대선이 du_px 일 때 옮길 로봇 y [mm]. 맞은 상태의 값(du_target_px)에서 허용 범위 안이면 0."""
+    error = du_px - insert["du_target_px"]
+    if abs(error) <= insert["du_ok_px"]:
         return 0.0
-    return -du_px / insert["du_per_mm_y"]
+    return -error / insert["du_per_mm_y"]
 
 
 def grasp_height(name: str, pick: dict) -> float:
@@ -67,7 +71,13 @@ def grasp_height(name: str, pick: dict) -> float:
     return pick.get("grasp_z_by_fruit", {}).get(name, pick["grasp_z"])
 
 
+AUTO = False    # --auto: 사람이 Enter 를 누르지 않고 이어 간다 (키팅 연결 실행). [주의] 질문은 계속하지 않고 멈춘다
+
+
 def ask(message: str) -> str:
+    if AUTO:
+        print(f"  [자동] {message}")
+        return ""
     try:
         return input(f"{message} (Enter 진행, q 중단): ").strip().lower()
     except EOFError:
@@ -75,6 +85,8 @@ def ask(message: str) -> str:
 
 
 def confirm(message: str) -> None:
+    if AUTO and message.startswith("[주의]"):
+        raise RobotStop(message)
     if ask(message) == "q":
         raise RobotStop("사용자가 중단했습니다")
 
@@ -90,7 +102,9 @@ def capture_d435() -> np.ndarray:
             stream.spin_once(0.1)
             if time.time() - start > 30:
                 raise RobotStop("D435 영상이 안 옵니다")
-        return stream.color.copy()
+        # 막대 측정(HandEye width=1280, rods.py)은 1280x720 좌표를 쓴다. 카메라가 1920x1080 으로 켜져 있으면 막대를 못 찾는다.
+        import cv2
+        return cv2.resize(stream.color, (1280, 720), interpolation=cv2.INTER_AREA)
     finally:
         stream.destroy_node()
         rclpy.shutdown()
@@ -103,13 +117,42 @@ def detect_fruit(name: str) -> dict:
     saved = [line.split()[-1] for line in done.stdout.splitlines() if line.startswith("저장 ")]
     if done.returncode != 0 or not saved:
         raise RobotStop("과일 인식 실패:\n" + done.stdout[-800:] + done.stderr[-800:])
-    found = [r for r in json.loads(Path(saved[-1]).read_text()) if r["fruit"] == name]
-    if len(found) != 1 or found[0]["hole_xyz"] is None:
-        raise RobotStop(f"{name} 을(를) 하나로 찾지 못했거나 구멍이 안 보입니다")
-    return found[0]
+    detections = json.loads(Path(saved[-1]).read_text())
+    return by_slot_label(name, label_slots(saved[-1]), detections)
+
+
+def label_slots(detections_path: str) -> list:
+    """키트박스 화면(한글 라벨)과 같은 칸별 색 판정. 같은 순간의 영상(_color.png)을 쓴다."""
+    import cv2
+    import kitbox_view
+    color = cv2.imread(detections_path.replace("_yolo.json", "_color.png"))
+    if color is None:
+        raise RobotStop("과일 인식 영상이 없습니다")
+    entries, _, note = kitbox_view.analyze_kitbox(color, tcp=TaughtPoses(VisionSettings.from_env().pose_file).tcp("scan_limo"))
+    if note:
+        raise RobotStop(f"키트박스 칸을 못 찾았습니다: {note}")
+    return entries
+
+
+def by_slot_label(name: str, slots: list, detections: list, near_mm: float = 20.0) -> dict:
+    """이름은 칸 색 판정으로 정하고(YOLO 가 포도를 블루베리로 읽는다), 구멍 좌표는 그 칸 자리의 검출에서 가져온다."""
+    mine = [s for s in slots if s["fruit"] == name and s["status"] == "ok"]
+    if not mine:    # 칸 맞춤이 한 칸 밀리면 끝 칸이 빠진다: 어느 칸에도 안 걸리는 확실한 YOLO 검출 하나는 받는다
+        outside = [r for r in detections if r["fruit"] == name and r["hole_xyz"] is not None and (r.get("yolo_conf") or 0.0) >= 0.85
+                   and all(np.hypot(r["hole_xyz"][0] - s["x"], r["hole_xyz"][1] - s["y"]) > near_mm for s in slots)]
+        if len(outside) == 1:
+            return outside[0]
+    if len(mine) != 1:
+        raise RobotStop(f"{name} 칸을 하나로 정하지 못했습니다 ({len(mine)}곳)")
+    here = [r for r in detections if r["hole_xyz"] is not None
+            and np.hypot(r["hole_xyz"][0] - mine[0]["x"], r["hole_xyz"][1] - mine[0]["y"]) <= near_mm]
+    if not here:
+        raise RobotStop(f"{name} 칸({mine[0]['slot']}번)에서 구멍이 안 보입니다")
+    return max(here, key=lambda r: r.get("yolo_conf") or 0.0)
 
 
 class SkewerRun:
+    fruit = ""
     def __init__(self, config: dict, side_config: dict) -> None:
         self.c = config
         self.pick, self.insert, self.speed = config["pick"], config["insert"], config["speed"]
@@ -118,6 +161,7 @@ class SkewerRun:
         self.webcam = Webcam()
         self.settings = VisionSettings.from_env()
         self.poses = TaughtPoses(self.settings.pose_file)
+        self.fruit = ""
 
     # 1. 막대 좌표 (빈손)
     def measure_rod(self) -> np.ndarray:
@@ -155,8 +199,8 @@ class SkewerRun:
         self.robot.grip(self.pick["gripper_close"], self.pick["gripper_force"])
         time.sleep(self.pick["settle_s"])
         print(f"  잡음 {self.robot.check_holding()}%")
-        for z in (self.pick["lift_z"], self.pick["clear_z"]):
-            self.robot.move(x, y, z, rpy, self.speed["approach"])
+        for px, py, z in lift_path(x, y, self.pick):
+            self.robot.move(px, py, z, rpy, self.speed["approach"])
             time.sleep(self.pick["settle_s"])
             self.robot.check_holding()
 
@@ -215,6 +259,8 @@ class SkewerRun:
 
         confirm(f"{self.insert['fine_z']} 까지 한 번에 내려갑니다. 비상 정지 가까이에서 지켜보세요")
         self._descend(x, y, self.insert["fine_z"], reference)
+        if AUTO:   # 구멍이 맞는지 자동으로 확인할 방법이 없다 (12-03 파인애플: 안 맞은 채 내려감). 사람이 볼 때까지 잡은 채 멈춘다
+            raise RobotStop(f"{self.insert['fine_z']} 에서 멈춤: 구멍이 꼬챙이에 맞는지 눈으로 확인하세요 (과일은 잡고 있음)")
         while True:
             self._compare_good_view()
             key = ask("세밀 조정: a/d = y -/+1mm, w/s = x +/-1mm, ok = 이대로 내려가기")
@@ -237,33 +283,77 @@ class SkewerRun:
         confirm(f"z {self.target['release_z']} 입니다. 파지를 풉니다")
         self.robot.grip(100)
         time.sleep(2.0)
+        SE.emit("ITEM_SKEWERED", fruit=self.fruit)     # 대시보드: 1번 꼬챙이에 꽂음
         print(f"  놓음. TCP ({x:.1f}, {y:.1f}), 손 맞춤과 비교하려면 이 값을 기록하세요")
         confirm("수직으로 올라가 scan 자세로 돌아갑니다")
         self.robot.move(x, y, self.insert["travel_z"], rpy, self.speed["approach"])
         self.robot.goto(self.c["scan_pose"], self.speed["travel"])
 
+    def skewer_all(self, fruits: list, xy) -> None:
+        """과일을 카드 순서대로 하나씩 집어 1번 꼬챙이에 꽂는다. 대시보드에 시작·과일마다·전부 끝남을 알린다."""
+        if len(set(fruits)) != len(fruits):
+            raise RobotStop(f"같은 과일이 두 번 있습니다: {fruits} (키트박스에서 이름으로 하나씩 찾습니다)")
+        SE.emit("SKEWERING")
+        for number, name in enumerate(fruits, 1):
+            print(f"\n=== {number}/{len(fruits)} {name} ===")
+            self.fruit = name
+            self.pick_fruit(name)
+            self.insert_fruit(xy)
+        if len(fruits) > 1:
+            SE.emit("ALL_SKEWERED")
+
+
+def lift_path(x: float, y: float, pick: dict) -> list:
+    """집은 뒤 들어 올리는 점들 [(x, y, z)]. 맨 오른쪽 칸은 베이스에서 멀어 그 자리에서 clear_z 까지 못 올린다:
+    via_z 까지만 수직으로 올리고, 베이스 쪽으로 pull_mm 당기면서 올린다 (2026-12-03 빈손 실기 확인)."""
+    if y >= pick["flipped_if_y_below"]:
+        return [(x, y, pick["lift_z"]), (x, y, pick["clear_z"])]
+    keep = 1.0 - pick["far_pull_mm"] / float(np.hypot(x, y))
+    return [(x, y, pick["lift_z"]), (x, y, pick["far_via_z"]), (x * keep, y * keep, pick["clear_z"])]
+
+
+def report_stop(reason: str, code: str) -> None:
+    """멈춘 이유를 대시보드에 알린다 (첫 줄만, 100자까지)."""
+    lines = reason.splitlines()
+    SE.emit("RUN_STOPPED", reason=(lines[0][:100] if lines else "꼬치 중단"), stop_code=code)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("fruit", help="YOLO 과일 이름 (예: strawberry)")
-    parser.add_argument("--skip-rod-measure", action="store_true", help="config.yaml 의 저장된 1번 목표를 쓴다")
+    parser.add_argument("fruit", help="YOLO 과일 이름. 쉼표로 여러 개를 주면 그 순서대로 1번 막대에 차례로 꽂는다 (예: strawberry 또는 blueberry,lemon,grape)")
+    parser.add_argument("--measure-rod", action="store_true", help="D435 로 1번 막대를 다시 잰다. 기본은 재지 않고 config.yaml 의 고정 좌표를 쓴다")
+    parser.add_argument("--skip-rod-measure", action="store_true", help="이제 기본 동작이라 아무 일도 하지 않는다")
+    parser.add_argument("--auto", action="store_true", help="Enter 확인 없이 진행한다 (비상정지를 들고 지켜볼 것). [주의] 상황에서는 멈춘다")
+    parser.add_argument("--no-notify", action="store_true", help="대시보드(/state_event)에 진행을 보내지 않는다")
     args = parser.parse_args()
+    global AUTO
+    AUTO = args.auto
+    os.environ.pop("FR5_POSE_FILE", None)   # .env 의 상대 경로면 ros/vision 에서 TaughtPoses 가 깨진다 (run_kitting 과 같은 처리)
     config = yaml.safe_load((HERE / "run.yaml").read_text(encoding="utf-8"))
     side = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf-8"))
     run = SkewerRun(config, side)
+    run.fruit = args.fruit
+    if not args.no_notify:
+        SE.start()                  # 못 열어도 팔 작업은 계속한다
     try:
         check_start_height(run.robot.check().xyz[2], config["start_min_z"])
         run.webcam.frame()
-        xy = run.target["xy"] if args.skip_rod_measure else run.measure_rod()
-        run.pick_fruit(args.fruit)
-        run.insert_fruit(xy)
+        run.robot.ensure_gripper()
+        if run.robot.gripper()[0] == HOLDING:      # 첫 집기에서 그리퍼를 열기 때문에, 뭔가 잡고 있으면 시작하지 않는다
+            raise RobotStop("그리퍼에 물건이 있습니다. 비우고 시작하세요")
+        xy = run.measure_rod() if args.measure_rod else run.target["xy"]   # 막대는 고정, 좌우는 웹캠으로 맞춘다 (2026-12-03 사용자 지시)
+        run.skewer_all([f.strip() for f in args.fruit.split(",") if f.strip()], xy)
         print("끝")
     except (RobotStop, RuntimeError, SystemExit) as stop:
+        report_stop(str(stop), "SKEWER_STOP")
         print(f"\n[멈춤] {stop}\n팔은 그 자리에 있고 그리퍼 상태는 그대로입니다.")
         sys.exit(1)
     except KeyboardInterrupt:
         print("\n[중단] 다음 명령은 보내지 않습니다. 팔이 움직이는 중이면 비상 정지를 누르세요.")
+        report_stop("사용자 중단", "SKEWER_INTERRUPT")
         sys.exit(130)
+    finally:
+        SE.stop()
 
 
 if __name__ == "__main__":
