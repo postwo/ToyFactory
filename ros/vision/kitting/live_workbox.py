@@ -331,6 +331,9 @@ def main() -> None:
     pose = a.pose
     work_pose = a.pose if not kitbox else W.POSE                 # 1번 키가 돌아갈 작업박스 자세 이름
     tag = ""                                                     # 화면 제목 앞에 붙는 모드 이름 ("[2 키트박스] ")
+    det3 = False                                                 # 3번 모드: detect_view 방식 YOLO + 색 검증 화면 (detect_mode.py)
+    import detect_mode
+    det = detect_mode.Detector()
     mode_gen = 0                                                 # 모드를 바꿀 때마다 1 씩 커진다. 이전 모드의 인식 결과를 걸러낸다
     yolo_tried = kitbox
     kv_used = kitbox
@@ -341,6 +344,14 @@ def main() -> None:
         """인식 한 번 (스레드). 깊이 5장 median 과 analyze 가 합쳐 약 1.2 초라 화면 루프에서 떼어 냈다."""
         gen, kb, tp, ps = mode_gen, kitbox, tcp, pose      # 인식하는 동안 모드가 바뀌어도 이 모드의 값으로 끝낸다
         src = s.color                        # 이 영상 객체를 따라가기(Tracker)가 알아본다
+        if det3:
+            frames = s.recent_depth(5)
+            if src is None or not frames:
+                return None
+            try:
+                return gen, (det.detect(src.copy(), median_depth(frames)), "")
+            except (RuntimeError, OSError, ValueError) as e:
+                return gen, ([], str(e)[:70])
         if kb:                           # 깊이를 쓰지 않는다 (칸 찾기는 컬러 경계선)
             if src is None or src is seen["src"]:     # 같은 카메라 프레임은 다시 인식하지 않는다 (6 fps)
                 return None
@@ -392,7 +403,17 @@ def main() -> None:
             elif res is not None:
                 res = res[1]
             new_result = ver != last_ver and res is not None
-            if new_result and res is not None and kl is not None:
+            if det3:
+                if color is not None and (new_frame or new_result):
+                    last_color, last_ver = color, ver
+                    found, note = res if res is not None else ([], "YOLO 준비 중")
+                    state["entries"] = [{"fruit": f["fruit"], "status": f["status"]} for f in found]
+                    state["note"] = note
+                    shown = detect_mode.draw(color, found, tag + "YOLO + 색 검증" + (f"  [{note}]" if note else ""), font)
+                    cv2.imshow(WINDOW, shown)
+                    if publish is not None:
+                        publish(shown)
+            elif new_result and res is not None and kl is not None:
                 kl.on_result(res)
                 state["note"] = res[2]
                 last_ver = ver
@@ -410,7 +431,7 @@ def main() -> None:
                     + ("  (추적 중)" if holding else "") \
                     + (f"  [{state['note']}]" if state["note"] else "") + ("" if not a.names_only else "  (이름만)")
                 last_ver = ver
-            if color is not None and (new_frame or new_result):
+            if not det3 and color is not None and (new_frame or new_result):
                 last_color = color
                 if kl is not None:
                     if res is not None:
@@ -436,10 +457,13 @@ def main() -> None:
                 break
             if key in MODES and not (MODES[key][1] == kitbox and MODES[key][2] == tcp and MODES[key][3] == pose and tag):
                 name, kitbox, tcp, pose = MODES[key]
+                det3 = key == ord("3")
+                if det3:
+                    kitbox = False                       # 칸 인식 대신 detect_mode 가 그린다
                 tag = f"[{name}] "
                 mode_gen += 1
                 seen["src"] = None
-                every = KITBOX_EVERY_S if kitbox else 1.0
+                every = KITBOX_EVERY_S if kitbox or det3 else 1.0
                 hold_s = KITBOX_HOLD_S if kitbox else HOLD_S
                 rec._every = every
                 tracker = Tracker()
@@ -458,7 +482,13 @@ def main() -> None:
                 if shown is not None:
                     cv2.imshow(WINDOW, shown)
                 print(f"모드 전환: {name}  (자세 {'TCP 지정' if tcp else pose})")
-            if key == ord("s") and res is not None:
+            if key == ord("s") and det3 and shown is not None:
+                out = settings.results_dir / "kitting"
+                out.mkdir(parents=True, exist_ok=True)
+                path = out / time.strftime("live_workbox_%Y%m%d_%H%M%S.jpg")
+                cv2.imwrite(str(path), shown)
+                print("저장", path)
+            elif key == ord("s") and res is not None:
                 out = settings.results_dir / "kitting"
                 out.mkdir(parents=True, exist_ok=True)
                 stem = out / time.strftime("live_workbox_%Y%m%d_%H%M%S")
@@ -474,6 +504,8 @@ def main() -> None:
             rec.stop()
         except NameError:
             pass
+        if "det" in locals():
+            det.close()
         if kv_used:
             import kitbox_view as KV1
             KV1.shutdown()

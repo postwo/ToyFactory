@@ -5,7 +5,9 @@
 
   python3 webcam_view.py            # q 또는 창 닫기로 종료
 설정은 환경 변수: FR5_WEBCAM_DEVICE, FR5_WEBCAM_FRAME (insert_recipes.yaml 의 camera.frame_file 과 같게),
-FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다), FR5_WEBCAM_MARKS (0 이면 표시를 끄고, side 면 옆보기 배치 표시).
+FR5_WEBCAM_FOCUS (자동 초점은 끄고 이 값으로 고정한다), FR5_WEBCAM_MARKS (0 이면 표시를 끄고, side 면 옆보기 배치 표시),
+FR5_WEBCAM_HEADLESS (1 이면 창을 띄우지 않고 파일만 쓴다. 백그라운드·원격 실행용. 끝낼 때는 프로세스를 종료한다).
+창 모드에서는 창이 보이지 않으면(닫히거나 화면이 잠겨 만들어지지 않으면) 끝난다. 그래서 백그라운드로 켜면 바로 끝날 수 있다 (2026-12-02).
 """
 import os
 import sys
@@ -21,6 +23,7 @@ FOCUS = int(os.environ.get("FR5_WEBCAM_FOCUS") or 52)
 TITLE = "webcam (q: quit)"
 SAVE_PERIOD_S = 0.2
 MARKS = os.environ.get("FR5_WEBCAM_MARKS") or "1"   # 0 끔, side 옆보기 배치(side_view/config.yaml)
+HEADLESS = os.environ.get("FR5_WEBCAM_HEADLESS") == "1"
 
 
 def make_marker():
@@ -42,10 +45,11 @@ def main() -> None:
         sys.exit(f"웹캠을 열지 못했습니다: {DEVICE}")
     if not (cap.set(cv2.CAP_PROP_AUTOFOCUS, 0) and cap.set(cv2.CAP_PROP_FOCUS, FOCUS)):
         sys.exit("웹캠 초점을 고정하지 못했습니다")
-    cv2.namedWindow(TITLE, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(TITLE, 960, 540)
+    if not HEADLESS:
+        cv2.namedWindow(TITLE, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(TITLE, 960, 540)
     saved_at = 0.0
-    marker = make_marker()
+    marker = None if HEADLESS else make_marker()
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -54,8 +58,10 @@ def main() -> None:
             saved_at = time.time()
             cv2.imwrite(FRAME + ".tmp.jpg", frame)
             os.replace(FRAME + ".tmp.jpg", FRAME)   # 읽는 쪽이 반쯤 쓴 파일을 보지 않게
+        if HEADLESS:
+            continue
         cv2.imshow(TITLE, marker.draw(frame) if marker else frame)
-        if cv2.waitKey(1) & 0xFF == ord("q") or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) < 1:
+        if cv2.waitKey(1) & 0xFF == ord("q") or cv2.getWindowProperty(TITLE, cv2.WND_PROP_VISIBLE) == 0:   # 이 OpenCV 는 조회가 -1(미지원)이라 < 1 이면 바로 끝난다
             break
     cap.release()
 
