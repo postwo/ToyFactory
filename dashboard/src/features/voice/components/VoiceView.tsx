@@ -23,15 +23,15 @@ export function VoiceView({ hidden }: { readonly hidden: boolean }) {
 
   return (
     <main hidden={hidden} className="ai-page">
-      <StatusStrip />
-      <div className="ai-grid">
+      <div className="ai-main">
+        <StatusStrip />
         <ConversationSheet />
-        <div className="side">
-          <PendingSheet />
-          <PlanSheet />
-        </div>
       </div>
-      <RecordSheet />
+      <div className="ai-side">
+        <PendingSheet />
+        <PlanSheet />
+        <RecordSheet />
+      </div>
     </main>
   );
 }
