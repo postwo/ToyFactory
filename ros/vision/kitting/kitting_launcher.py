@@ -23,6 +23,7 @@
   set -a; source ../manipulator/.env; set +a
   (카드 인식 노드도 다른 셸에서 먼저: ROS_DOMAIN_ID=87 ros2 launch glr_bringup kitting_perception.launch.py)
   PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py                # 실제로 움직인다
+  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --with-skewer  # 시작 버튼 -> 키팅 -> LIMO -> 꼬치 -> 복귀 (메인 서버·LIMO 필요)
   PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --plan-only    # 버튼 → 실행 연결만 시험 (계획만, 움직이지 않음)
   run_kitting.py 에 더 넘길 옵션은 -- 뒤에: kitting_launcher.py -- --immediate-pause
 끄기: Ctrl+C. 키팅이 도는 중이면 키팅에 멈춤 신호(SIGINT)를 보내고, 키팅이 정리(실행 로그 aborted, FR5 서버 끄기)를
@@ -92,11 +93,12 @@ class KittingLauncher:
     """명령 한 줄씩 받아 키팅을 띄운다. ROS·프로세스는 밖에서 넣어 시험할 수 있게 한다."""
 
     def __init__(self, spawn: Spawn, extra: list[str], confirm: bool, say: Callable[[str], None] = print,
-                 notify: Callable[[dict], None] = lambda event: None):
+                 notify: Callable[[dict], None] = lambda event: None, with_skewer: bool = False):
         self._spawn = spawn
         self._notify = notify
         self._extra = extra
         self._confirm = confirm
+        self._with_skewer = with_skewer
         self._say = say
         self._child: Optional[Child] = None
         self.estop = False
@@ -124,6 +126,15 @@ class KittingLauncher:
         self._child = None
         return False
 
+    def _kitting_args(self) -> list[str]:
+        """키팅만: run_kitting.py 한 사이클."""
+        args = [sys.executable, str(HERE / "run_kitting.py"), *CYCLE1_ARGS, *self._extra]
+        return args + ["--confirm-motion"] if self._confirm else args
+
+    def _pipeline_args(self) -> list[str]:
+        """키팅 -> LIMO -> 꼬치 -> 복귀: kitting_skewer.py 가 run_kitting.py 를 부른다."""
+        return [sys.executable, str(HERE / "kitting_skewer.py"), *([] if self._confirm else ["--plan-only"]), *self._extra]
+
     def command(self, text: str) -> None:
         if text.strip() != "START":
             return               # 정지·재개는 도는 중인 run_kitting.py 가 직접 받는다
@@ -135,9 +146,7 @@ class KittingLauncher:
             self._notify({"code": "RUN_STOPPED", "reason": "비상정지가 걸려 있어 시작하지 않음 (리셋 후 다시 시작)",
                           "stop_code": "ESTOP_ACTIVE"})
             return
-        args = [sys.executable, str(HERE / "run_kitting.py"), *CYCLE1_ARGS, *self._extra]
-        if self._confirm:
-            args.append("--confirm-motion")
+        args = self._pipeline_args() if self._with_skewer else self._kitting_args()
         self._say(f"[실행기] 시작 명령을 받았습니다 → {' '.join(args[1:])}")
         self._child = self._spawn(args)
 
@@ -276,6 +285,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     own = argv[:argv.index("--")] if "--" in argv else argv
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plan-only", action="store_true", help="시작 버튼을 받으면 계획만 출력한다 (로봇이 움직이지 않음)")
+    ap.add_argument("--with-skewer", action="store_true",
+                    help="키팅 뒤에 LIMO 로 이동해 꼬치 1개를 꽂고 복귀한다 (kitting_skewer.py, 패킹·뚜껑 열기 생략)")
     a = ap.parse_args(own)
     for bad in ("--confirm-motion", "--card", "--no-wait", "--cycle2", "--wait-start"):
         if bad in extra:
@@ -290,7 +301,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     sys.path.insert(0, str(VISION))
     from settings import VisionSettings  # noqa: E402  기록 폴더를 run_kitting.py 의 results/kitting 과 맞춘다
     logdir = VisionSettings.from_env().results_dir / "kitting" / "launcher"
-    launcher = KittingLauncher(spawn_logged(logdir), extra, confirm=not a.plan_only)
+    launcher = KittingLauncher(spawn_logged(logdir), extra, confirm=not a.plan_only, with_skewer=a.with_skewer)
     if a.plan_only:
         print("[실행기] 계획만 모드: 시작 버튼을 받아도 로봇은 움직이지 않습니다.")
     try:
