@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE))
 import box_correct as B  # noqa: E402
 import fr5_client  # noqa: E402  (상주 서버가 켜져 있으면 그쪽으로, 아니면 도구를 따로 실행)
 import runlog  # noqa: E402
+import hover_check  # noqa: E402  (hover 에서 화면으로 위치 확인)
 import find_items as F  # noqa: E402
 from handeye import HandEye, rpy_to_matrix  # noqa: E402
 from settings import VisionSettings  # noqa: E402
@@ -55,7 +56,7 @@ from taught_poses import TaughtPoses  # noqa: E402
 FRUITS = {
     "blueberry": {"height": 27.0, "grasp_z": -61.0},   # 3.2 x 2.7. 11-27·11-28 사용자 요청으로 −66 에서 5 mm 덜 내려 −61 (76%)
     "grape": {"height": 33.0, "grasp_z": -58.0},       # 3.4 x 3.3, 확인
-    "strawberry": {"height": 32.0, "grasp_z": -58.0},  # 3.4 x 3.2, 확인
+    "strawberry": {"height": 32.0, "grasp_z": -63.0},  # 3.4 x 3.2. 12-01 z -58 은 70 % 로 닫혀 들어 올릴 때 놓침(2번), -66·-63 은 75~76 % 로 성공 → -63
     "watermelon": {"height": 32.0, "grasp_z": -58.0},  # 3.3 x 3.2, 확인
     # 납작한 재료 (flat): 무늬 면 두 개를 잡아야 한다 → 그리퍼 방향을 재료 방향에 맞춘다 (--face-dir).
     "pineapple": {"height": 25.0, "grasp_z": -60.0, "flat": True},   # 3.4 x 2.5, 확인 (그리퍼 58%)
@@ -343,6 +344,7 @@ def main() -> None:
     ap.add_argument("--face-dir", type=float,
                     help="납작한 재료의 무늬 면이 바라보는 방향 [로봇 좌표 deg, 180° 주기]. 손가락이 이 방향으로 닫힌다. 기본 rz 그대로면 70.7. "
                          "지금은 재료를 이 방향으로 놓아 두고 알려 준다 (방향 인식은 다음 단계)")
+    ap.add_argument("--no-hover-check", action="store_true", help="hover 화면 확인(위치 맞춤)을 건너뛴다")
     ap.add_argument("--hover-only", action="store_true", help="재료 위 hover 에서 멈춘다 (방향·위치를 눈으로 확인할 때)")
     ap.add_argument("--allow-flip", action="store_true",
                     help=f"{SCAN_POSE} 로 갈 때 팔 모양을 바꾸는 큰 회전(J1 약 160°, 팔이 수직으로 섬)을 허락한다")
@@ -503,6 +505,12 @@ def main() -> None:
             print(f"  기본 rz {yaw:.1f} 로는 닿지 않아 rz {grip_yaw:.1f} 로 갑니다")
             run_tool(["tray_pick_tool", "approach", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--yaw={grip_yaw:.2f}"],
                      "재료 위 hover 로 이동", True, "approach")
+        if hover_check.enabled() and not a.no_hover_check:
+            nx, ny = hover_check.adjust(a.fruit, float(xy[0]), float(xy[1]), grip_yaw, FRUITS[a.fruit]["height"], logdir)
+            if (round(nx, 1), round(ny, 1)) != (round(float(xy[0]), 1), round(float(xy[1]), 1)):
+                print(f"  hover 확인으로 위치를 ({xy[0]:.1f}, {xy[1]:.1f}) → ({nx:.1f}, {ny:.1f}) 로 맞췄습니다")
+                log["steps"].append({"step": "hover_adjust", "from": xy.round(1).tolist(), "to": [round(nx, 1), round(ny, 1)]})
+                xy = np.array([nx, ny])
         yaw_arg = [f"--yaw={grip_yaw:.2f}"]
         if a.hover_only:
             log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})

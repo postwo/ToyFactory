@@ -9,7 +9,7 @@
   2. 칸 찾기: 박스 모델을 사진 경계선에 맞춰 다섯 칸의 중심 (x, y) 과 빈 칸을 구한다.
   3. 고르기: 초록 끝(1번)부터 첫 빈 칸. 모르는 칸(가려짐)을 만나면 건너뛰지 않고 멈춘다.
   4. 닿는지 계산 (--check-reach): 칸 중심 위로 수직 그리퍼가 닿는 가장 높은 z 를 찾는다 (움직이지 않음).
-  놓는 높이는 place_z(재료): 재료 바닥이 z 69 에 오게 한다 (잡는 높이에 따라 다르다).
+  놓는 높이는 place_z(재료): 블루베리 z 82.0, 그 밖의 재료는 2 mm 더 높은 z 84.0.
 
 실행 (ros/vision, manipulator/.env 를 불러오고 ROS_DOMAIN_ID=87, PYTHONNOUSERSITE=1, FR5_POSE_FILE 빼고):
   python3 kitting/place_item.py                       # 지금 카메라로 찍어서 찾는다 (팔이 scan_kitbox_r 에 있어야 함)
@@ -50,13 +50,20 @@ ITEM_BOTTOM_Z = 69.0            # 놓을 때 재료 바닥이 오는 높이 (11-
 TRAY_FLOOR_Z = -72.0            # 작업박스 바닥 (box_ref.json). 잡는 z 와의 차 = 그리퍼 끝에서 재료 바닥까지
 
 
+# 키트박스 칸에 놓는 TCP z. 블루베리 z 82.0, 다른 재료는 그보다 2 mm 높은 z 84.0.
+# 이 값으로 12-01 자동 실행과 12-02 카드 한 사이클(두 꼬치 10개)을 적재했고 칸에 모두 들어갔다.
+# (이전 규칙: 재료 바닥 69 + 잡는 z − 작업박스 바닥 = 80~83. 11-28 에 모든 재료를 z 80.5 로 내렸더니
+#  긴 딸기가 칸 바닥을 눌러 고장 5/1 이 난 적이 있다. 82/84 로 정한 날짜와 근거는 기록이 없다.)
+BLUEBERRY_PLACE_Z = 82.0
+OTHER_EXTRA_MM = 2.0
+
+
 def place_z(fruit: str) -> float:
-    """놓는 TCP z = 재료 바닥 69 + (잡는 z − 작업박스 바닥). 예: 블루베리(−61) 80, 오렌지(−60) 81, 딸기(−58) 83.
-    2026-11-28: 모든 재료를 z 80.5 로 내렸더니 긴 딸기가 칸 바닥을 눌러 고장 5/1 이 났다 → 이 규칙으로 되돌림."""
-    return ITEM_BOTTOM_Z + (P.FRUITS[fruit]["grasp_z"] - TRAY_FLOOR_Z)
+    """놓는 TCP z: 블루베리 BLUEBERRY_PLACE_Z, 그 밖의 재료는 OTHER_EXTRA_MM 더 높게."""
+    return BLUEBERRY_PLACE_Z + (0.0 if fruit == "blueberry" else OTHER_EXTRA_MM)
 
 
-PLACE_Z = 80.5                  # 재료를 모를 때 쓰는 값 (닿는지 계산용). 실제로 놓을 때는 place_z(재료)
+PLACE_Z = BLUEBERRY_PLACE_Z + OTHER_EXTRA_MM   # 재료를 모를 때 쓰는 값 (닿는지 계산용). 실제로 놓을 때는 place_z(재료)
 HOVER_Z_CANDIDATES = (150.0, 130.0, 110.0, 100.0)   # 칸 위에서 기다릴 높이 후보 (높은 것부터)
 PLACE_RZ = -178.7               # 11-27 에 칸에 넣을 때 쓴 그리퍼 rz (손가락이 박스 긴 벽 방향으로 닫힘)
 

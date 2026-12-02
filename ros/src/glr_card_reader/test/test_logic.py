@@ -2,7 +2,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from glr_card_reader.logic import Vote, confidence, order_fields
+import json
+
+from glr_card_reader.logic import Vote, card_page_json, confidence, order_fields
 
 
 def res(card='card_20_b', ok=True, method='color', inliers=0, runner=0, ratio=0.0):
@@ -40,3 +42,9 @@ def test_order_fields_skewer_and_order_kept():
     assert f2['fruits'] == f1['other_fruits'] and f2['other_fruits'] == f1['fruits'] and f2['skewer'] == 2
     with pytest.raises(ValueError):
         order_fields(res(), 3)
+
+
+def test_card_page_json_has_card_id_for_unity():
+    info = dict(order_fields(res(), 1), confidence=0.87)
+    d = json.loads(card_page_json(info, 1234.56789))
+    assert d == {'card_id': 'card_20_b', 'skewer': 1, 'confidence': 0.87, 'stamp': 1234.568}

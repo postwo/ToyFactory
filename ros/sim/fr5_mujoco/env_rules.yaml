@@ -1,0 +1,49 @@
+# fr5_env.py 의 보상 값과 키트 규칙. 값을 바꾸면 예전 학습 결과와 점수를 비교할 수 없다.
+# 보상은 REWARD_SCALE(0.01) 을 곱하기 전 값, 힘은 N, 거리는 m.
+
+reward:
+  # 누운 과일을 든 상태에서 구멍이 수직에 가까울수록 가점 (스텝마다, 0 ~ upright_weight)
+  upright_weight: 2.0
+  upright_min_lift: 0.5       # 들어 올릴 높이의 이 비율 이상 올라온 뒤부터 (칸 안에서 비틀지 않게)
+  # 파지 위치가 과일 중심에 가까울수록 가점 (파지 중 스텝마다, 0 ~ center_weight)
+  center_weight: 1.0
+  center_sharpness: 150.0     # 클수록 엄격. 150 이면 중심에서 3mm 에 약 0.58, 10mm 에 약 0.10
+  # 든 과일·그리퍼가 꽂는 막대를 누르는 힘에 감점 (파지 중인 스텝마다)
+  force_free: 2.0             # 이 힘까지는 감점하지 않는다 (실물 근거 없음)
+  force_per_newton: 1.5
+  force_penalty_cap: 15.0
+
+events:
+  # 한 번씩 일어나는 일의 상(+)과 벌(-). REWARD_SCALE 곱하기 전 값, 길이는 m. 의미는 rewards.py 의 EventReward.
+  lift_height: 0.04       # 이만큼 들어 올리면 '들어 올림'
+  offset_ok: 0.008        # 그리퍼 축에서 과일 중심이 이 안이면 바르게 잡은 것
+  good_lift: 150.0        # 완벽하게(중심) 잡아 올리면 이 값, offset_ok 경계에서는 절반
+  bad_lift: 40.0
+  miss_grasp: 10.0
+  miss_wait: 8            # 닫은 뒤 이 스텝 안에 못 잡으면 헛집기
+  miss_max: 3
+  drop: 80.0
+  insert: 200.0
+  insert_depth: 0.005
+  hole_tol: 0.004         # 구멍 12mm, 막대 10mm (여유 반지름 1mm) 에 기울기·시뮬 접촉 여유를 더한 값
+  rod_near: 0.035         # 이 안에서 못 맞춘 채 내려오면 꽂기 실패 시도
+  miss_rod: 30.0
+  miss_rod_max: 2
+  fail: 60.0
+
+kit:
+  # 키트 칸에 담긴 과일이 눕혀(구멍이 수평, 칸 길이 방향) 놓일 확률. 10종 모두 해당. 눕히면 칸보다 길어지는 과일은 세워 담긴다.
+  # 구멍이 칸 폭 방향인 자세는 넣지 않는다: 벌린 손가락(바깥 76mm)이 칸(약 42mm 간격)에 걸려 집을 수 없다.
+  lie_prob: 0.5
+
+training:
+  # 병렬 프로세스 수 기본값 (명령에 숫자를 주면 그 값). env 1개가 약 0.75GB 이고 PC(15GB, swap 없음)가 8병렬에서 멈춘 적이 있다.
+  collect_procs: 3
+  bc_procs: 3
+  train_envs: 3
+
+cycle_view:
+  retries: 2                  # view_cycle.py: 실패한 과일을 다시 시도하는 횟수
+
+# 작업 셀 배치 이름 (layout.yaml). 바꾼 뒤 python3 build_scene.py
+cell: real_1201

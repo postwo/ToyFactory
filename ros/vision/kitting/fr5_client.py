@@ -78,6 +78,35 @@ def ping(sock_path: str, timeout: float = 3.0) -> bool:
         return False
 
 
+def robot_connections() -> int:
+    """이 PC 에서 FR5 컨트롤러(FR5_IP)로 열린 TCP 연결 수. 알 수 없으면 0."""
+    ip = os.environ.get("FR5_IP", "")
+    if not ip:
+        return 0
+    try:
+        out = subprocess.run(["ss", "-tn", "dst", ip], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return sum(1 for ln in out.splitlines()[1:] if ln.strip())
+
+
+def wait_robot_free(max_wait_s: float = 25.0) -> bool:
+    """직전 실행의 FR5 접속이 풀릴 때까지 기다린다 (2026-12-02: 접속이 남은 채 서버를 켜면 '로봇 연결 실패(RPC=-2)' 로 서버가 안 켜졌다).
+    시간 안에 안 풀리면 (다른 PC·웹 화면이 잡고 있을 수 있다) 그래도 시도한다."""
+    t0 = time.monotonic()
+    n = robot_connections()
+    if n == 0:
+        return True
+    print(f"  FR5 접속이 {n}개 남아 있어 풀릴 때까지 기다립니다 (최대 {max_wait_s:.0f} 초)")
+    while time.monotonic() - t0 < max_wait_s:
+        time.sleep(1.0)
+        if robot_connections() == 0:
+            print(f"  접속이 풀렸습니다 ({time.monotonic() - t0:.0f} 초)")
+            return True
+    print("  [주의] 접속이 안 풀렸지만 서버 켜기를 시도합니다 (팀원·웹 화면이 FR5 를 잡고 있는지 확인하세요)", file=sys.stderr)
+    return False
+
+
 class Server:
     """run_kitting 이 쓰는 서버 켜고 끄기. 이미 켜진 서버가 있으면 그것을 쓰고 끄지 않는다."""
 
@@ -91,6 +120,7 @@ class Server:
             os.environ["FR5_SERVER_SOCK"] = self.sock
             print(f"  FR5 서버: 이미 켜져 있는 것을 씁니다 ({self.sock})")
             return True
+        wait_robot_free()
         env = dict(os.environ, FR5_SERVER_SOCK=self.sock)
         self.proc = subprocess.Popen([str(TOOLS / "fr5_server"), "--socket", self.sock], cwd=TOOLS.parent, env=env,
                                      stdout=open(self.log_path, "w"), stderr=subprocess.STDOUT)

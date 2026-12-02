@@ -5,7 +5,7 @@
   python3 bc_pretrain.py       # 2) 모방학습 + DAgger → fr5_bc.zip
   python3 train_ppo.py         # 3) BC 모델에서 이어서 PPO 미세조정 → fr5_skewer_ppo.zip
 
-사용법: python3 train_ppo.py [스텝=1000000] [병렬 환경 수=8] [--scratch] [--resume] [--no-noise] [--act-noise=0.3] [--init=모델.zip] [--tag=이름]
+사용법: python3 train_ppo.py [스텝=1000000] [병렬 환경 수=env_rules.yaml] [--scratch] [--resume] [--no-noise] [--act-noise=0.3] [--init=모델.zip] [--tag=이름]
   --act-noise=X: 학습 환경에 행동 노이즈를 넣는다. 에피소드마다 표준편차를 0~X 에서 뽑아 정책의 행동에 더한다(fr5_env.py 의 act_noise).
               평가용 환경(eval/success_rate, best_model 선정)에는 넣지 않는다. 노이즈 0.3 에 강하게 하려면 0.3 을 권장.
   --init=PATH: BC 대신 이 모델(예: fr5_skewer_ppo.zip)에서 이어서 학습. 탐색 표준편차 초기화는 하지 않는다.
@@ -30,6 +30,7 @@ from stable_baselines3.common.callbacks import BaseCallback, EvalCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
+from env_rules import load_rules
 from fr5_env import DEFAULT_PERC_NOISE, FR5SkewerEnv
 
 CKPT = "checkpoints_rand"   # 모형 위치를 무작위로 바꾸는 학습의 저장 폴더 (고정 배치 모델은 archive_fixedpos/ 에 따로 보관)
@@ -105,7 +106,7 @@ class SaveLatest(BaseCallback):
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     steps = int(args[0]) if args else 1_000_000
-    n_envs = int(args[1]) if len(args) > 1 else 8       # 10개는 메모리(15GB, swap 없음)·CPU 부담이 커서 8개로
+    n_envs = int(args[1]) if len(args) > 1 else load_rules()["training"]["train_envs"]   # 메모리 때문에 작게 (env_rules.yaml)
     opt = lambda name: next((a.split("=", 1)[1] for a in sys.argv if a.startswith(f"--{name}=")), None)
     act_noise = float(opt("act-noise") or 0.0)
     tag = opt("tag")

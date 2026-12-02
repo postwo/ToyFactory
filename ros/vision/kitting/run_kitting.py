@@ -10,6 +10,8 @@
      그리퍼가 꺼져 있으면(활성화 0) 여기서 빈손으로 켜고 100 % 연다.
   2. 재료마다 (n 번째 재료 → n 번 칸):
      a. scan_workbox_r 로 가서 그리퍼가 열려 있는지 확인 (열려 있지 않으면 멈춤. 작업박스 위에서는 열지 않는다)
+        (꼬치의 첫 재료 앞에서 한 번: /perception/scan_workspace 서비스로 작업박스를 스캔해 /perception/workbox_items 발행 → Unity.
+         publish_workbox 노드가 떠 있어야 한다: ros2 launch glr_bringup kitting_perception.launch.py. 실패해도 키팅은 계속)
      b. 집기
         공 모양: pick_item.py <재료> --confirm-motion (scan → 카메라 보정 → hover → 잡고 hover 높이)
         납작한 재료: pick_item.py 계획만으로 위치 → orient_check.py 로 rz 와 rz±90 두 확인 자세를 찍고
@@ -28,8 +30,8 @@
   2. scan_kitbox_r 에서 기다린다: LIMO 가 나갔다가 빈 키트박스를 싣고 돌아오면 (칸 찾기가 믿을 만하고 차 있는 칸이 없는 상태가
      몇 번 연속) 나머지 꼬치 5개를 같은 방법으로 넣는다. --no-wait 이면 1 에서 끝내고, 나중에 --cycle2 로 나머지를 한다.
   카드 결과는 results/kitting/card_state.json 에 남긴다.
-  카드 인식 노드 (따로 띄운다. 메인 서버 없이 쓸 때는 create_order false):
-    source ros/install/setup.bash && ROS_DOMAIN_ID=87 ros2 run glr_card_reader card_reader_node --ros-args -p create_order:=false
+  인식 노드 (다른 셸에서 먼저 띄운다. 카드 인식 + 작업박스 위치 발행. 메인 서버 없이 쓰는 것이 기본):
+    source ros/install/setup.bash && ROS_DOMAIN_ID=87 ros2 launch glr_bringup kitting_perception.launch.py
 
 실행 (ros/vision 에서, manipulator/.env 를 불러온 셸):
   source /opt/ros/humble/setup.bash && export ROS_DOMAIN_ID=87
@@ -62,15 +64,18 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-import face_check as FC  # noqa: E402
+import face_check as FC
+import hover_check as HC  # noqa: E402
 import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
+import kitting_topics as KT  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
 import runlog  # noqa: E402
 import state_event as SE  # noqa: E402
 from operator_gate import OperatorGate  # noqa: E402
 from pause_switch import PauseSwitch  # noqa: E402
+import workbox_scan_client as WS  # noqa: E402
 from handeye import HandEye  # noqa: E402
 from settings import VisionSettings  # noqa: E402
 from taught_poses import TaughtPoses  # noqa: E402
@@ -82,13 +87,25 @@ KIT_POSE = "scan_kitbox_r"
 START_TOL_MM = 10.0            # 시작할 때 팔이 두 scan 자세 중 하나에 이만큼 안에 있어야 한다
 GRIPPER_OPEN_MIN = 90          # 집기 전에 그리퍼 위치가 이 % 이상이어야 열린 것
 SLOT_HOVER_Z = 150.0           # 칸 위에서 내리기 전·올린 뒤 높이 (2026-11-28 실행과 같다)
-PLACE_MIN_Z = 70.0             # 놓을 때 이 아래로는 내려가지 않는다 (재료 바닥 69 + 그리퍼)
+PLACE_MIN_Z = 82.0             # 놓을 때 이 아래로는 내려가지 않는다 (2026-11-30 사용자: 칸 위 확인에서 본 z 82.0 보다 더 내리지 않는다. 이전 70)
 BOX_THETA_TOL = 15.0           # 키트박스 방향이 90° 에서 이보다 벗어나면 칸 찾기가 틀린 것으로 보고 멈춘다.
                                # 사람이 LIMO·박스를 놓아 조금 돌아갈 수 있다 (11-28 91°, 11-29 99°. 사용자: 화면으로 매번 다시 찾을 것)
 BOX_SCORE_MAX = 10.0           # 박스 모델 맞춤 점수 [px] (11-28 실측 5.7)
-# 칸 찾기 위치에 더할 보정 (x, y) [mm]. 환경 변수 FR5_KITBOX_PLACE_OFFSET="dx,dy" 로 바꾼다.
-# 2026-11-29 첫 실행: 1번 칸에서 블루베리가 초록 끝 벽에 바짝 붙어 내려가 사용자가 비상정지 → 사용자 지시 +y 1 mm.
-PLACE_OFFSET_DEFAULT = "0,1"
+# 칸 찾기 위치에 더할 칸별 보정 (dx, dy) [mm]. 환경 변수 FR5_KITBOX_PLACE_OFFSET="dx,dy" 를 주면 모든 칸에 그 값 하나를 쓴다 (덮어쓰기).
+# 2026-11-30 사용자가 새 scan_kitbox_r (J1 -47.2°, TCP 486.5, -711.5, z 431.5, rx -152.5 ry 15.5 rz -174.2) 에서 찍은 사진
+# (3장 평균 칸 위치: 1번 551.6,-688.5 / 2번 553.2,-648.5 / 3번 554.8,-605.5 / 4번 556.5,-562.1 / 5번 558.2,-518.6)으로
+# 칸마다 위 z 84 에서 눈으로 맞춘 값. 맞춘 위치: 1번 544.38,-702.33 / 2번 543.0,-668.5 / 3번 541.6,-621.7 / 4번 544.3,-578.3 / 5번 546.0,-534.8.
+# 이 값은 그 자세와 박스 모델(테두리 높이 80)에서 구한 것이라 scan_kitbox_r 자세나 칸 찾기 방법이 바뀌면 다시 맞춰야 한다.
+# (이전: 전체 +y 1 mm. 2026-11-29 1번 칸에서 블루베리가 초록 끝 벽에 붙어 내려가 비상정지 → 사용자 지시)
+# 2026-12-02 (아래 새 값): 오늘 칸 찾기(박스 방향 90.3°, 1번 550.1,-702.7 / 2번 549.9,-662.7 / 3번 549.7,-619.7 / 4번 549.5,-576.2 / 5번 549.3,-532.7) 기준.
+# x: 사용자가 scan 자세와 같은 카메라 화면에서 "그리퍼 나사 중점이 슬롯 끝점들을 잇는 박스 중심선 위" 로 맞춰 "딱 좋아" 한 값 (z 130, rz -178.7).
+#    1번 536.1 (보정 -14.0), 2번 539.9, 3번 539.7, 4번 539.5, 5번 539.3 (보정 -10.0).
+# y: 사용자는 가로만 맞췄다. 긴 방향은 실제로 잘 들어간 포도(1번 -712.5)·레몬(2번 -678.6)·블루베리(3번 -631.8) 자리와 오늘 칸 찾기의 차이 평균 -12.5 를 전 칸에 쓴다
+#    (칸 찾기 보정 -9.8 / -15.9 / -12.1). 4번은 -12.5 로 넣어서 잘 앉았다.
+#    5번 (12-02 사용자): 파인애플이 -12.5 로 넣었더니 박스 끝 벽 쪽으로 약 8 mm 붙어 앉아, 칸 위 (540.6,-545.8)에서 +y 8 mm 이동한 자리를 5번 칸 중심으로 승인 → y -4.5.
+PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-10.0, -12.5), 5: (-10.0, -4.5)}
+# (이전 값, 11-30 새 scan_kitbox_r 에서 눈으로 맞춘 것: {1: (-7.2, -13.8), 2: (-10.2, -20.0), 3: (-13.2, -16.2), 4: (-12.2, -16.2), 5: (-12.2, -16.2)})
+EDGE_RETRIES = 2              # 앞 테두리가 허용을 넘을 때 그리퍼를 고쳐 돌려 다시 확인하는 최대 횟수 (이전 1)
 EDGE_TOL_DEG = 5.0             # 납작한 재료: 앞 테두리와 손가락 닫힘 방향 차이 허용 (사용자 규칙 5°)
 FLAT_FACE_DIR_PLAN = 70.7
 ANCHOR_FILE = "kitbox_placed.json"   # results/kitting/ 아래. 실제로 넣은 칸 자리 (칸 찾기 보정의 기준)
@@ -272,15 +289,54 @@ def anchor_slots(slots: list[tuple[float, float]], anchors: dict[int, tuple[floa
     return [(float(m[0]), float(m[1])) for m in moved]
 
 
+FIT_PRIOR_FILE = "kitbox_fit_prior.json"   # results/kitting/ 아래. 마지막으로 정상으로 찾은 박스 자리 (x, y, 방향)
+FIT_PRIOR_MAX_AGE_S = 3 * 3600
+
+
+def load_fit_prior() -> tuple[float, float, float] | None:
+    f = P.F.results_dir() / FIT_PRIOR_FILE
+    try:
+        d = json.loads(f.read_text())
+        if time.time() - float(d["time"]) <= FIT_PRIOR_MAX_AGE_S:
+            return float(d["x"]), float(d["y"]), float(d["theta"])
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
+
+def save_fit_prior(fit) -> None:
+    f = P.F.results_dir() / FIT_PRIOR_FILE
+    f.write_text(json.dumps({"x": round(fit.x, 2), "y": round(fit.y, 2), "theta": round(fit.theta_deg, 2),
+                             "score": round(fit.score, 2), "time": time.time(), "at": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1))
+
+
 def fit_once(logdir: Path, quiet: bool = False):
-    """scan_kitbox_r 에서 한 장 찍어 박스 맞춤 → (fit, 믿을 수 없음, 차 있는 칸, 사진 이름)."""
+    """scan_kitbox_r 에서 한 장 찍어 박스 맞춤 → (fit, 믿을 수 없음, 차 있는 칸, 사진 이름).
+    2026-12-02: 칸에 재료가 들어가면 박스 윤곽 맞춤이 흔들려(방향 68°) 사이클이 멈췄다. 믿을 수 없게 나오면 마지막으로 정상이었던
+    박스 자리(FIT_PRIOR_FILE, 3 시간 안) 둘레(±8 mm, ±4°)에서만 다시 맞추고, 그것이 정상이면 쓴다. 박스가 그보다 더 움직였으면 여전히 멈춘다."""
     settings = VisionSettings.from_env()
     tag = time.strftime("kitbox_%H%M%S")
     color, depth, xyz, rpy = P.capture(tag, logdir, frames=3)   # 칸 찾기는 컬러 경계선만 쓴다 (깊이 안 씀)
     cam = P.B.CameraPose.from_handeye(HandEye.load(settings.handeye_path, width=color.shape[1]), xyz, rpy)
     fit = K.find_slots(color, cam, K.RIM_Z_DEFAULT)
-    cv2.imwrite(str(logdir / f"{tag}_slots.jpg"), K.draw(color, cam, fit))
     bad = abs(fit.theta_deg - 90.0) > BOX_THETA_TOL or fit.score > BOX_SCORE_MAX
+    if bad:
+        prior = load_fit_prior()
+        if prior is not None:
+            fit2 = K.find_slots(color, cam, K.RIM_Z_DEFAULT, prior=prior)
+            bad2 = abs(fit2.theta_deg - 90.0) > BOX_THETA_TOL or fit2.score > BOX_SCORE_MAX
+            if not quiet:
+                print(f"  [칸 찾기] 그대로는 믿을 수 없음 (방향 {fit.theta_deg:.1f}°, 점수 {fit.score:.2f} px) → 이전 정상 자리 "
+                      f"({prior[0]:.1f}, {prior[1]:.1f}, {prior[2]:.1f}°) 둘레에서 다시: 방향 {fit2.theta_deg:.1f}°, 점수 {fit2.score:.2f} px"
+                      + ("  → 이것도 믿을 수 없음" if bad2 else "  → 사용"))
+            runlog.event("kitbox", result="info" if not bad2 else "fail", cause_code=None if not bad2 else "KITBOX_FIT_BAD",
+                         detail={"stage": "prior_refit", "first": {"theta": round(fit.theta_deg, 1), "score": round(fit.score, 2)},
+                                 "refit": {"theta": round(fit2.theta_deg, 1), "score": round(fit2.score, 2)}, "prior": list(prior)})
+            if not bad2:
+                fit, bad = fit2, False
+    if not bad:
+        save_fit_prior(fit)
+    cv2.imwrite(str(logdir / f"{tag}_slots.jpg"), K.draw(color, cam, fit))
     full = [k + 1 for k, occ in enumerate(fit.occupied) if occ]
     if not quiet:
         print(f"  박스: ({fit.x:.1f}, {fit.y:.1f}) 방향 {fit.theta_deg:.1f}°, 테두리 z {fit.rim_z:.0f}, 맞춤 점수 {fit.score:.2f} px")
@@ -341,6 +397,33 @@ def face(item: str, photo: str, rz: float) -> str:
     return verdict
 
 
+SKIP_CROSS_CHECK = True   # 규칙 재료: 첫 자세가 plain 이면 rz±90 교차 확인을 건너뛴다
+
+
+def balls_first(items: list[str]) -> list[str]:
+    """카드 순서 대신 둥근 재료(공 모양)를 먼저, 납작한 재료를 뒤로 (각 무리 안에서는 카드 순서 그대로).
+    2026-12-01 사용자 지시: 막대기(카드) 순서대로 하지 말고 둥근 것부터 잡아서 적재한다. 칸 순서는 상관없다 (card_orders.json)."""
+    return sorted(items, key=lambda i: 1 if P.FRUITS[i].get("flat") else 0)
+
+
+SLOT_FINAL: dict[int, tuple[float, float]] = {}   # --slot-xy N=x,y : 그 칸은 칸 찾기·보정 없이 이 놓는 위치(최종)를 그대로 쓴다 (사용자가 눈으로 확인한 위치)
+SLOT_OVERRIDE: list[int] | None = None   # --slots 로 칸을 직접 지정 (예: 2,4,5). 재료 순서대로 그 칸에 넣는다 (이미 찬 칸은 건드리지 않는다)
+FIXED_SLOT = {"blueberry": 3}   # 2026-12-02 사용자 지시: 꼬치 재료에 블루베리가 있으면 무조건 3번째 칸
+
+
+def slot_plan(items: list[str], first: int) -> list[int]:
+    """items 순서대로 넣을 칸 번호. 기본은 first 부터 차례로. 5개를 1번 칸부터 채울 때만 고정 칸(FIXED_SLOT)을 먼저 정하고
+    나머지는 남은 칸을 작은 번호부터 채운다."""
+    plan = list(range(first, first + len(items)))
+    if first != 1 or len(items) != 5:
+        return plan
+    fixed = {i: FIXED_SLOT[it] for i, it in enumerate(items) if it in FIXED_SLOT}
+    if not fixed or len(set(fixed.values())) != len(fixed):
+        return plan
+    rest = iter(n for n in range(1, 6) if n not in fixed.values())
+    return [fixed[i] if i in fixed else next(rest) for i in range(len(items))]
+
+
 def pick_flat(item: str) -> None:
     # 1) 위치: pick_item 계획만 (팔은 scan_workbox_r 에 있다. 움직이지 않음)
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, f"--face-dir={FLAT_FACE_DIR_PLAN}"],
@@ -349,10 +432,11 @@ def pick_flat(item: str) -> None:
     if code != 0 or not m:
         raise Stop(f"{item} 를 작업박스에서 찾지 못했습니다.", "VISION_NOT_FOUND")
     cx, cy = float(m.group(1)), float(m.group(2))
-    # 2) 방향: 첫 판단 rz 와 90° 돌린 rz 두 자세에서 정면을 본다. 정확히 하나만 민무늬여야 한다.
+    # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
+    #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
     rz_a, off_a, photo_a = orient(item, cx, cy, None)
     if item not in FC.RULE_ITEMS:
-        # 정면 판단 기준이 아직 없는 재료 (파인애플·용과·레몬·키위): 11-27·28 처럼 orient_check 첫 판단을 따른다.
+        # 정면 판단 기준이 아직 없는 재료 (납작한 재료는 2026-12-01 모두 기준이 생겼다): orient_check 첫 판단을 따른다.
         # 2026-11-29 사용자: 일단 해 보고 틀리면 그 재료의 확인 사진을 모아 기준을 만든다.
         print(f"  {item}: 정면 판단 기준이 아직 없어 orient_check 첫 판단(rz {rz_a:.1f})을 따릅니다")
         runlog.vision("face", "no_rule", cause_code="FACE_NO_RULE", detail={"grip_rz": round(rz_a, 2), "photo": photo_a})
@@ -360,6 +444,12 @@ def pick_flat(item: str) -> None:
     else:
         v_a = face(item, photo_a, rz_a)
         v_b, rz_b, off_b = None, None, None
+        if v_a == "plain" and SKIP_CROSS_CHECK:
+            # 규칙이 있는 재료는 face_check 가 두 특징이 같은 답일 때만 plain 을 낸다. 첫 자세가 plain 이면 90° 확인을 생략한다
+            # (2026-12-01 사용자 요청: 첫 판단이 맞았는데 매번 돌아 약 20초·불필요한 이동). 틀린 판단을 걸러 주던 교차 확인은 사라진다.
+            # 끄려면 SKIP_CROSS_CHECK = False. plain 이 아니거나 unknown 이면 아래처럼 90° 돌린 자세로 교차 확인한다.
+            print(f"  {item}: 첫 자세(rz {rz_a:.1f}) 정면 민무늬 → 90° 교차 확인 생략")
+            v_b = "pattern"
     for cand in ([] if v_b else sorted((wrap(rz_a + 90.0), wrap(rz_a - 90.0)), key=lambda r: abs(wrap(r - BASE_RZ)))):
         try:
             rz_b, off_b, photo_b = orient(item, cx, cy, cand)
@@ -374,16 +464,30 @@ def pick_flat(item: str) -> None:
         rz, off = rz_a, off_a
     elif (v_a, v_b) == ("pattern", "plain"):
         rz, off = rz_b, off_b
+    elif (v_a, v_b) == ("unknown", "plain"):
+        # 2026-12-02: 한쪽이 불확실(두 판단 기준이 엇갈림)이고 다른 쪽이 두 기준 모두 민무늬로 일치하면 그 쪽을 쓴다 (파인애플 rz -118.1 unknown, -28.1 plain).
+        # 납작한 재료의 두 방향(90° 차이) 중 둘 다 민무늬일 수는 없다.
+        print(f"  {item}: rz {rz_a:.1f} 는 불확실, rz {rz_b:.1f} 는 민무늬로 확실 → {rz_b:.1f} 를 씁니다")
+        rz, off = rz_b, off_b
+    elif (v_a, v_b) == ("plain", "unknown"):
+        print(f"  {item}: rz {rz_b:.1f} 는 불확실, rz {rz_a:.1f} 는 민무늬로 확실 → {rz_a:.1f} 를 씁니다")
+        rz, off = rz_a, off_a
     else:
         raise Stop(f"{item}: 두 방향의 정면 판단이 ({v_a}, {v_b}) 라 어느 쪽이 민무늬인지 정할 수 없습니다.", "FACE_UNDECIDED")
     print(f"  잡을 방향: rz {rz:.1f} (정면 민무늬)")
     if off is None:
         raise Stop(f"{item}: 앞 테두리를 못 찾아 손가락 각도를 확인할 수 없습니다.", "ORIENT_EDGE_NOT_FOUND")
     if abs(off) > EDGE_TOL_DEG:
-        print(f"  앞 테두리 차이 {off:+.1f}° → rz {rz + off:.1f} 로 한 번 다시 확인")
-        rz, off, photo = orient(item, cx, cy, rz + off)
+        # 앞 테두리 각도는 한 번 재면 몇 도씩 흔들린다 (2026-11-30 용과: +26.6° → 고쳐 돌린 뒤 -7.4°). 최대 EDGE_RETRIES 번까지 고쳐 돌린다.
+        for attempt in range(1, EDGE_RETRIES + 1):
+            print(f"  앞 테두리 차이 {off:+.1f}° → rz {rz + off:.1f} 로 다시 확인 ({attempt}/{EDGE_RETRIES})")
+            rz, off, photo = orient(item, cx, cy, rz + off)
+            if off is not None and abs(off) <= EDGE_TOL_DEG:
+                break
+            if off is None:
+                break
         if off is None or abs(off) > EDGE_TOL_DEG:
-            raise Stop(f"{item}: 다시 돌려도 앞 테두리 차이가 {off}° 입니다 (허용 {EDGE_TOL_DEG}°).", "ORIENT_EDGE_OFF")
+            raise Stop(f"{item}: {EDGE_RETRIES}번 고쳐 돌려도 앞 테두리 차이가 {off}° 입니다 (허용 {EDGE_TOL_DEG}°).", "ORIENT_EDGE_OFF")
         if item in FC.RULE_ITEMS and face(item, photo, rz) != "plain":
             raise Stop(f"{item}: 각도를 고친 뒤 정면이 민무늬로 보이지 않습니다.", "FACE_UNDECIDED")
     # 3) hover (관찰 높이에서 바로) → 집기. 위치는 카메라 xy + 손목 카메라 보정 (pick_item 과 같다)
@@ -391,6 +495,8 @@ def pick_flat(item: str) -> None:
     gx, gy, gz = cx + dx, cy + dy, P.FRUITS[item]["grasp_z"]
     print(f"  집기: 카메라 ({cx:.1f}, {cy:.1f}) + 보정 ({dx:+.0f}, {dy:+.0f}) → ({gx:.1f}, {gy:.1f}), z {gz}, rz {rz:.1f}")
     move_to(gx, gy, P.B.FLOOR_Z + P.HOVER_CLEAR, rz, "재료 위 hover", "approach")
+    if HC.enabled():
+        gx, gy = HC.adjust(item, gx, gy, rz, P.FRUITS[item]["height"])
     runlog.event("pick", result="ok", detail={"stage": "hover", "xy": [round(cx, 1), round(cy, 1)], "yaw": round(rz, 1),
                                               "grasp_z": gz, "target_xy": [round(gx, 1), round(gy, 1)]})
     out = tool(["tray_pick_tool", "grasp", f"--x={gx:.1f}", f"--y={gy:.1f}", f"--grasp-z={gz}", f"--yaw={rz:.2f}"],
@@ -401,8 +507,11 @@ def pick_flat(item: str) -> None:
     runlog.event("pick", result="ok", detail={"stage": "grasp", "xy": [round(gx, 1), round(gy, 1)], "yaw": round(rz, 1)})
 
 
-def place_offset() -> tuple[float, float]:
-    raw = os.environ.get("FR5_KITBOX_PLACE_OFFSET", PLACE_OFFSET_DEFAULT)
+def place_offset(slot: int) -> tuple[float, float]:
+    """slot 번 칸의 위치 보정 (dx, dy) [mm]. FR5_KITBOX_PLACE_OFFSET 이 있으면 모든 칸에 그 값."""
+    raw = os.environ.get("FR5_KITBOX_PLACE_OFFSET")
+    if not raw:
+        return PLACE_OFFSETS.get(slot, (0.0, 0.0))
     try:
         dx, dy = (float(v) for v in raw.split(","))
     except ValueError:
@@ -416,10 +525,16 @@ def hover_z(x: float, y: float) -> float | None:
 
 
 def place(item: str, slot: int, xy: tuple[float, float]) -> None:
-    dx, dy = place_offset()
-    x, y = xy[0] + dx, xy[1] + dy
-    if dx or dy:
-        print(f"  칸 위치 보정 ({dx:+.1f}, {dy:+.1f}) mm (FR5_KITBOX_PLACE_OFFSET): ({xy[0]:.1f}, {xy[1]:.1f}) → ({x:.1f}, {y:.1f})")
+    if slot in SLOT_FINAL:
+        dx, dy = 0.0, 0.0
+        x, y = SLOT_FINAL[slot]
+        print(f"  {slot}번 칸 위치: 사용자 확인 위치 ({x:.1f}, {y:.1f}) 를 그대로 씁니다 (칸 찾기·보정 없음)")
+        runlog.event("place", result="info", slot=slot, detail={"slot_final_xy": [x, y], "source": "slot-xy"})
+    else:
+        dx, dy = place_offset(slot)
+        x, y = xy[0] + dx, xy[1] + dy
+    if (dx or dy) and slot not in SLOT_FINAL:
+        print(f"  칸 위치 보정 ({dx:+.1f}, {dy:+.1f}) mm ({slot}번 칸): ({xy[0]:.1f}, {xy[1]:.1f}) → ({x:.1f}, {y:.1f})")
         runlog.event("place", result="info", slot=slot, detail={"slot_xy": [round(xy[0], 1), round(xy[1], 1)],
                                                                 "offset_mm": [dx, dy], "target_xy": [round(x, 1), round(y, 1)]})
     z = PL.place_z(item)
@@ -613,19 +728,42 @@ def operator_gate() -> OperatorGate:
     return OperatorGate(SE.receiver(), SE.emit)
 
 
+def publish_workbox_scan() -> None:
+    """scan_workbox_r 에서 작업박스를 스캔해 /perception/workbox_items 로 발행하게 한다 (publish_workbox 노드에 서비스 요청).
+    Unity 가 작업박스 위에 재료를 놓는 용도라 팔 동작에는 필요 없다: 실패해도 키팅은 멈추지 않고 크게 알린다.
+    결과가 발행될 때까지 기다린다 (찍는 동안 팔이 움직이면 위치가 틀어진다)."""
+    print(f"  [작업박스 스캔] {WS.SERVICE} 요청 → {WS.TOPIC} 발행 대기")
+    t0 = time.monotonic()
+    try:
+        data = WS.request_scan()
+    except WS.ScanError as e:
+        print(f"  [경고] 작업박스 재료 위치를 Unity 로 보내지 못했습니다: {e}\n         키팅은 계속합니다 (집기는 자기 스캔을 따로 합니다).")
+        runlog.event("workbox_scan", result="fail", cause_code="WORKBOX_SCAN_FAILED", detail={"reason": str(e)})
+        return
+    print(f"  [작업박스 스캔] 발행됨: {WS.summary(data)}")
+    runlog.vision("workbox", "published", latency_s=time.monotonic() - t0, detail={"count": data.get("count")})
+
+
 def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, title: str,
               gate: OperatorGate) -> None:
     """키트박스 칸 찾기 → 재료마다 집기·옮기기·넣기. 팔은 scan_kitbox_r 에서 끝난다."""
-    last = first + len(items) - 1
-    if first == 1:
+    last = max(SLOT_OVERRIDE) if SLOT_OVERRIDE else first + len(items) - 1
+    if first == 1 and not SLOT_OVERRIDE:
         save_anchor(0, (0.0, 0.0), reset=True)     # 새 박스: 기준 없음
     print(f"\n[{title}] 칸 찾기: {KIT_POSE} (빈손)")
     if not at_kit:
         goto(KIT_POSE, "move")
     gripper_ready_empty_hand()
-    slots = find_slots(logdir, True)
+    plan = list(SLOT_OVERRIDE) if SLOT_OVERRIDE else slot_plan(items, first)
+    if plan and all(n in SLOT_FINAL for n in plan):
+        print(f"  [칸 찾기 건너뜀] 칸 {plan} 은 --slot-xy 로 위치를 정했습니다")
+        slots = [SLOT_FINAL.get(k, (0.0, 0.0)) for k in range(1, 6)]
+    else:
+        slots = find_slots(logdir, True)
     step(stage="slots", slots=slots)
-    for n, item in enumerate(items, first):
+    if plan != list(range(first, first + len(items))):
+        print(f"  칸 배정: " + ", ".join(f"{it}→{n}번" for it, n in zip(items, plan)))
+    for idx, (n, item) in enumerate(zip(plan, items)):
         if gate.checkpoint():      # 멈춰 있는 동안 박스가 밀렸을 수 있어 다시 찾는다 (팔은 빈손, scan_kitbox_r)
             if not near_pose(KIT_POSE):
                 raise Stop(f"정지해 있는 동안 팔이 {KIT_POSE} 에서 벗어났습니다.", "ARM_MOVED_WHILE_PAUSED")
@@ -639,23 +777,26 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
             runlog.event("gripper", result="fail", cause_code="GRIPPER_NOT_OPEN", detail={"gripper_pos": pos})
             raise Stop(f"집기 전 그리퍼가 열려 있지 않습니다 ({pos} %).", "GRIPPER_NOT_OPEN")
         print(f"  그리퍼 열림 확인: {pos} %")
+        if idx == 0:      # 이 꼬치의 첫 재료 앞에서 한 번: 작업박스 재료 위치를 Unity 로 (꼬치마다 다시 = 남은 재료가 바뀜)
+            publish_workbox_scan()
         if P.FRUITS[item].get("flat"):
             pick_flat(item)
         else:
             pick_ball(item)
-        step(stage="picked", item=item)
+        step(stage="picked", item=item, slot=n, title=title)
         goto(WORK_POSE, "carry")
         goto(KIT_POSE, "carry")
         place(item, n, slots[n - 1])
         save_anchor(n, slots[n - 1])
-        step(stage="placed", item=item, slot=n)
+        step(stage="placed", item=item, slot=n, title=title)
         SE.emit("ITEM_PACKED", fruit=item)
         print(f"  {item} → {n}번 칸 완료")
-        if n < last:            # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
+        if idx < len(items) - 1 and not all(m in SLOT_FINAL for m in plan[idx + 1:]):   # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
+            nxt = plan[idx + 1]
             print(f"  칸 위치 다시 찾기 ({KIT_POSE}, 빈손)")
             new = find_slots(logdir, True)
-            moved = float(np.linalg.norm(np.array(new[n]) - np.array(slots[n])))
-            print(f"  다음 칸({n + 1}번) 위치 변화 {moved:.1f} mm")
+            moved = float(np.linalg.norm(np.array(new[nxt - 1]) - np.array(slots[nxt - 1])))
+            print(f"  다음 칸({nxt}번) 위치 변화 {moved:.1f} mm")
             slots = new
             step(stage="slots", slots=slots, next_slot_moved_mm=round(moved, 1))
     runlog.set_item(None)
@@ -690,10 +831,15 @@ def FR5_CURRENT() -> str | None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--items", default=DEFAULT_ITEMS, help="쉼표로 구분한 재료 순서 (n 번째 → n 번 칸)")
+    ap.add_argument("--slots", default=None, help="재료를 넣을 칸 번호를 직접 지정 (쉼표로, 재료 순서대로). 예: --items lemon,starfruit,pineapple --slots 2,4,5")
+    ap.add_argument("--slot-xy", action="append", default=[], metavar="N=x,y",
+                    help="N번 칸의 놓는 위치를 직접 지정 (칸 찾기·보정 없이 그대로). 지정한 칸만 놓을 때는 칸 찾기도 건너뛴다. 예: --slot-xy 5=540.6,-537.8")
     ap.add_argument("--start-slot", type=int, default=1,
                     help="첫 재료를 넣을 칸 (이어서 할 때. 예: 1·2번이 이미 찼으면 3). 앞 칸들은 차 있어도 된다")
     ap.add_argument("--card", action="store_true", help="카드를 읽어 이번 꼬치 → (LIMO 돌아오면) 나중 꼬치")
     ap.add_argument("--cycle2", action="store_true", help="card_state.json 의 나중 꼬치 5개 (빈 박스가 돌아온 뒤)")
+    ap.add_argument("--max-items", type=int, default=0,
+                    help="--card: 이번 꼬치에서 앞의 N개만 넣고 끝낸다 (처음 시험할 때. 0 = 전부). 나중 꼬치는 하지 않는다")
     ap.add_argument("--no-wait", action="store_true", help="--card: 이번 꼬치만 하고 끝낸다")
     ap.add_argument("--wait-timeout", type=float, default=1800.0, help="--card: LIMO 를 기다리는 최대 시간 [s]")
     ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구를 매번 따로 실행한다 (느림)")
@@ -706,19 +852,32 @@ def main() -> None:
     if a.card and a.cycle2:
         ap.error("--card 와 --cycle2 는 같이 쓰지 않는다")
     first = a.start_slot
+    global SLOT_OVERRIDE
+    for spec in a.slot_xy:
+        try:
+            k, xy = spec.split("=")
+            SLOT_FINAL[int(k)] = tuple(float(v) for v in xy.split(","))[:2]
+        except ValueError:
+            ap.error(f"--slot-xy '{spec}' 는 N=x,y 형식이어야 합니다")
+    if a.slots:
+        SLOT_OVERRIDE = [int(v) for v in a.slots.split(",")]
+        first = min(SLOT_OVERRIDE)
     if a.cycle2:
         f = card_state_path()
         if not f.exists():
             ap.error(f"{f} 가 없습니다. 먼저 --card 로 카드를 읽으세요.")
         cs = json.loads(f.read_text())
-        items = list(cs.get("other_fruits") or [])
-        print(f"카드 {cs.get('card_id')} 나중 꼬치 (읽은 때 {cs.get('read_at')}): {', '.join(items)}")
+        items = balls_first(list(cs.get("other_fruits") or []))
+        print(f"카드 {cs.get('card_id')} 나중 꼬치 (읽은 때 {cs.get('read_at')}): {', '.join(items)}  (둥근 것 먼저)")
     elif a.card:
         items = []          # 카드를 읽은 뒤 정해진다
     else:
         items = [s.strip() for s in a.items.split(",") if s.strip()]
     unknown = [i for i in items if i not in P.FRUITS]
-    if not a.card and (unknown or not items or first < 1 or first + len(items) - 1 > 5):
+    if SLOT_OVERRIDE is not None and (len(SLOT_OVERRIDE) != len(items) or len(set(SLOT_OVERRIDE)) != len(SLOT_OVERRIDE)
+                                      or any(not 1 <= n <= 5 for n in SLOT_OVERRIDE)):
+        ap.error(f"--slots {a.slots} 는 재료 {len(items)}개와 같은 수의 서로 다른 1~5 번호여야 합니다")
+    if not a.card and (unknown or not items or first < 1 or (SLOT_OVERRIDE is None and first + len(items) - 1 > 5)):
         ap.error(f"재료는 {sorted(P.FRUITS)} 중에서, 칸은 1~5 안 (모르는 것: {unknown}, 시작 칸 {first}, 재료 {len(items)}개)")
     if a.card and first != 1:
         ap.error("--card 는 빈 키트박스 1번 칸부터 한다")
@@ -736,9 +895,16 @@ def main() -> None:
         print("FR5 서버 켜는 중")
         server.start()
 
+    # Unity 로 키팅 진행을 알리는 토픽 (실제로 움직일 때만. 이어서 할 때 앞 칸은 이미 찬 것으로 센다). 실패해도 키팅은 계속한다.
+    topics = KT.KittingTopics(enabled=confirm, prefilled=[] if (a.card or a.cycle2) else ([n for n in range(1, 6) if n not in SLOT_OVERRIDE] if SLOT_OVERRIDE else list(range(1, first))))
+
     def step(**kw):
         log["steps"].append({"t": time.strftime("%H:%M:%S"), **kw})
         (logdir / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1, default=float))
+        if kw.get("stage") == "picked":
+            topics.picked(kw["item"], kw.get("slot"), kw.get("title", ""))
+        elif kw.get("stage") == "placed":
+            topics.placed(kw["item"], kw["slot"], kw.get("title", ""))
 
     try:
         at_kit, at_work = near_pose(KIT_POSE), near_pose(WORK_POSE)
@@ -752,10 +918,12 @@ def main() -> None:
             print("  1. 이번 꼬치 5개 → 키트박스 1~5번 칸")
             print("  2. " + ("끝 (--no-wait)" if a.no_wait else
                            f"LIMO 가 빈 키트박스로 돌아오기를 기다림 (최대 {a.wait_timeout / 60:.0f} 분) → 나중 꼬치 5개 → 1~5번 칸"))
-        for n, item in enumerate(items, first):
+        plan_slots = (list(SLOT_OVERRIDE) if SLOT_OVERRIDE else slot_plan(items, first)) if items else []
+        for k, item in enumerate(items):
+            n = plan_slots[k] if k < len(plan_slots) else first + k      # 실제로 넣을 칸 (블루베리는 3번 등, --slots 도 반영)
             kind = ("납작 (두 방향 정면 확인)" if item in FC.RULE_ITEMS else "납작 (정면 기준 없음: 첫 판단)") \
                 if P.FRUITS[item].get("flat") else "공 모양"
-            print(f"  {n}. {item:10s} {kind:24s} → {n}번 칸, 놓는 TCP z {PL.place_z(item):.1f}")
+            print(f"  {k + 1}. {item:10s} {kind:24s} → {n}번 칸, 놓는 TCP z {PL.place_z(item):.1f}")
         act, pos = gripper_info()
         print(f"그리퍼 지금: {'켜짐' if act else '꺼짐 (실행 시작 때 빈손으로 켬)'}, 위치 {pos} % (집기 전에 {GRIPPER_OPEN_MIN} % 이상이어야 함)")
 
@@ -771,7 +939,7 @@ def main() -> None:
                 print(f"[칸 찾기] {KIT_POSE} 에서 찍습니다 (움직이지 않음)")
                 slots = find_slots(logdir, False)
                 for n, item in enumerate(items or [None] * 5, first):
-                    dx, dy = place_offset()
+                    dx, dy = place_offset(n)
                     x, y = slots[n - 1][0] + dx, slots[n - 1][1] + dy
                     hz = hover_z(x, y)
                     zp = PL.place_z(item) if item else PL.PLACE_Z
@@ -819,17 +987,22 @@ def main() -> None:
             cs = read_card_cycle(logdir)
             step(stage="card", **{k: cs.get(k) for k in ("card_id", "skewer", "fruits", "other_fruits")})
             SE.emit("CARD_PARSED")
-            items = cs["fruits"]
+            ordered = balls_first(cs["fruits"])
+            print(f"  하는 순서(둥근 것 먼저): {', '.join(ordered)}  (카드 순서: {', '.join(cs['fruits'])})")
+            items = ordered[:a.max_items] if a.max_items > 0 else ordered
+            if a.max_items > 0:
+                print(f"  --max-items {a.max_items}: 이번 꼬치 {len(ordered)}개 중 앞 {len(items)}개만 하고 끝낸다 ({', '.join(items)})")
             run_cycle(items, 1, logdir, step, False, f"꼬치 {cs['skewer']}", gate)
             update_card_state(cycle1_done=True)
             done_items += items
-            if not a.no_wait:
-                check_items(cs["other_fruits"], "나중 꼬치")
+            if not a.no_wait and not a.max_items:
+                later = balls_first(cs["other_fruits"])
+                check_items(later, "나중 꼬치")
                 wait_limo_return(logdir, a.wait_timeout)
                 SE.set_round(2)
-                run_cycle(cs["other_fruits"], 1, logdir, step, True, "나중 꼬치", gate)
+                run_cycle(later, 1, logdir, step, True, "나중 꼬치", gate)
                 update_card_state(cycle2_done=True)
-                done_items += cs["other_fruits"]
+                done_items += later
         else:
             run_cycle(items, first, logdir, step, at_kit, "나중 꼬치" if a.cycle2 else "키팅", gate)
             if a.cycle2:
@@ -861,6 +1034,7 @@ def main() -> None:
         SE.stop()
         if server:
             server.stop()
+        topics.close()
         step(stage="end", result=log["result"])
 
 

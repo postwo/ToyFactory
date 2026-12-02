@@ -1,0 +1,5 @@
+# 라인 트레이서와 스테이션 노드가 함께 쓰는 카메라 토픽. 값은 여기서만 바꾼다.
+/**:
+  ros__parameters:
+    image_topic: /camera/color/image_raw/compressed
+    camera_info_topic: /camera/color/camera_info
