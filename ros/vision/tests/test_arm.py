@@ -107,6 +107,7 @@ def start_run(monkeypatch, tmp_path, fail):
     monkeypatch.setattr(R.SE, "start", lambda *a, **k: None)
     monkeypatch.setattr(R.runlog, "event", lambda *a, **k: None)
     monkeypatch.setattr(R, "fr5_run", lambda *a: runs.append(a))
+    monkeypatch.setattr(R, "start_estop_watch", lambda motion: None)   # 대시보드 비상정지 수신은 test_estop 에서 본다
 
     def boom(*a, **k):
         raise fail

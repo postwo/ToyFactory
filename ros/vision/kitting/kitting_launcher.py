@@ -7,6 +7,8 @@
 
 지키는 것
   - 키팅이 도는 동안 온 START 는 무시한다 (두 번 실행하지 않는다).
+  - 대시보드 비상정지(/emergency_stop, 래치)가 걸려 있는 동안 온 START 는 거절한다 (메인 서버에서 리셋한 뒤 시작).
+    도는 중에 비상정지가 걸리면 run_kitting.py 가 스스로 받아 동작을 멈추고 끝낸다 (estop.py).
   - 시작 조건 확인(팔이 시작 자세인지, 카드 인식 노드, 그리퍼)과 정지·재개는 run_kitting.py 가 그대로 한다.
   - 대시보드에 '시작됨'(OPERATOR_START)은 run_kitting.py 가 준비를 마친 뒤에 보낸다. 실행기가 대신 보내지 않는다.
   - 키팅이 멈춰 끝나면(종료 코드 0 이 아님) 실행기가 /state_event 로 RUN_STOPPED 를 보낸다
@@ -55,6 +57,7 @@ sys.path.insert(0, str(HERE))
 import run_result as RR  # noqa: E402
 COMMAND_TOPIC = "/operator_command"
 STATE_TOPIC = "/state_event"
+ESTOP_TOPIC = "/emergency_stop"   # 메인 서버가 발행 (래치). 받는 쪽 처리는 estop.py
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
 CYCLE1_ARGS = ["--card", "--no-wait"]
 STOP_WAIT_S = 60.0            # 실행기를 끌 때 키팅이 정리를 마치기를 기다리는 최대 시간
@@ -96,6 +99,12 @@ class KittingLauncher:
         self._confirm = confirm
         self._say = say
         self._child: Optional[Child] = None
+        self.estop = False
+
+    def set_estop(self, value: bool) -> None:
+        if value != self.estop:
+            self._say(f"[실행기] 대시보드 비상정지 {'걸림 — 시작 명령을 받지 않습니다' if value else '해제'}")
+        self.estop = value
 
     def set_notify(self, notify: Callable[[dict], None]) -> None:
         self._notify = notify
@@ -120,6 +129,11 @@ class KittingLauncher:
             return               # 정지·재개는 도는 중인 run_kitting.py 가 직접 받는다
         if self.busy:
             self._say("[실행기] 키팅이 이미 도는 중이라 시작 명령을 무시합니다.")
+            return
+        if self.estop:
+            self._say("[실행기] 대시보드 비상정지가 걸려 있어 시작하지 않습니다. 메인 서버에서 리셋한 뒤 다시 누르세요.")
+            self._notify({"code": "RUN_STOPPED", "reason": "비상정지가 걸려 있어 시작하지 않음 (리셋 후 다시 시작)",
+                          "stop_code": "ESTOP_ACTIVE"})
             return
         args = [sys.executable, str(HERE / "run_kitting.py"), *CYCLE1_ARGS, *self._extra]
         if self._confirm:
@@ -227,7 +241,8 @@ def run_ros(launcher: KittingLauncher) -> None:
     import rclpy
     from rclpy.context import Context
     from rclpy.executors import SingleThreadedExecutor
-    from std_msgs.msg import String
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+    from std_msgs.msg import Bool, String
 
     context = Context()
     rclpy.init(context=context, domain_id=int(os.environ.get("GLR_STATE_DOMAIN", DEFAULT_DOMAIN)))
@@ -235,6 +250,8 @@ def run_ros(launcher: KittingLauncher) -> None:
     events = node.create_publisher(String, STATE_TOPIC, 10)
     launcher.set_notify(lambda event: events.publish(String(data=json.dumps(event, ensure_ascii=False))))
     node.create_subscription(String, COMMAND_TOPIC, lambda m: launcher.command(m.data), 10)
+    latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    node.create_subscription(Bool, ESTOP_TOPIC, lambda m: launcher.set_estop(bool(m.data)), latched)
     executor = SingleThreadedExecutor(context=context)
     executor.add_node(node)
     print(f"[실행기] 대시보드의 시작 버튼을 기다립니다 ({COMMAND_TOPIC}, 도메인 {os.environ.get('GLR_STATE_DOMAIN', DEFAULT_DOMAIN)}). "

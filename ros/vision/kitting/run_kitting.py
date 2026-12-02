@@ -55,8 +55,10 @@
 from __future__ import annotations
 
 import argparse
+import _thread
 import json
 import os
+import threading
 import re
 import signal
 import subprocess
@@ -71,6 +73,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 import arm  # noqa: E402  (FR5 도구 호출 창구: 실행·재시도·멈춤 예외)
+import estop as ES  # noqa: E402  (대시보드 비상정지 → 동작 멈춤)
 import face_check as FC  # noqa: E402
 import hover_check as HC  # noqa: E402
 import fr5_client as FR  # noqa: E402
@@ -875,6 +878,37 @@ def wait_limo_return(logdir: Path, timeout_s: float) -> None:
     raise Stop(f"{timeout_s / 60:.0f} 분 안에 빈 키트박스가 돌아오지 않았습니다. 나중에 --cycle2 로 이어서 하세요.", "LIMO_NOT_RETURNED")
 
 
+ESTOP_HIT = threading.Event()       # 대시보드 비상정지를 받았다
+ESTOP_FIRST_WAIT_S = 1.5            # 시작할 때 래치된 비상정지 상태를 받기까지 기다리는 시간
+ESTOP_CODE = "ESTOP_DASHBOARD"
+
+
+def start_estop_watch(motion: ES.MotionFile) -> ES.EstopWatch | None:
+    """대시보드 비상정지(/emergency_stop)를 받기 시작한다. 받으면: 요청 파일에 stop → 움직이던 C++ 도구가 StopMotion,
+    새 동작은 보내지 않음 → 이 프로세스의 주 스레드를 끊어(KeyboardInterrupt) 정리 길로 끝낸다 (원인 코드 ESTOP_DASHBOARD).
+    소프트웨어 정지다. 물리 비상정지 버튼이 우선이다."""
+    def on_estop() -> None:
+        motion.stop()
+        ESTOP_HIT.set()
+        print("\n[비상정지] 대시보드에서 비상정지를 눌렀습니다 → 움직이던 동작을 멈추고(StopMotion) 키팅을 끝냅니다.", flush=True)
+        _thread.interrupt_main()
+    watch = ES.EstopWatch(on_estop)
+    if not watch.start():
+        print(f"[주의] 대시보드 비상정지를 받을 수 없습니다 ({watch.error}). 물리 비상정지 버튼만 쓸 수 있습니다.")
+        return None
+    if watch.wait_first(ESTOP_FIRST_WAIT_S):
+        print("대시보드 비상정지: 받는 중 (누르면 동작을 멈추고 키팅을 끝냅니다. 물리 버튼이 우선)")
+    else:
+        print("[주의] 대시보드 비상정지 상태를 받지 못했습니다 (메인 서버가 꺼져 있거나 도메인이 다름). "
+              "지금은 물리 비상정지 버튼만 쓸 수 있습니다.")
+    return watch
+
+
+def estop_stop() -> Stop:
+    """대시보드 비상정지로 끝날 때의 멈춤 (시작 전이면 걸려 있어서 시작하지 않은 것)."""
+    return Stop("대시보드 비상정지로 멈췄습니다 (메인 서버에서 리셋한 뒤 다시 시작)", ESTOP_CODE)
+
+
 def operator_gate() -> OperatorGate:
     return OperatorGate(SE.receiver(), SE.emit)
 
@@ -1038,6 +1072,7 @@ def main() -> None:
     logdir.mkdir(parents=True, exist_ok=True)
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
+    watch = None
     # 실행기(kitting_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
     result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "run_kitting 이 결과 없이 끝났습니다"}
     switch = None
@@ -1050,6 +1085,22 @@ def main() -> None:
 
     # Unity 로 키팅 진행을 알리는 토픽 (실제로 움직일 때만. 이어서 할 때 앞 칸은 이미 찬 것으로 센다). 실패해도 키팅은 계속한다.
     topics = KT.KittingTopics(enabled=confirm, prefilled=[] if (a.card or a.cycle2) else ([n for n in range(1, 6) if n not in SLOT_OVERRIDE] if SLOT_OVERRIDE else list(range(1, first))))
+
+    def stop_run(e: BaseException) -> None:
+        """멈춤 정리: [멈춤] 줄, 실행 로그 end fail, 결과 줄. 끝내 sys.exit(1)."""
+        nonlocal result
+        result = RR.failure(e)
+        code, reason = result["code"], result["reason"]
+        if not isinstance(e, (Stop, SystemExit)):
+            traceback.print_exc()
+        log["result"] = f"stopped: {reason}"
+        print(f"\n[멈춤] {reason}  (원인 코드 {code}). 팔은 지금 자리에 있습니다.")
+        if started:
+            runlog.event("kitting", result="fail", cause_code=code, detail={"reason": reason})
+            if code == "MOTION_STOPPED":
+                ask_stop_reason()
+            fr5_run_safe("end", "fail", "--cause", code, "--reason", reason)
+        sys.exit(1)
 
     def step(**kw):
         log["steps"].append({"t": time.strftime("%H:%M:%S"), **kw})
@@ -1117,6 +1168,11 @@ def main() -> None:
             print("카드 인식 노드: 준비됨")
         what = "카드 키팅" if a.card else "키팅 나중 꼬치 (--cycle2)" if a.cycle2 else "키팅"
         SE.start()
+        # FR5 동작 요청 파일: 대시보드 비상정지가 stop 을 쓰면 움직이던 C++ 도구가 멈춘다 (즉시 일시정지도 같은 파일을 쓴다)
+        motion = ES.MotionFile((logdir / "pause").resolve())
+        motion.prepare()
+        os.environ["FR5_PAUSE_FILE"] = str(motion.path)
+        watch = start_estop_watch(motion)
         gate = operator_gate()
         if a.wait_start:
             if not gate.available:
@@ -1133,9 +1189,8 @@ def main() -> None:
                 raise Stop("즉시 정지는 FR5 상주 서버가 있어야 합니다 (--no-server 없이).", "PAUSE_NEEDS_SERVER")
             if SE.receiver() is None:
                 raise Stop("대시보드 명령을 받을 수 없어 즉시 정지를 켤 수 없습니다.", "NO_COMMAND_CHANNEL")
-            switch = gate = PauseSwitch((logdir / "pause").resolve(), SE.receiver(), SE.emit)
+            switch = gate = PauseSwitch(motion, SE.receiver(), SE.emit)
             switch.start()
-            os.environ["FR5_PAUSE_FILE"] = str(switch.path)
         fr5_run("start", "kitting", "--auto", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
         started = True
         if a.cycle2:
@@ -1178,6 +1233,8 @@ def main() -> None:
         fr5_run_safe("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
         print(f"\n완료: {len(done_items)}개를 넣었습니다. 기록: {logdir}")
     except KeyboardInterrupt:
+        if ESTOP_HIT.is_set():      # 대시보드 비상정지가 주 스레드를 끊었다 → 멈춤으로 정리한다
+            stop_run(estop_stop())
         log["result"] = "interrupted"
         result = {"ok": False, "code": "INTERRUPTED", "reason": "사람이 Ctrl+C 로 중단"}
         print("\n[중단] Ctrl+C. 하위 도구가 움직이던 중이면 그 동작은 끝까지 갈 수 있습니다 — 비상정지를 쓰세요.")
@@ -1187,23 +1244,14 @@ def main() -> None:
     except BaseException as e:  # noqa: BLE001  Stop 이 아닌 멈춤(SystemExit, 예상 못 한 오류)도 같은 길로 정리한다
         if isinstance(e, SystemExit) and e.code in (0, None):
             raise
-        result = RR.failure(e)
-        code, reason = result["code"], result["reason"]
-        if not isinstance(e, (Stop, SystemExit)):
-            traceback.print_exc()
-        log["result"] = f"stopped: {reason}"
-        print(f"\n[멈춤] {reason}  (원인 코드 {code}). 팔은 지금 자리에 있습니다.")
-        if started:
-            runlog.event("kitting", result="fail", cause_code=code, detail={"reason": reason})
-            if code == "MOTION_STOPPED":
-                ask_stop_reason()
-            fr5_run_safe("end", "fail", "--cause", code, "--reason", reason)
-        sys.exit(1)
+        stop_run(estop_stop() if ESTOP_HIT.is_set() else e)   # 비상정지로 도구가 멈춰 실패한 것도 비상정지로 남긴다
     finally:
         try:
+            if watch:
+                watch.close()
             if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
                 switch.close()
-                os.environ.pop("FR5_PAUSE_FILE", None)
+            os.environ.pop("FR5_PAUSE_FILE", None)
             SE.stop()
             if server:
                 server.stop()
