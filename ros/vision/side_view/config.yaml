@@ -10,7 +10,7 @@ rod_tip_px: [975, 145]                      # 12-01 19:4x 1번(화면 오른쪽)
 contact_z: 172.0                            # 구멍이 막대 끝에 닿는 TCP 높이 [mm] (12-01 삽입 경험값, 오차 약 3 mm)
 
 marks:                                      # 웹캠 창 표시 (FR5_WEBCAM_MARKS=side). 이 화면에서는 오른쪽이 1번
-  reference_image: ../results/side_view_ref_1203.jpg
+  reference_image: webcam_ref_1203.jpg
   patch_half_px: 30
   search_px: 12
   min_score: 0.8
