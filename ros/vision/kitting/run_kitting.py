@@ -61,6 +61,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -68,7 +69,8 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-import face_check as FC
+import arm  # noqa: E402  (FR5 도구 호출 창구: 실행·재시도·멈춤 예외)
+import face_check as FC  # noqa: E402
 import hover_check as HC  # noqa: E402
 import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
@@ -131,7 +133,7 @@ ANCHOR_SHIFT_MAX_MM = 15.0           # 이보다 다르면 LIMO·박스가 움�
 # 박스 모델이 칸 하나(약 44 mm) 옆으로 맞춰져, 차 있는 칸이 [2, 4] 로 나오고 KITBOX_MOVED 로 멈췄다. 실제는 [1, 3]).
 # 한 칸 밀어서 이미 넣은 칸 자리와 이만큼 안으로 맞고, 사진의 차 있는 칸도 넣은 칸과 같을 때만 바로잡는다.
 SLIP_MATCH_MM = 10.0
-CONNECT_TRIES = 6
+CONNECT_TRIES = arm.CONNECT_TRIES
 CARD_POSE = "card"
 CARD_ABOVE_Z = 200.0           # card 자세 위에서 내려가기 전 높이 (작업박스 벽·카드 위로 지나가게)
 CARD_STATE_FILE = "card_state.json"
@@ -143,10 +145,8 @@ WAIT_SETTLE_S = 5.0            # 돌아온 것으로 본 뒤 LIMO 가 완전히 
 BASE_RZ = -109.29              # scan_workbox_r 의 rz (orient_check base). 90° 돌릴 때 이쪽에 가까운 것을 먼저      # 계획만 위치를 얻을 때 넘기는 값 (위치에는 영향 없음)
 
 
-class Stop(Exception):
-    def __init__(self, msg: str, code: str):
-        super().__init__(msg)
-        self.code = code
+# 멈춤 예외는 pick_item·hover_check 와 같은 클래스 하나다 (arm.Stop). 따로 두면 run_kitting 이 그쪽 멈춤을 잡지 못한다.
+Stop = arm.Stop
 
 
 # ---------------------------------------------------------------- 도구 호출
@@ -162,33 +162,8 @@ def stream(cmd: list[str], what: str, cwd: Path) -> tuple[int, str]:
 
 
 def tool(args: list[str], what: str, step: str, slot: int | None = None) -> str:
-    """C++ 도구 실행 (pick_item.run_tool 과 같고, 칸 번호를 GLR_SLOT 으로 넘긴다). 실패하면 멈춘다."""
-    cmd = [str(P.TOOLS / args[0])] + args[1:] + ["--confirm-motion"]
-    print(f"  $ {args[0]} {' '.join(args[1:])}")
-    env = runlog.env(step, slot=slot)
-    for attempt in range(CONNECT_TRIES):    # 2026-11-29: 연결이 몇 초씩 끊겨 3번·2초로는 모자랐다 (4번 칸 그리퍼 열기)
-        r = FR.run([args[0]] + cmd[1:], env=env)
-        out = r.stdout + r.stderr
-        if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < CONNECT_TRIES - 1:
-            print("    (연결 실패, 3 초 뒤 다시 시도)")
-            runlog.event(step, result="retry", cause_code="CONNECT_FAIL", slot=slot,
-                         detail={"cmd": args[0], "what": what, "attempt": attempt + 1})
-            time.sleep(3.0)
-            continue
-        break
-    for line in out.splitlines():
-        if any(s in line for s in ("[이동]", "[오류]", "[실패]", "도착", "그리퍼 위치", "집기 성공")):
-            print("    " + line)
-    if r.returncode != 0:
-        errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
-        # 이동 도구는 움직이기 전에 역운동학을 보고 닿지 않으면 거절한다 (pick_item.run_tool 과 같다)
-        code = "UNREACHABLE" if P.ik_refused(out) else "MOTION_STOPPED" if P.motion_stopped(out) else "TOOL_FAILED"
-        runlog.event(step, result="fail", cause_code=code, slot=slot,
-                     detail={"cmd": " ".join(args), "what": what, "exit_code": r.returncode, "errors": errors,
-                             "moved": code != "UNREACHABLE"})
-        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
-                   code)
-    return out
+    """C++ 도구 실행 (arm.run_tool, 칸 번호를 GLR_SLOT 으로 넘긴다). 실패하면 멈춘다."""
+    return arm.run_tool(args, what, step, slot)
 
 
 def goto(pose: str, step: str, slot: int | None = None) -> None:
@@ -317,7 +292,31 @@ NOT_AT_START = (f"팔이 {KIT_POSE} 나 {WORK_POSE}, 카드 자세 위, 또는 �
 
 
 def fr5_run(*args: str) -> None:
-    subprocess.run([sys.executable, "-m", "analysis.fr5_run", *args], cwd=REPO, check=True)
+    """실행 로그 명령 (analysis.fr5_run). 실패하면 멈춘다 (RUN_LOG_FAILED)."""
+    r = subprocess.run([sys.executable, "-m", "analysis.fr5_run", *args], cwd=REPO)
+    if r.returncode != 0:
+        hint = (" 이전 실행 로그가 열린 채 남았을 수 있습니다. 확인 후: python3 -m analysis.fr5_run end fail --reason \"<이유>\""
+                if args and args[0] == "start" else "")
+        raise Stop(f"실행 로그 '{args[0] if args else ''}' 명령이 실패했습니다 (종료 코드 {r.returncode}).{hint}", "RUN_LOG_FAILED")
+
+
+def fr5_run_safe(*args: str) -> None:
+    """멈춘 뒤 정리할 때의 실행 로그 명령: 실패해도 알리기만 하고 예외를 내지 않는다 (정리 중 다른 예외로 [멈춤] 줄을 잃지 않게)."""
+    try:
+        fr5_run(*args)
+    except Exception as e:  # noqa: BLE001
+        print(f"  [기록] {e}", file=sys.stderr)
+
+
+def stop_cause(e: BaseException) -> tuple[str, str]:
+    """멈춘 예외 → (원인 코드, 이유). Stop 이 아닌 예외도 실행기·대시보드가 읽는 [멈춤] 줄과 실행 로그로 남긴다.
+    (2026-12-02: 카메라 영상이 안 오면 find_items.grab 이 SystemExit 을 내고, 그 밖의 예외도 잡지 않아 실행 로그가 열린 채
+     남았다 → 다음 시작의 fr5_run start 가 '이미 실행 중' 으로 계속 실패)"""
+    if isinstance(e, Stop):
+        return e.code, str(e)
+    if isinstance(e, SystemExit):
+        return "UNEXPECTED_EXIT", str(e.code) if e.code not in (None, 1) else "하위 단계가 종료했습니다"
+    return "UNEXPECTED_ERROR", f"예상하지 못한 오류 {type(e).__name__}: {e}"
 
 
 # ---------------------------------------------------------------- 단계
@@ -702,17 +701,7 @@ def place(item: str, slot: int, xy: tuple[float, float]) -> None:
 # ---------------------------------------------------------------- 전체
 def reachable_pose(x: float, y: float, z: float, rx: float, ry: float, rz: float) -> bool:
     """임의 자세 (x, y, z, rx, ry, rz) 에 지금 팔 모양으로 역운동학 해가 있는지 (움직이지 않음)."""
-    cmd = [str(P.TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={rx:.2f}",
-           f"--ary={ry:.2f}", f"--arz={rz:.2f}", "--min-z=0", "--max-travel=1000"]
-    for _ in range(CONNECT_TRIES):
-        out = FR.run(["nudge_tool"] + cmd[1:])
-        text = out.stdout + out.stderr
-        if "역운동학 해: 있음" in text:
-            return True
-        if "역운동학 해: 없음" in text:
-            return False
-        time.sleep(3.0)
-    raise Stop("역운동학 확인 중 FR5 연결 실패", "RPC_READ_FAIL")
+    return arm.reachable_pose(x, y, z, rx, ry, rz, min_z=0.0)
 
 
 def card_tcp():
@@ -955,7 +944,7 @@ def ask_stop_reason() -> None:
         except EOFError:
             text = ""
         if text:
-            fr5_run("note", text, "--kind", "estop_reason", "--fail")
+            fr5_run_safe("note", text, "--kind", "estop_reason", "--fail")
             print("  실행 로그에 남겼습니다.")
             return
     print("  나중에 남기려면: python3 -m analysis.fr5_run note \"<이유>\" --kind estop_reason --fail"
@@ -1159,23 +1148,28 @@ def main() -> None:
             done_items += items
 
         log["result"] = "done"
-        fr5_run("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
+        fr5_run_safe("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
         print(f"\n완료: {len(done_items)}개를 넣었습니다. 기록: {logdir}")
-    except Stop as e:
-        log["result"] = f"stopped: {e}"
-        print(f"\n[멈춤] {e}  (원인 코드 {e.code}). 팔은 지금 자리에 있습니다.")
-        if started:
-            runlog.event("kitting", result="fail", cause_code=e.code, detail={"reason": str(e)})
-            if e.code == "MOTION_STOPPED":
-                ask_stop_reason()
-            fr5_run("end", "fail", "--cause", e.code, "--reason", str(e))
-        sys.exit(1)
     except KeyboardInterrupt:
         log["result"] = "interrupted"
         print("\n[중단] Ctrl+C. 하위 도구가 움직이던 중이면 그 동작은 끝까지 갈 수 있습니다 — 비상정지를 쓰세요.")
         if started:
-            fr5_run("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
+            fr5_run_safe("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
         sys.exit(130)
+    except BaseException as e:  # noqa: BLE001  Stop 이 아닌 멈춤(SystemExit, 예상 못 한 오류)도 같은 길로 정리한다
+        if isinstance(e, SystemExit) and e.code in (0, None):
+            raise
+        code, reason = stop_cause(e)
+        if not isinstance(e, (Stop, SystemExit)):
+            traceback.print_exc()
+        log["result"] = f"stopped: {reason}"
+        print(f"\n[멈춤] {reason}  (원인 코드 {code}). 팔은 지금 자리에 있습니다.")
+        if started:
+            runlog.event("kitting", result="fail", cause_code=code, detail={"reason": reason})
+            if code == "MOTION_STOPPED":
+                ask_stop_reason()
+            fr5_run_safe("end", "fail", "--cause", code, "--reason", reason)
+        sys.exit(1)
     finally:
         if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
             switch.close()
