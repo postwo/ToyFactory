@@ -123,8 +123,8 @@ export interface ProcessConfig {
   readonly jointStatesTopic: string;
   /** Unity 가 보내는 디지털트윈 동기화 값 */
   readonly twinTopic: string;
-  /** FR5 카메라의 초당 장수를 세는 토픽 (sensor_msgs/CameraInfo) */
-  readonly cameraInfoTopic: string;
+  /** FR5 카메라의 초당 장수를 세는 토픽. 화면에 띄우는 영상 토픽 그대로 (sensor_msgs/CompressedImage) */
+  readonly cameraFrameTopic: string;
   /** LIMO 라인 위치 (limo_msgs/LineError) */
   readonly lineErrorTopic: string;
   /** 인식 카메라 서버의 상태 (glr_interfaces/Health) */
@@ -267,7 +267,8 @@ function loadProcess(env: EnvReader): ProcessConfig {
     odometryTopic: env.optionalString('VITE_ODOMETRY_TOPIC', '/odometry/filtered'),
     jointStatesTopic: env.optionalString('VITE_FR5_JOINT_STATES_TOPIC', '/fr5/joint_states'),
     twinTopic: env.optionalString('VITE_TWIN_METRICS_TOPIC', '/twin/metrics'),
-    cameraInfoTopic: env.optionalString('VITE_FR5_CAMERA_INFO_TOPIC', '/fr5/real/camera/camera_info'),
+    // camera_info 를 세면 영상이 끊겨도 정상으로 보여서, 실제로 받는 영상을 셉니다.
+    cameraFrameTopic: env.string('VITE_FR5_CAMERA_TOPIC'),
     lineErrorTopic: env.optionalString('VITE_LINE_ERROR_TOPIC', '/line_error'),
     cameraHealthTopic: env.optionalString('VITE_CAMERA_HEALTH_TOPIC', '/health/camera_server'),
     packingReportTopic: env.optionalString('VITE_PACKING_REPORT_TOPIC', '/packing/report'),

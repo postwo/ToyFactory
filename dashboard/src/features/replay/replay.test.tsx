@@ -15,7 +15,7 @@ import { MemoryRunStore } from './service/RunStore';
 
 const PROCESS = {
   stateTopic: '/state_event', commandTopic: '/operator_command', odometryTopic: '/odom', jointStatesTopic: '/fr5/joint_states',
-  cardTopic: '/card', twinTopic: '/twin/metrics', cameraInfoTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', packingReportTopic: '/packing/report', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
+  cardTopic: '/card', twinTopic: '/twin/metrics', cameraFrameTopic: '/info', lineErrorTopic: '/line_error', cameraHealthTopic: '/health', packingReportTopic: '/packing/report', commandTimeoutMs: 5000, requestTimeoutMs: 1000, mainServerPath: '/main-server',
 };
 
 const camera = (topic: string) => ({

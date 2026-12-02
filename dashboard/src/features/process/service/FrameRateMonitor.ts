@@ -31,7 +31,7 @@ export class FrameRateMonitor {
   start(): void {
     if (this.cleanups.length) return;
     // 속도를 세는 것이므로 간격 제한을 두면 안 됩니다.
-    const subscription = { topic: this.topic, type: 'sensor_msgs/CameraInfo', throttleMs: 0 };
+    const subscription = { topic: this.topic, type: 'sensor_msgs/CompressedImage', throttleMs: 0 };
     this.cleanups = [
       this.source.subscribe(subscription, () => this.receive()),
       this.timers.every(REFRESH_MS, () => this.refresh()),

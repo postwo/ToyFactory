@@ -120,4 +120,19 @@ describe('RosbridgeClient', () => {
     expect(received).toEqual([]);
     expect(channels[0].sent.at(-1)).toEqual({ op: 'unsubscribe', topic: '/sim/ground_truth' });
   });
+
+  it('같은 토픽을 받는 곳이 남아 있으면 하나를 끊어도 unsubscribe 를 보내지 않는다', () => {
+    const { client, channels } = setup();
+    client.start();
+    channels[0].handlers.onOpen();
+    const received: string[] = [];
+    const cancelVideo = client.subscribe(SUBSCRIPTION, () => received.push('video'));
+    const cancelRate = client.subscribe({ ...SUBSCRIPTION, throttleMs: 0 }, () => received.push('rate'));
+    cancelVideo();
+    expect(channels[0].sent.some((packet) => packet.op === 'unsubscribe')).toBe(false);
+    channels[0].handlers.onMessage(JSON.stringify({ op: 'publish', topic: '/sim/ground_truth', msg: {} }));
+    expect(received).toEqual(['rate']);
+    cancelRate();
+    expect(channels[0].sent.at(-1)).toEqual({ op: 'unsubscribe', topic: '/sim/ground_truth' });
+  });
 });
