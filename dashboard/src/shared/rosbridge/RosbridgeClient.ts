@@ -1,6 +1,7 @@
 import { Store } from '../lib/Store';
 import type { ChannelFactory, MessageChannel } from './MessageChannel';
 import type { TopicSink, TopicSource } from './ports';
+import { SubscriptionBook, requestChanged } from './SubscriptionBook';
 import { browserTimers, type Timers } from './Timers';
 
 export type ConnectionState = 'idle' | 'connecting' | 'open' | 'closed';
@@ -14,11 +15,6 @@ export interface TopicSubscription {
 
 export type TopicHandler = (message: unknown) => void;
 
-interface Subscriber {
-  readonly subscription: TopicSubscription;
-  readonly handler: TopicHandler;
-}
-
 /**
  * rosbridge v2 프로토콜(JSON)의 구독과 발행만 구현한 클라이언트.
  * 끊기면 일정 간격으로 다시 붙고, 다시 붙으면 구독과 발행 등록을 자동으로 복원합니다.
@@ -26,7 +22,7 @@ interface Subscriber {
 export class RosbridgeClient implements TopicSource, TopicSink {
   readonly state = new Store<ConnectionState>('idle');
 
-  private readonly subscribers = new Set<Subscriber>();
+  private readonly subscriptions = new SubscriptionBook();
   private readonly advertised = new Map<string, string>();
   private channel: MessageChannel | null = null;
   private cancelRetry: (() => void) | null = null;
@@ -36,6 +32,7 @@ export class RosbridgeClient implements TopicSource, TopicSink {
     private readonly createChannel: ChannelFactory,
     private readonly reconnectMs: number,
     private readonly timers: Timers = browserTimers,
+    private readonly now: () => number = () => performance.now(),
   ) {}
 
   start(): void {
@@ -54,14 +51,14 @@ export class RosbridgeClient implements TopicSource, TopicSink {
   }
 
   subscribe(subscription: TopicSubscription, handler: TopicHandler): () => void {
-    const subscriber: Subscriber = { subscription, handler };
-    this.subscribers.add(subscriber);
-    if (this.state.getSnapshot() === 'open') this.sendSubscribe(subscription);
+    const { topic } = subscription;
+    const before = this.subscriptions.request(topic);
+    const remove = this.subscriptions.add(subscription, handler);
+    this.syncTopic(topic, before);
     return () => {
-      this.subscribers.delete(subscriber);
-      // id 없는 unsubscribe 는 그 토픽의 구독을 모두 끊으므로, 같은 토픽을 받는 곳이 남아 있으면 보내지 않습니다.
-      const shared = [...this.subscribers].some((other) => other.subscription.topic === subscription.topic);
-      if (!shared && this.state.getSnapshot() === 'open') this.channel?.send(JSON.stringify({ op: 'unsubscribe', topic: subscription.topic }));
+      const previous = this.subscriptions.request(topic);
+      remove();
+      this.syncTopic(topic, previous);
     };
   }
 
@@ -90,7 +87,7 @@ export class RosbridgeClient implements TopicSource, TopicSink {
       onOpen: () => {
         this.advertised.forEach((type, topic) => this.sendAdvertise(topic, type));
         this.state.set('open');
-        this.subscribers.forEach((subscriber) => this.sendSubscribe(subscriber.subscription));
+        this.subscriptions.requests().forEach((request) => this.sendSubscribe(request));
       },
       onMessage: (text) => this.dispatch(text),
       onClose: () => this.handleClose(channel),
@@ -102,6 +99,15 @@ export class RosbridgeClient implements TopicSource, TopicSink {
     this.channel = null;
     this.state.set('closed');
     if (this.running) this.cancelRetry = this.timers.after(this.reconnectMs, () => this.connect());
+  }
+
+  /** 그 토픽의 합친 요청이 바뀌었으면 서버에 알립니다 (구독자가 모두 떠나면 구독 취소). */
+  private syncTopic(topic: string, before: TopicSubscription | null): void {
+    if (this.state.getSnapshot() !== 'open') return;
+    const after = this.subscriptions.request(topic);
+    if (!requestChanged(before, after)) return;
+    if (after) this.sendSubscribe(after);
+    else this.channel?.send(JSON.stringify({ op: 'unsubscribe', topic }));
   }
 
   private sendSubscribe(subscription: TopicSubscription): void {
@@ -118,8 +124,6 @@ export class RosbridgeClient implements TopicSource, TopicSink {
       return;
     }
     if (packet.op !== 'publish' || typeof packet.topic !== 'string') return;
-    this.subscribers.forEach((subscriber) => {
-      if (subscriber.subscription.topic === packet.topic) subscriber.handler(packet.msg);
-    });
+    this.subscriptions.deliver(packet.topic, packet.msg, this.now());
   }
 }
