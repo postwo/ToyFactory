@@ -22,6 +22,7 @@ from glr_main_server.api import create_app
 from glr_main_server.limo_link import LimoLink
 from glr_main_server.order_log import OrderLog
 from glr_main_server.perception_link import PerceptionLink
+from glr_main_server.skewer_relay import SkewerRelay
 from glr_main_server.skills import MockSkillRunner, UnavailableSkillRunner
 from glr_main_server.state_machine import OrderManager, StepPolicy
 from glr_main_server.config import is_mock, load_config, resolve_domains
@@ -81,6 +82,19 @@ class MainServer:
         """대시보드(제어 도메인)의 작업자 명령을 받는다. 지난 명령은 다시 받지 않는다(래치 아님)."""
         self.bridge.control.subscribe(String, topic, lambda m: operator_commands.handle(m.data, orders))
 
+    def start_skewer_relay(self, topics: dict[str, str], limits: dict[str, float]) -> SkewerRelay:
+        """키팅 끝 -> LIMO 출발·도착 -> 꼬치 시작 -> 복귀 중계 (skewer_relay.py). 모두 제어 도메인."""
+        control = self.bridge.control
+        names = {'start': topics['skewer_start'], 'limo_home': topics['skewer_limo_home'], 'status': topics['skewer_status']}
+        relay = SkewerRelay(self.store, self.limo.command, self.publish_state_event,
+                            lambda key, body: control.publish(String, names[key], String(data=json.dumps(body, ensure_ascii=False))),
+                            **{k: float(v) for k, v in limits.items()})
+        latched = QoSProfile(depth=20, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        control.subscribe(String, topics['kitbox_complete'], lambda m: relay.on_kitbox_complete(m.data), latched)
+        control.subscribe(String, topics['skewer_arm_clear'], lambda m: relay.on_arm_clear(m.data))
+        control.create_timer(0.5, relay.tick)
+        return relay
+
     def publish_estop(self, value: bool) -> None:
         for runner in (self.bridge.limo, self.bridge.control):
             runner.publish(Bool, self.estop_topic, Bool(data=value), ESTOP_QOS)
@@ -116,6 +130,7 @@ def main() -> None:
                           perception_wait_s=float(wf['perception_wait_s']),
                           on_event=server.publish_state_event)
     server.listen_operator(cfg['topics']['operator_command'], orders)
+    server.start_skewer_relay(cfg['topics'], cfg['skewer_relay'])
     app = create_app(store, server.publish_estop, limo_cmd=server.limo.command, orders=orders,
                      mock_runner=runner if mock else None)
     bridge.start()

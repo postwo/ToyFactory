@@ -43,6 +43,9 @@ def _setup(context, *_):
         # 가짜 LIMO 는 mock 에서만 띄운다 (실제 LIMO 는 LIMO 본체에서 실행).
         **({'limo': Node(package='glr_main_server', executable='mock_limo_node',
                          additional_env={'ROS_DOMAIN_ID': str(limo_dom)})} if mock else {}),
+        # 실제 LIMO 는 /limo_state 를 내지 않아, LIMO 의 기존 토픽으로 상태를 추정해 이 PC 에서 내준다 (LIMO 코드는 바꾸지 않음).
+        **({} if mock else {'limo_bridge': Node(package='glr_main_server', executable='limo_state_bridge',
+                                                additional_env={'ROS_DOMAIN_ID': str(limo_dom)})}),
         'control': Node(package='glr_control', executable='control_node',
                         parameters=[{'mock': mock}], additional_env={'ROS_DOMAIN_ID': str(ctrl_dom)}),
     }
@@ -52,6 +55,6 @@ def _setup(context, *_):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('mock', default_value='false'),
-        DeclareLaunchArgument('only', default_value='all', description='all|main|camera|control|limo(mock 전용)'),
+        DeclareLaunchArgument('only', default_value='all', description='all|main|camera|control|limo(mock 전용)|limo_bridge(실물 LIMO 상태 추정)'),
         OpaqueFunction(function=_setup),
     ])
