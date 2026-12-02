@@ -59,7 +59,9 @@ export class RosbridgeClient implements TopicSource, TopicSink {
     if (this.state.getSnapshot() === 'open') this.sendSubscribe(subscription);
     return () => {
       this.subscribers.delete(subscriber);
-      if (this.state.getSnapshot() === 'open') this.channel?.send(JSON.stringify({ op: 'unsubscribe', topic: subscription.topic }));
+      // id 없는 unsubscribe 는 그 토픽의 구독을 모두 끊으므로, 같은 토픽을 받는 곳이 남아 있으면 보내지 않습니다.
+      const shared = [...this.subscribers].some((other) => other.subscription.topic === subscription.topic);
+      if (!shared && this.state.getSnapshot() === 'open') this.channel?.send(JSON.stringify({ op: 'unsubscribe', topic: subscription.topic }));
     };
   }
 

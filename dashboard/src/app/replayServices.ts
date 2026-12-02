@@ -29,7 +29,7 @@ function recordTopics(config: AppConfig): RecordTopic[] {
     { topic: config.process.cardTopic, type: 'glr_interfaces/CardOrder', minIntervalMs: 0 },
     { topic: config.process.twinTopic, type: 'std_msgs/String', minIntervalMs: 0 },
     { topic: config.process.cameraHealthTopic, type: 'glr_interfaces/Health', minIntervalMs: 0 },
-    { topic: config.process.cameraInfoTopic, type: 'sensor_msgs/CameraInfo', minIntervalMs: 0, timeOnly: true },
+    { topic: config.process.cameraFrameTopic, type: 'sensor_msgs/CompressedImage', minIntervalMs: 0, timeOnly: true },
     // 카메라는 LIMO 만 남깁니다. Unity 화면은 재현 때 Unity 가 다시 그립니다.
     { topic: config.limoCamera.topic, type: config.limoCamera.type, minIntervalMs: CAMERA_INTERVAL_MS },
   ];
