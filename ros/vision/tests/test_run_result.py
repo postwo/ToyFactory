@@ -129,3 +129,37 @@ def test_pick_item_emits_stop_code(monkeypatch, tmp_path, capsys):
     with pytest.raises(SystemExit):
         P.main()
     assert RR.parse(capsys.readouterr().out) == {"ok": False, "code": "RPC_READ_FAIL", "reason": "관절 각도를 읽지 못했습니다"}
+
+
+# ---------------------------------------------------------------- run_kitting 만 멈춤 신호를 받았을 때
+def test_stream_passes_interrupt_to_child_and_keeps_its_output(tmp_path, capsys):
+    """실행기는 run_kitting 에만 SIGINT 를 보낸다 → run_kitting 이 하위 스크립트에 넘기고 그 정리 출력·결과 줄까지 받는다."""
+    import os
+    import signal
+    import threading
+    import run_kitting as R
+    child = tmp_path / "fake_pick.py"
+    child.write_text(
+        "import time\n"
+        "print('집기 중', flush=True)\n"
+        "try:\n"
+        "    time.sleep(30)\n"
+        "except KeyboardInterrupt:\n"
+        "    print('하위 정리 끝', flush=True)\n"
+        "    print('@@RESULT {\"ok\": false, \"code\": \"INTERRUPTED\", \"reason\": \"중단\"}', flush=True)\n"
+        "    raise SystemExit(130)\n")
+    # 하위 스크립트는 새 세션: 이 시험에서 pytest 에 보내는 SIGINT 를 같이 받지 않게 (실행기가 run_kitting 에만 보내는 경우와 같다)
+    real_popen = R.subprocess.Popen
+    R_popen = lambda *a, **k: real_popen(*a, start_new_session=True, **k)  # noqa: E731
+    timer = threading.Timer(1.0, lambda: os.kill(os.getpid(), signal.SIGINT))
+    try:
+        R.subprocess.Popen = R_popen
+        timer.start()
+        with pytest.raises(KeyboardInterrupt):
+            R.stream([sys.executable, str(child)], "집기", tmp_path)
+    finally:
+        R.subprocess.Popen = real_popen
+        timer.cancel()
+    out = capsys.readouterr().out
+    assert "하위 단계에도 멈춤 신호를 보냅니다" in out
+    assert "    하위 정리 끝" in out

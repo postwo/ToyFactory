@@ -23,14 +23,25 @@
   PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py                # 실제로 움직인다
   PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --plan-only    # 버튼 → 실행 연결만 시험 (계획만, 움직이지 않음)
   run_kitting.py 에 더 넘길 옵션은 -- 뒤에: kitting_launcher.py -- --immediate-pause
-끄기: Ctrl+C (키팅이 도는 중이면 키팅도 함께 멈춘다 — 움직이던 동작은 끝까지 갈 수 있으니 비상정지를 쓰세요)
+끄기: Ctrl+C. 키팅이 도는 중이면 키팅에 멈춤 신호(SIGINT)를 보내고, 키팅이 정리(실행 로그 aborted, FR5 서버 끄기)를
+      마칠 때까지 최대 STOP_WAIT_S 초 출력을 보여 준 뒤 대시보드에 RUN_STOPPED 를 보내고 끈다.
+      움직이던 동작은 끝까지 갈 수 있으니 급하면 비상정지를 쓰세요.
 기록: results/kitting/launcher/<시각>.log (실행마다 run_kitting.py 출력 전체)
+
+실행기가 꺼져도 키팅이 엉뚱하게 죽지 않게 (2026-12-02)
+  - run_kitting.py 는 새 세션으로 띄운다: 터미널의 Ctrl+C·창 닫기는 실행기만 받고, 실행기가 순서대로 멈춘다.
+  - 출력은 파이프가 아니라 기록 파일로 바로 쓴다. 실행기는 그 파일을 따라 읽어 화면에 보여 준다.
+    (파이프였을 때는 실행기가 죽으면 키팅이 다음 print 에서 BrokenPipeError 로 동작 중간에 죽었다)
+  - 실행기가 어떻게 끝나든(강제 종료 포함) 키팅은 SIGINT 를 받아(PR_SET_PDEATHSIG) Ctrl+C 와 같은 정리 길로 끝난다.
+    지켜보는 실행기 없이 키팅만 혼자 계속 돌지 않는다.
 """
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -46,10 +57,15 @@ COMMAND_TOPIC = "/operator_command"
 STATE_TOPIC = "/state_event"
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
 CYCLE1_ARGS = ["--card", "--no-wait"]
+STOP_WAIT_S = 60.0            # 실행기를 끌 때 키팅이 정리를 마치기를 기다리는 최대 시간
+TAIL_POLL_S = 0.1
+PR_SET_PDEATHSIG = 1          # linux/prctl.h
 
 
 class Child(Protocol):
     def poll(self) -> Optional[int]: ...
+
+    def interrupt(self) -> None: ...
 
     @property
     def result(self) -> Optional[dict]: ...
@@ -111,9 +127,27 @@ class KittingLauncher:
         self._say(f"[실행기] 시작 명령을 받았습니다 → {' '.join(args[1:])}")
         self._child = self._spawn(args)
 
+    def shutdown(self, wait_s: float = STOP_WAIT_S, sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        """실행기를 끌 때: 도는 키팅에 멈춤 신호를 보내고 정리가 끝나기를 기다린 뒤, 대시보드에 멈춤을 알린다."""
+        if self._child is None or self._child.poll() is not None:
+            self.busy
+            return
+        self._say(f"[실행기] 키팅에 멈춤 신호를 보내고 정리를 기다립니다 (최대 {wait_s:.0f} 초). "
+                  "움직이던 동작은 끝까지 갈 수 있으니 급하면 비상정지를 쓰세요.")
+        self._child.interrupt()
+        end = clock() + wait_s
+        while self._child.poll() is None and clock() < end:
+            sleep(0.2)
+        if self._child.poll() is None:
+            self._say("[실행기] 키팅이 아직 끝나지 않았습니다. 실행기가 꺼지면 키팅도 멈춤 신호를 한 번 더 받습니다.")
+            self._notify({"code": "RUN_STOPPED", "reason": "실행기를 꺼서 중단", "stop_code": "INTERRUPTED"})
+            return
+        self.busy           # 끝난 이유를 대시보드에 알린다 (Ctrl+C 로 멈추면 INTERRUPTED)
+
 
 class LoggedChild:
-    """띄운 run_kitting.py. 출력에서 마지막 결과 줄(run_result)을 기억한다."""
+    """띄운 run_kitting.py. 기록 파일을 따라 읽어 화면에 보여 주고, 마지막 결과 줄(run_result)을 기억한다."""
 
     def __init__(self, process: subprocess.Popen):
         self.process = process
@@ -125,29 +159,62 @@ class LoggedChild:
         # 출력을 다 읽기 전에는 끝난 것으로 보지 않는다 (결과 줄을 놓치지 않게).
         return code if code is None or self.done.is_set() else None
 
+    def interrupt(self) -> None:
+        """run_kitting.py 에만 SIGINT (Ctrl+C 와 같은 정리 길). 하위 스크립트에는 run_kitting 이 넘긴다."""
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGINT)
+
+
+def _die_with_launcher() -> None:
+    """(자식 프로세스에서, exec 전에) 실행기가 죽으면 SIGINT 를 받게 한다. 리눅스 전용, 실패해도 띄우기는 계속한다."""
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(PR_SET_PDEATHSIG, int(signal.SIGINT))
+    except (OSError, AttributeError):
+        pass
+
+
+def tail(path: Path, finished: Callable[[], bool], on_line: Callable[[str], None],
+         sleep: Callable[[float], None] = time.sleep) -> None:
+    """기록 파일을 따라 읽는다. 줄이 끝나야(\n) 넘기고, finished() 가 참이 된 뒤 남은 것을 모두 넘기고 끝낸다."""
+    pending = ""
+    with path.open(encoding="utf-8", errors="replace") as f:
+        while True:
+            piece = f.readline()
+            if piece:
+                pending += piece
+                if pending.endswith("\n"):
+                    on_line(pending)
+                    pending = ""
+                continue
+            if finished():
+                rest = pending + f.read()
+                for line in rest.splitlines(keepends=True):
+                    on_line(line if line.endswith("\n") else line + "\n")
+                return
+            sleep(TAIL_POLL_S)
+
 
 def spawn_logged(logdir: Path) -> Spawn:
-    """run_kitting.py 를 ros/vision 에서 띄우고, 출력을 화면과 기록 파일에 함께 남긴다."""
+    """run_kitting.py 를 ros/vision 에서 새 세션으로 띄운다. 출력은 기록 파일로 바로 쓰고, 실행기는 따라 읽어 화면에 보여 준다."""
     def spawn(args: list[str]) -> Child:
         logdir.mkdir(parents=True, exist_ok=True)
         path = logdir / time.strftime("%Y%m%d_%H%M%S.log")
-        # 파이프로 받으면 파이썬 출력이 쌓였다가 늦게 나온다. 진행이 바로 보이게 버퍼를 끈다.
+        # 파일로 받아도 파이썬 출력이 쌓였다가 늦게 나온다. 진행이 바로 보이게 버퍼를 끈다.
         env = dict(os.environ, PYTHONUNBUFFERED="1")
-        process = subprocess.Popen(args, cwd=VISION, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                   text=True, encoding="utf-8", errors="replace", env=env)
-
+        with path.open("w", encoding="utf-8") as out:
+            process = subprocess.Popen(args, cwd=VISION, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                       env=env, start_new_session=True, preexec_fn=_die_with_launcher)
         child = LoggedChild(process)
+
+        def on_line(line: str) -> None:
+            print(line, end="", flush=True)
+            found = RR.parse(line)     # 들여 쓴 하위 스크립트의 결과 줄은 읽지 않는다
+            if found is not None:
+                child.result = found
 
         def pump() -> None:
             try:
-                with path.open("w", encoding="utf-8") as f:
-                    for line in process.stdout:
-                        print(line, end="", flush=True)
-                        f.write(line)
-                        f.flush()
-                        found = RR.parse(line)     # 들여 쓴 하위 스크립트의 결과 줄은 읽지 않는다
-                        if found is not None:
-                            child.result = found
+                tail(path, lambda: process.poll() is not None, on_line)
             finally:
                 child.done.set()
         threading.Thread(target=pump, daemon=True).start()
@@ -176,6 +243,11 @@ def run_ros(launcher: KittingLauncher) -> None:
         while True:
             executor.spin_once(timeout_sec=0.5)
             launcher.busy       # 끝난 키팅을 알리고 다음 시작을 받을 수 있게 한다
+    except KeyboardInterrupt:
+        # Humble 의 rclpy 는 Ctrl+C 뒤에도 컨텍스트를 살려 두므로 (2026-12-02 확인) 키팅을 정리한 뒤 RUN_STOPPED 를 보낼 수 있다
+        launcher.shutdown()
+        time.sleep(0.5)         # 마지막 사건이 나갈 시간
+        raise
     finally:
         node.destroy_node()
         context.try_shutdown()

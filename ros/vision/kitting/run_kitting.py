@@ -58,6 +58,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -156,10 +157,34 @@ def stream(cmd: list[str], what: str, cwd: Path) -> tuple[int, str]:
     print(f"  $ {' '.join(Path(c).name if i == 1 else c for i, c in enumerate(cmd[1:], 1))}")
     p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ.copy())
     lines = []
-    for line in p.stdout:
-        print("    " + line.rstrip())
-        lines.append(line)
-    return p.wait(), "".join(lines)
+    try:
+        for line in p.stdout:
+            print("    " + line.rstrip())
+            lines.append(line)
+        return p.wait(), "".join(lines)
+    except KeyboardInterrupt:
+        stop_child(p)
+        raise
+
+
+CHILD_STOP_GRACE_S = 0.5      # 터미널 Ctrl+C 는 하위 스크립트도 같이 받는다 → 그만큼 기다린 뒤에도 돌고 있을 때만 넘긴다
+CHILD_STOP_WAIT_S = 60.0
+
+
+def stop_child(p: subprocess.Popen) -> None:
+    """run_kitting 만 멈춤 신호(SIGINT)를 받았을 때 (실행기가 보냄) 하위 스크립트에도 넘기고, 그 정리가 끝날 때까지 출력을 받는다.
+    먼저 끝내 버리면 하위 스크립트가 출력할 곳을 잃어(BrokenPipeError) 기록·결과 줄 없이 죽는다."""
+    try:
+        p.wait(timeout=CHILD_STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        print("    [중단] 하위 단계에도 멈춤 신호를 보냅니다")
+        p.send_signal(signal.SIGINT)
+    try:
+        for line in p.stdout:
+            print("    " + line.rstrip())
+        p.wait(timeout=CHILD_STOP_WAIT_S)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt, OSError, ValueError):
+        pass
 
 
 def child_result(code: int, out: str, what: str, default_code: str) -> dict:
