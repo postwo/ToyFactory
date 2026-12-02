@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import arm  # noqa: E402
 import fr5_client  # noqa: E402
 import kitting_launcher as KL  # noqa: E402
+import run_result as RR  # noqa: E402
 
 
 def fake_tool(monkeypatch, outputs):
@@ -125,8 +126,9 @@ def test_any_failure_after_start_closes_the_run_log_and_prints_stop_line(monkeyp
     assert exit_code == 1
     assert runs[0][0] == "start"
     assert runs[-1][:4] == ("end", "fail", "--cause", code)       # 실행 로그가 열린 채 남지 않는다
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[멈춤]"))
-    assert KL.stop_event(1, line)["stop_code"] == code             # 실행기가 원인을 대시보드로 넘긴다
+    out = capsys.readouterr().out
+    assert any(ln.startswith("[멈춤]") for ln in out.splitlines())  # 사람이 읽는 줄
+    assert KL.stop_event(1, RR.parse(out))["stop_code"] == code      # 실행기는 결과 줄로 원인을 대시보드에 넘긴다
 
 
 def test_run_log_start_failure_stops_with_hint(monkeypatch, capsys):

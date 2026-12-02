@@ -77,6 +77,7 @@ import kitbox_slots as K  # noqa: E402
 import kitting_topics as KT  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
+import run_result as RR  # noqa: E402
 import runlog  # noqa: E402
 import state_event as SE  # noqa: E402
 from operator_gate import OperatorGate  # noqa: E402
@@ -159,6 +160,18 @@ def stream(cmd: list[str], what: str, cwd: Path) -> tuple[int, str]:
         print("    " + line.rstrip())
         lines.append(line)
     return p.wait(), "".join(lines)
+
+
+def child_result(code: int, out: str, what: str, default_code: str) -> dict:
+    """하위 스크립트(pick_item·orient_check)의 결과 한 줄(run_result)을 읽는다. 실패면 그 원인 코드 그대로 멈춘다.
+    (2026-12-02 전에는 출력 문구를 정규식으로 읽어, 문구가 바뀌면 흐름이 깨지고 원인 코드는 PICK_FAILED 등으로 뭉개졌다)"""
+    r = RR.parse(out)
+    if r is None:
+        raise Stop(f"{what}: 결과 줄이 없습니다 (종료 코드 {code})",
+                   "MOTION_STOPPED" if P.motion_stopped(out) else default_code)
+    if not r.get("ok"):
+        raise Stop(f"{what}: {r.get('reason') or '이유 없음'}", r.get("code") or default_code)
+    return r
 
 
 def tool(args: list[str], what: str, step: str, slot: int | None = None) -> str:
@@ -306,17 +319,6 @@ def fr5_run_safe(*args: str) -> None:
         fr5_run(*args)
     except Exception as e:  # noqa: BLE001
         print(f"  [기록] {e}", file=sys.stderr)
-
-
-def stop_cause(e: BaseException) -> tuple[str, str]:
-    """멈춘 예외 → (원인 코드, 이유). Stop 이 아닌 예외도 실행기·대시보드가 읽는 [멈춤] 줄과 실행 로그로 남긴다.
-    (2026-12-02: 카메라 영상이 안 오면 find_items.grab 이 SystemExit 을 내고, 그 밖의 예외도 잡지 않아 실행 로그가 열린 채
-     남았다 → 다음 시작의 fr5_run start 가 '이미 실행 중' 으로 계속 실패)"""
-    if isinstance(e, Stop):
-        return e.code, str(e)
-    if isinstance(e, SystemExit):
-        return "UNEXPECTED_EXIT", str(e.code) if e.code not in (None, 1) else "하위 단계가 종료했습니다"
-    return "UNEXPECTED_ERROR", f"예상하지 못한 오류 {type(e).__name__}: {e}"
 
 
 # ---------------------------------------------------------------- 단계
@@ -502,8 +504,9 @@ class _Shifted:
 
 def pick_ball(item: str) -> None:
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, "--confirm-motion"], f"{item} 집기", HERE.parent)
-    if code != 0 or "완료:" not in out:
-        raise Stop(f"{item} 집기 실패 (pick_item 종료 코드 {code})", "MOTION_STOPPED" if P.motion_stopped(out) else "PICK_FAILED")
+    r = child_result(code, out, f"{item} 집기", "PICK_FAILED")
+    if r.get("mode") != "grasp":
+        raise Stop(f"{item}: pick_item 이 집지 않고 끝났습니다 ({r.get('mode')}).", "PICK_FAILED")
 
 
 def wrap(a: float) -> float:
@@ -516,15 +519,9 @@ def orient(item: str, x: float, y: float, rz: float | None) -> tuple[float, floa
     if rz is not None:
         cmd.insert(-1, f"--rz={rz:.2f}")
     code, out = stream(cmd, f"{item} 방향 확인", HERE.parent)
-    if code != 0:
-        raise Stop(f"{item} 방향 확인 실패 (orient_check 종료 코드 {code})",
-                   "MOTION_STOPPED" if P.motion_stopped(out) else "ORIENT_FAILED")
-    rzs = re.findall(r"\[2\.\d\] 확인 자세: .* rz (-?[\d.]+)", out)
-    photo = re.search(r"확인 자세에서 멈춤\. 사진: (\S+\.npz)", out)
-    if not rzs or not photo:
-        raise Stop(f"{item}: orient_check 결과에서 rz 나 사진을 읽지 못했습니다.", "ORIENT_FAILED")
-    off = re.search(r"차이 ([+-]?[\d.]+)°", out)
-    return float(rzs[-1]), (float(off.group(1)) if off else None), photo.group(1)
+    r = child_result(code, out, f"{item} 방향 확인", "ORIENT_FAILED")
+    off = r.get("edge_off")
+    return float(r["rz"]), (None if off is None else float(off)), str(r["photo"])
 
 
 def face(item: str, photo: str, rz: float) -> str:
@@ -566,10 +563,7 @@ def pick_flat(item: str) -> None:
     # 1) 위치: pick_item 계획만 (팔은 scan_workbox_r 에 있다. 움직이지 않음)
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, f"--face-dir={FLAT_FACE_DIR_PLAN}"],
                        f"{item} 위치 찾기", HERE.parent)
-    m = re.search(r"집기 xy \((-?[\d.]+), (-?[\d.]+)\)", out)
-    if code != 0 or not m:
-        raise Stop(f"{item} 를 작업박스에서 찾지 못했습니다.", "VISION_NOT_FOUND")
-    cx, cy = float(m.group(1)), float(m.group(2))
+    cx, cy = (float(v) for v in child_result(code, out, f"{item} 위치 찾기", "VISION_NOT_FOUND")["xy"])
     # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
     #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
     rz_a, off_a, photo_a = orient(item, cx, cy, None)
@@ -592,7 +586,11 @@ def pick_flat(item: str) -> None:
         try:
             rz_b, off_b, photo_b = orient(item, cx, cy, cand)
         except Stop as e:
-            print(f"  rz {cand:.1f} 확인 실패 ({e}) → 반대쪽 90° 로")
+            # 닿지 않아 움직이지 않았을 때만 반대쪽으로 간다. 비상정지(MOTION_STOPPED) 등은 그대로 멈춘다
+            # (전에는 어떤 실패든 반대쪽으로 다시 움직이려 했고, 원인 코드도 ORIENT_FAILED 로 바뀌었다).
+            if e.code != "UNREACHABLE":
+                raise
+            print(f"  rz {cand:.1f} 확인 자세에 닿지 않음 → 반대쪽 90° 로")
             continue
         v_b = face(item, photo_b, rz_b)
         break
@@ -1015,6 +1013,8 @@ def main() -> None:
     logdir.mkdir(parents=True, exist_ok=True)
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
+    # 실행기(kitting_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
+    result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "run_kitting 이 결과 없이 끝났습니다"}
     switch = None
     # FR5 상주 서버: 접속 한 번으로 이 실행 내내 도구를 부른다 (LIMO 기다리는 동안도 켜 둔다. 2026-11-29 사용자 결정).
     # 켜지 못하면 도구를 따로 실행한다 (느리지만 같은 동작). --no-server 로 끌 수 있다.
@@ -1079,6 +1079,7 @@ def main() -> None:
             else:
                 print(f"(계획만: 팔이 {KIT_POSE} 에 있으면 칸 찾기까지 해 봅니다)")
             log["result"] = "plan_only"
+            result = {"ok": True, "mode": "plan"}
             print(f"계획만 끝. 실제로 하려면 --confirm-motion. 기록: {logdir}")
             return
 
@@ -1148,10 +1149,12 @@ def main() -> None:
             done_items += items
 
         log["result"] = "done"
+        result = {"ok": True, "mode": "done", "items": done_items}
         fr5_run_safe("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
         print(f"\n완료: {len(done_items)}개를 넣었습니다. 기록: {logdir}")
     except KeyboardInterrupt:
         log["result"] = "interrupted"
+        result = {"ok": False, "code": "INTERRUPTED", "reason": "사람이 Ctrl+C 로 중단"}
         print("\n[중단] Ctrl+C. 하위 도구가 움직이던 중이면 그 동작은 끝까지 갈 수 있습니다 — 비상정지를 쓰세요.")
         if started:
             fr5_run_safe("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
@@ -1159,7 +1162,8 @@ def main() -> None:
     except BaseException as e:  # noqa: BLE001  Stop 이 아닌 멈춤(SystemExit, 예상 못 한 오류)도 같은 길로 정리한다
         if isinstance(e, SystemExit) and e.code in (0, None):
             raise
-        code, reason = stop_cause(e)
+        result = RR.failure(e)
+        code, reason = result["code"], result["reason"]
         if not isinstance(e, (Stop, SystemExit)):
             traceback.print_exc()
         log["result"] = f"stopped: {reason}"
@@ -1171,14 +1175,17 @@ def main() -> None:
             fr5_run_safe("end", "fail", "--cause", code, "--reason", reason)
         sys.exit(1)
     finally:
-        if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
-            switch.close()
-            os.environ.pop("FR5_PAUSE_FILE", None)
-        SE.stop()
-        if server:
-            server.stop()
-        topics.close()
-        step(stage="end", result=log["result"])
+        try:
+            if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
+                switch.close()
+                os.environ.pop("FR5_PAUSE_FILE", None)
+            SE.stop()
+            if server:
+                server.stop()
+            topics.close()
+            step(stage="end", result=log["result"])
+        finally:
+            RR.emit(result)         # 정리가 실패해도 결과 줄은 남긴다 (맨 마지막 줄)
 
 
 if __name__ == "__main__":

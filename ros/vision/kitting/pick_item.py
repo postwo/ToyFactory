@@ -45,6 +45,7 @@ import arm  # noqa: E402  (FR5 도구 호출 창구)
 import box_correct as B  # noqa: E402
 import runlog  # noqa: E402
 import hover_check  # noqa: E402  (hover 에서 화면으로 위치 확인)
+import run_result as RR  # noqa: E402  (부른 쪽에 넘기는 결과 한 줄)
 import find_items as F  # noqa: E402
 from handeye import HandEye, rpy_to_matrix  # noqa: E402
 from settings import VisionSettings  # noqa: E402
@@ -295,6 +296,12 @@ def main() -> None:
     def save_log():
         (logdir / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1))
 
+    # 부른 쪽(run_kitting)에 넘기는 결과 (run_result). 끝날 때 한 줄로 찍는다.
+    #   계획만: {"ok": true, "mode": "plan", "xy": [x, y], "grasp_z": z, "yaw": rz 또는 null}
+    #   집기:   {"ok": true, "mode": "grasp", "xy": [x, y], "yaw": rz}  /  hover 에서 멈춤: "mode": "hover"
+    #   멈춤:   {"ok": false, "code": "<원인 코드>", "reason": "..."}
+    result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "pick_item 이 결과 없이 끝났습니다"}
+
     try:
         # 1. scan
         print(f"[1] scan: {SCAN_POSE}")
@@ -363,6 +370,8 @@ def main() -> None:
                 log["steps"].append({"step": "plan", "look_tcp": look.round(1).tolist(),
                                      "grasp": [*xy.round(1).tolist(), FRUITS[a.fruit]["grasp_z"]]})
                 log["result"] = "plan_only"
+                result = {"ok": True, "mode": "plan", "xy": xy.round(1).tolist(), "grasp_z": FRUITS[a.fruit]["grasp_z"],
+                          "yaw": None}
                 return
             run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}",
                       f"--hover-clear={hover_clear_look:.1f}"], "관찰 자세로 이동", True, "look")
@@ -400,6 +409,8 @@ def main() -> None:
                   f"그리퍼 rz {'닿지 않음' if gy is None else f'{gy:.1f}'}. 실제로는 --confirm-motion)")
             log["steps"].append({"step": "plan", "grasp": [*xy.round(1).tolist(), FRUITS[a.fruit]["grasp_z"]]})
             log["result"] = "plan_only"
+            result = {"ok": True, "mode": "plan", "xy": xy.round(1).tolist(), "grasp_z": FRUITS[a.fruit]["grasp_z"],
+                      "yaw": None if gy is None else round(gy, 2)}
             return
 
         # 3. 집기
@@ -439,6 +450,7 @@ def main() -> None:
         if a.hover_only:
             log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})
             log["result"] = "hover_only"
+            result = {"ok": True, "mode": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 2)}
             runlog.event("pick", result="ok", detail={"stage": "hover", "xy": xy.round(1).tolist(),
                                                       "yaw": round(grip_yaw, 1), "grasp_z": gz, "log_dir": str(logdir)})
             print(f"hover 에서 멈춤. 이어서 잡으려면: tray_pick_tool grasp --x={xy[0]:.1f} --y={xy[1]:.1f} --grasp-z={gz} "
@@ -453,15 +465,25 @@ def main() -> None:
                      detail={"stage": "grasp", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1), "grasp_z": gz,
                              "log_dir": str(logdir)})
         print(f"완료: {a.fruit} 를 잡고 hover 높이에 있습니다." if log["result"] == "success" else "집기 결과를 확인하세요.")
+        result = ({"ok": True, "mode": "grasp", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 2)}
+                  if log["result"] == "success" else
+                  {"ok": False, "code": "GRASP_UNCONFIRMED", "reason": f"{a.fruit}: 집기 성공을 확인하지 못했습니다."})
     except Stop as e:
         log["result"] = f"stopped: {e}"
+        result = RR.failure(e)
         if confirm:     # 계획만 모드는 팔을 움직이지 않으므로 실행 로그에 남기지 않는다
             runlog.event("pick", result="fail", cause_code=e.code, detail={"reason": str(e), "log_dir": str(logdir)})
         print(f"[멈춤] {e}")
         sys.exit(1)
+    except BaseException as e:  # noqa: BLE001  카메라 영상 없음(SystemExit) 등도 원인과 함께 넘긴다
+        if not (isinstance(e, SystemExit) and e.code in (0, None)):
+            log["result"] = f"stopped: {e}"
+            result = RR.failure(e)
+        raise
     finally:
         save_log()
         print(f"기록: {logdir}")
+        RR.emit(result)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@
   - 대시보드에 '시작됨'(OPERATOR_START)은 run_kitting.py 가 준비를 마친 뒤에 보낸다. 실행기가 대신 보내지 않는다.
   - 키팅이 멈춰 끝나면(종료 코드 0 이 아님) 실행기가 /state_event 로 RUN_STOPPED 를 보낸다
     ({"code": "RUN_STOPPED", "reason": "<멈춘 이유>", "stop_code": "<원인 코드>"}).
+    이유와 원인 코드는 run_kitting.py 가 마지막에 찍는 결과 한 줄(run_result, @@RESULT {...})에서 읽는다.
     대시보드는 대기로 돌아가 이유를 보여 주고, 다시 시작할 수 있다.
   - 사람은 이때도 비상정지 버튼을 들고 옆에 있어야 한다. 대시보드는 원격에서도 열 수 있으므로,
     작업 영역에 사람이 손을 넣고 있을 때는 이 실행기를 끄거나 대시보드를 누르지 않게 알린다.
@@ -30,7 +31,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -40,6 +40,8 @@ from typing import Callable, Optional, Protocol
 
 HERE = Path(__file__).resolve().parent
 VISION = HERE.parent
+sys.path.insert(0, str(HERE))
+import run_result as RR  # noqa: E402
 COMMAND_TOPIC = "/operator_command"
 STATE_TOPIC = "/state_event"
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
@@ -50,26 +52,21 @@ class Child(Protocol):
     def poll(self) -> Optional[int]: ...
 
     @property
-    def stop_line(self) -> Optional[str]: ...
+    def result(self) -> Optional[dict]: ...
 
 
 Spawn = Callable[[list[str]], Child]
 
-STOP_CODE = re.compile(r"\(원인 코드 ([A-Z][A-Z0-9_]*)\)")
 
-
-def stop_event(code: int, stop_line: Optional[str]) -> dict:
-    """키팅이 멈춰 끝났을 때 대시보드로 보낼 사건. run_kitting.py 의 '[멈춤] <이유>  (원인 코드 X). 팔은 …' 줄을 읽는다."""
+def stop_event(code: int, result: Optional[dict]) -> dict:
+    """키팅이 멈춰 끝났을 때 대시보드로 보낼 사건. run_kitting.py 의 결과 한 줄(run_result)을 읽는다."""
     if code == 130:
         return {"code": "RUN_STOPPED", "reason": "사람이 Ctrl+C 로 중단", "stop_code": "INTERRUPTED"}
-    if not stop_line:
+    if not result or result.get("ok"):
         return {"code": "RUN_STOPPED", "reason": f"키팅이 멈췄습니다 (종료 코드 {code}). 실행기 기록을 확인하세요.",
                 "stop_code": "RUN_FAILED"}
-    reason = stop_line.replace("[멈춤]", "", 1)
-    found = STOP_CODE.search(reason)
-    reason = reason[:found.start()] if found else reason
-    return {"code": "RUN_STOPPED", "reason": reason.strip().rstrip(".") or "이유 없음",
-            "stop_code": found.group(1) if found else "RUN_FAILED"}
+    return {"code": "RUN_STOPPED", "reason": str(result.get("reason") or "이유 없음").strip().rstrip("."),
+            "stop_code": str(result.get("code") or "RUN_FAILED")}
 
 
 class KittingLauncher:
@@ -98,7 +95,7 @@ class KittingLauncher:
                   "다음 시작을 기다립니다.")
         if code != 0:
             # 대시보드가 '동작 중' 에 남지 않게, 멈춘 이유와 함께 대기로 돌려 보낸다.
-            self._notify(stop_event(code, self._child.stop_line))
+            self._notify(stop_event(code, self._child.result))
         self._child = None
         return False
 
@@ -116,16 +113,16 @@ class KittingLauncher:
 
 
 class LoggedChild:
-    """띄운 run_kitting.py. 출력에서 마지막 '[멈춤]' 줄을 기억한다."""
+    """띄운 run_kitting.py. 출력에서 마지막 결과 줄(run_result)을 기억한다."""
 
     def __init__(self, process: subprocess.Popen):
         self.process = process
-        self.stop_line: Optional[str] = None
+        self.result: Optional[dict] = None
         self.done = threading.Event()
 
     def poll(self) -> Optional[int]:
         code = self.process.poll()
-        # 출력을 다 읽기 전에는 끝난 것으로 보지 않는다 (멈춘 이유 줄을 놓치지 않게).
+        # 출력을 다 읽기 전에는 끝난 것으로 보지 않는다 (결과 줄을 놓치지 않게).
         return code if code is None or self.done.is_set() else None
 
 
@@ -148,8 +145,9 @@ def spawn_logged(logdir: Path) -> Spawn:
                         print(line, end="", flush=True)
                         f.write(line)
                         f.flush()
-                        if line.lstrip().startswith("[멈춤]"):
-                            child.stop_line = line.strip()
+                        found = RR.parse(line)     # 들여 쓴 하위 스크립트의 결과 줄은 읽지 않는다
+                        if found is not None:
+                            child.result = found
             finally:
                 child.done.set()
         threading.Thread(target=pump, daemon=True).start()
