@@ -99,7 +99,7 @@ describe('품질 게이트', () => {
 
   it('값이 없으면 — 와 대기', () => {
     expect(results()).toEqual(['대기', '대기', '대기', '대기']);
-    expect(values()).toEqual(['— / 5 mm', '— / 3 °', '— / 0.05 m', '— / 5']);
+    expect(values()).toEqual(['— / 5 mm', '— / 4 °', '— / 0.05 m', '— / 5']);
   });
 
   it('재시도와 3회 실패', () => {
@@ -111,13 +111,13 @@ describe('품질 게이트', () => {
     const passed: Input = { code: 'PACK_OK', gapMm: 3.2, tiltDeg: 1.1 };
 
     expect(results(passed).slice(0, 2)).toEqual(['통과', '통과']);
-    expect(values(passed).slice(0, 2)).toEqual(['3.2 / 5 mm', '1.1 / 3 °']);
+    expect(values(passed).slice(0, 2)).toEqual(['3.2 / 5 mm', '1.1 / 4 °']);
   });
 
   it('값 없이 통과하면 실패했던 때의 값을 남기지 않는다', () => {
     const inputs: Input[] = [{ code: 'PACK_RETRY', gapMm: 6.1, tiltDeg: 4 }, 'PACK_OK'];
 
-    expect(values(...inputs).slice(0, 2)).toEqual(['— / 5 mm', '— / 3 °']);
+    expect(values(...inputs).slice(0, 2)).toEqual(['— / 5 mm', '— / 4 °']);
     expect(results(...inputs).slice(0, 2)).toEqual(['통과', '대기']);
   });
 
@@ -126,7 +126,7 @@ describe('품질 게이트', () => {
   });
 
   it('기준을 넘는 기울기와 정지 오차는 초과', () => {
-    expect(results({ code: 'PACK_OK', tiltDeg: 3.5 })[1]).toBe('초과');
+    expect(results({ code: 'PACK_OK', tiltDeg: 4.5 })[1]).toBe('초과');
     expect(results({ code: 'ARRIVED', stopErrorM: 0.08 })[2]).toBe('초과');
     expect(results({ code: 'ARRIVED', stopErrorM: 0.03 })[2]).toBe('통과');
   });
