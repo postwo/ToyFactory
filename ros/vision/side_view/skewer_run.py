@@ -138,11 +138,14 @@ def detect_fruit(name: str, tries: int = 5) -> dict:
 
 HOLE_TOP_REJECT_MM = 15.0    # 구멍 속 깊이를 잘못 읽으면 좌표가 100 mm 넘게 튄다 (12-03 포도). 그런 검출은 버리고 다시 찍는다
 
+HOLE_TOP_X_MAX_MM = 10.0     # 구멍 x 가 윗면 중심에서 이보다 멀면 오검출 (정상은 3~8 mm, 12-04 파인애플 오검출 13.4~13.7)
+
 
 def pick_detection(name: str, detections: list) -> dict:
     """그 이름이고 구멍 좌표가 있는 검출이 하나일 때만 준다 (화면과 같은 신뢰도 하한)."""
     mine = [r for r in detections if r["fruit"] == name and r["hole_xyz"] is not None and (r.get("yolo_conf") or 0.0) >= detect_mode.MIN_CONF
-            and ("xyz" not in r or math.dist(r["hole_xyz"][:2], r["xyz"][:2]) <= HOLE_TOP_REJECT_MM)]
+            and ("xyz" not in r or (math.dist(r["hole_xyz"][:2], r["xyz"][:2]) <= HOLE_TOP_REJECT_MM
+                                    and abs(r["hole_xyz"][0] - r["xyz"][0]) <= HOLE_TOP_X_MAX_MM))]
     if len(mine) != 1:
         raise RobotStop(f"{name} 을(를) 하나로 정하지 못했습니다 ({len(mine)}곳)")
     return mine[0]
