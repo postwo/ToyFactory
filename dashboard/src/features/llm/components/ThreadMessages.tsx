@@ -127,6 +127,6 @@ interface ThreadListProps {
 }
 
 export function ThreadList({ messages, onDecide }: ThreadListProps) {
-  if (!messages.length) return <div className="msg-sys">보여 줄 분석이 없습니다. 시연 모드에서는 “이 실행 다시 분석”을, 아니면 “결과 새로 읽기”를 누르세요.</div>;
+  if (!messages.length) return <div className="msg-sys">보여 줄 분석이 없습니다. “결과 새로 읽기” 또는 “이 실행 다시 분석”을 누르세요.</div>;
   return <>{messages.map((m) => <ThreadItem key={m.id} message={m} onDecide={onDecide} />)}</>;
 }

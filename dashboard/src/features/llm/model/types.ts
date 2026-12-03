@@ -49,14 +49,6 @@ export interface RunSummary {
   readonly root_cause_options: readonly string[];
 }
 
-/** 시연 모드에서 재생할 저장된 응답 */
-export interface DemoScript {
-  readonly ms: number;
-  readonly out: AnalysisResult;
-  readonly chat?: string;
-  readonly claude?: ClaudeReply & { readonly ms: number };
-}
-
 /* ───── AI 서버에 저장된 분석 결과 (GET /runs, analysis/analyze.py 가 만든 analysis.json) ───── */
 
 export type StoredSource = 'ollama' | 'claude_code' | 'rules';
@@ -154,8 +146,6 @@ export interface FailedRun {
   readonly streak: number;
   readonly fresh?: boolean;
   readonly summary: RunSummary;
-  /** 시연용 저장 응답. 저장된 분석 결과(stored)에는 없습니다. */
-  readonly demo?: DemoScript;
   /** AI 서버에서 읽은 실제 분석 결과 */
   readonly stored?: StoredRunDetail;
 }

@@ -71,7 +71,6 @@ export interface AiServerConfig {
 }
 
 export interface AnalysisConfig {
-  readonly demoMode: boolean;
   readonly dailyEscalationLimit: number;
   readonly minConfidence: number;
   readonly probeTimeoutMs: number;
@@ -240,7 +239,6 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
       chatTimeoutMs: env.number('VITE_BRIDGE_TIMEOUT_MS'),
     },
     analysis: {
-      demoMode: env.boolean('VITE_DEMO_MODE'),
       dailyEscalationLimit: env.number('VITE_ESCALATION_DAILY_LIMIT'),
       minConfidence: env.number('VITE_ESCALATION_MIN_CONFIDENCE'),
       probeTimeoutMs: env.number('VITE_PROBE_TIMEOUT_MS'),

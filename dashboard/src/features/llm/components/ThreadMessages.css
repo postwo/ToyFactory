@@ -1,11 +1,11 @@
 .msg-sys { font-family: var(--mono); font-size: 11px; color: var(--ink-3); display: flex; gap: 8px; align-items: baseline; }
 .msg-sys::before { content: ""; width: 14px; height: 1px; background: var(--rule-2); flex: none; transform: translateY(-3px); }
 
-.msg-user { align-self: flex-end; max-width: 70%; background: var(--ink); color: var(--paper); padding: 8px 12px; font-size: 14px; }
+.msg-user { align-self: flex-end; max-width: 70%; background: var(--strong-bg); color: var(--strong-fg); padding: 10px 14px; font-size: 14px; line-height: 1.45; border-radius: 12px; border-bottom-right-radius: 3px; }
 .msg-user .k { color: inherit; opacity: .7; display: block; }
 
-.card { border: 1px solid var(--rule-2); background: var(--paper); max-width: 760px; }
-.card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.card { border: 1px solid var(--rule); background: var(--sheet-2); border-radius: var(--radius); max-width: 760px; }
+.card-h { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--line-2); flex-wrap: wrap; }
 .card-h b { font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
 .card-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; min-width: 0; }
 /* 띄어쓰기 없는 긴 글(실패 detail JSON, 파일 경로 등)도 카드 안에서 줄을 바꾼다
@@ -15,9 +15,9 @@
 .card ul { margin: 0; padding-left: 18px; }
 .card li { margin: 2px 0; }
 
-.who-ic { width: 18px; height: 18px; display: inline-grid; place-items: center; font-family: var(--mono); font-size: 10px; font-weight: 600; }
+.who-ic { width: 18px; height: 18px; border-radius: 4px; display: inline-grid; place-items: center; font-family: var(--mono); font-size: 10px; font-weight: 600; }
 .who-ic.ollama { background: var(--ink); color: var(--paper); }
-.who-ic.claude { background: var(--safety); color: #16191b; }
+.who-ic.claude { background: var(--accent); color: var(--accent-ink); }
 
 .cause-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) 120px; gap: 10px; align-items: center; }
 .cause-line code { font-size: 14px; font-weight: 600; }
@@ -26,7 +26,7 @@
 
 .verdict-line { font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; border-top: 1px solid var(--rule); padding-top: 8px; }
 
-.esc { border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent); padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; max-width: 760px; }
+.esc { border: 1px solid var(--tone); background: color-mix(in srgb, var(--tone) 10%, transparent); padding: 8px 12px; border-radius: var(--radius); display: flex; gap: 10px; align-items: center; font-size: 13px; max-width: 760px; }
 .esc b { color: var(--tone); }
 
 .approve { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--rule); padding-top: 8px; }

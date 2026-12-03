@@ -24,7 +24,7 @@ export class RunRecord {
     else this.status = data.fresh ? 'todo' : 'esc';
   }
 
-  /** AI 서버에 저장된 실제 분석 결과인가 (아니면 시연용) */
+  /** AI 서버에 저장된 실제 분석 결과인가 */
   get isStored(): boolean {
     return this.data.stored !== undefined;
   }
