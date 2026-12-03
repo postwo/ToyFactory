@@ -55,12 +55,16 @@
 from __future__ import annotations
 
 import argparse
+import _thread
 import json
 import os
+import threading
 import re
+import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -68,13 +72,16 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-import face_check as FC
+import arm  # noqa: E402  (FR5 도구 호출 창구: 실행·재시도·멈춤 예외)
+import estop as ES  # noqa: E402  (대시보드 비상정지 → 동작 멈춤)
+import face_check as FC  # noqa: E402
 import hover_check as HC  # noqa: E402
 import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
 import kitting_topics as KT  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
+import run_result as RR  # noqa: E402
 import runlog  # noqa: E402
 import state_event as SE  # noqa: E402
 from operator_gate import OperatorGate  # noqa: E402
@@ -118,7 +125,12 @@ BOX_SCORE_MAX = 10.0           # 박스 모델 맞춤 점수 [px] (11-28 실측 
 # y: 사용자는 가로만 맞췄다. 긴 방향은 실제로 잘 들어간 포도(1번 -712.5)·레몬(2번 -678.6)·블루베리(3번 -631.8) 자리와 오늘 칸 찾기의 차이 평균 -12.5 를 전 칸에 쓴다
 #    (칸 찾기 보정 -9.8 / -15.9 / -12.1). 4번은 -12.5 로 넣어서 잘 앉았다.
 #    5번 (12-02 사용자): 파인애플이 -12.5 로 넣었더니 박스 끝 벽 쪽으로 약 8 mm 붙어 앉아, 칸 위 (540.6,-545.8)에서 +y 8 mm 이동한 자리를 5번 칸 중심으로 승인 → y -4.5.
-PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-10.0, -12.5), 5: (-10.0, -4.5)}
+# 2026-12-03 (초록 선 기준 칸 찾기로 바뀐 뒤): 빈 박스 칸 찾기(14:26, 방향 89.4°, 점수 4.34, 4번 560.0,-565.5 / 5번 560.5,-522.0)와
+#   사용자가 칸 위 z 150 에서 눈으로 맞춘 자리의 차이.
+#   5번: (541.5, -534.6) "맞아" → (-19.0, -12.6). 12-03 오전 (-10, -4.5) 로 넣은 파인애플이 빨간 끝 모서리에 걸릴 뻔했다.
+#   4번: (541.0, -578.0) 에 넣은 스타푸르트를 보고 "-y, +x 로 3 mm" → (544.0, -581.0) → (-16.0, -15.5).
+#   1~3번은 아직 새 칸 찾기로 확인하지 않았다 (12-02 값 그대로).
+PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-16.0, -15.5), 5: (-19.0, -12.6)}
 # (이전 값, 11-30 새 scan_kitbox_r 에서 눈으로 맞춘 것: {1: (-7.2, -13.8), 2: (-10.2, -20.0), 3: (-13.2, -16.2), 4: (-12.2, -16.2), 5: (-12.2, -16.2)})
 EDGE_RETRIES = 2              # 앞 테두리가 허용을 넘을 때 그리퍼를 고쳐 돌려 다시 확인하는 최대 횟수 (이전 1)
 EDGE_TOL_DEG = 5.0             # 납작한 재료: 앞 테두리와 손가락 닫힘 방향 차이 허용 (사용자 규칙 5°)
@@ -131,7 +143,7 @@ ANCHOR_SHIFT_MAX_MM = 15.0           # 이보다 다르면 LIMO·박스가 움�
 # 박스 모델이 칸 하나(약 44 mm) 옆으로 맞춰져, 차 있는 칸이 [2, 4] 로 나오고 KITBOX_MOVED 로 멈췄다. 실제는 [1, 3]).
 # 한 칸 밀어서 이미 넣은 칸 자리와 이만큼 안으로 맞고, 사진의 차 있는 칸도 넣은 칸과 같을 때만 바로잡는다.
 SLIP_MATCH_MM = 10.0
-CONNECT_TRIES = 6
+CONNECT_TRIES = arm.CONNECT_TRIES
 CARD_POSE = "card"
 CARD_ABOVE_Z = 200.0           # card 자세 위에서 내려가기 전 높이 (작업박스 벽·카드 위로 지나가게)
 CARD_STATE_FILE = "card_state.json"
@@ -143,10 +155,8 @@ WAIT_SETTLE_S = 5.0            # 돌아온 것으로 본 뒤 LIMO 가 완전히 
 BASE_RZ = -109.29              # scan_workbox_r 의 rz (orient_check base). 90° 돌릴 때 이쪽에 가까운 것을 먼저      # 계획만 위치를 얻을 때 넘기는 값 (위치에는 영향 없음)
 
 
-class Stop(Exception):
-    def __init__(self, msg: str, code: str):
-        super().__init__(msg)
-        self.code = code
+# 멈춤 예외는 pick_item·hover_check 와 같은 클래스 하나다 (arm.Stop). 따로 두면 run_kitting 이 그쪽 멈춤을 잡지 못한다.
+Stop = arm.Stop
 
 
 # ---------------------------------------------------------------- 도구 호출
@@ -155,40 +165,51 @@ def stream(cmd: list[str], what: str, cwd: Path) -> tuple[int, str]:
     print(f"  $ {' '.join(Path(c).name if i == 1 else c for i, c in enumerate(cmd[1:], 1))}")
     p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=os.environ.copy())
     lines = []
-    for line in p.stdout:
-        print("    " + line.rstrip())
-        lines.append(line)
-    return p.wait(), "".join(lines)
+    try:
+        for line in p.stdout:
+            print("    " + line.rstrip())
+            lines.append(line)
+        return p.wait(), "".join(lines)
+    except KeyboardInterrupt:
+        stop_child(p)
+        raise
+
+
+CHILD_STOP_GRACE_S = 0.5      # 터미널 Ctrl+C 는 하위 스크립트도 같이 받는다 → 그만큼 기다린 뒤에도 돌고 있을 때만 넘긴다
+CHILD_STOP_WAIT_S = 60.0
+
+
+def stop_child(p: subprocess.Popen) -> None:
+    """run_kitting 만 멈춤 신호(SIGINT)를 받았을 때 (실행기가 보냄) 하위 스크립트에도 넘기고, 그 정리가 끝날 때까지 출력을 받는다.
+    먼저 끝내 버리면 하위 스크립트가 출력할 곳을 잃어(BrokenPipeError) 기록·결과 줄 없이 죽는다."""
+    try:
+        p.wait(timeout=CHILD_STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        print("    [중단] 하위 단계에도 멈춤 신호를 보냅니다")
+        p.send_signal(signal.SIGINT)
+    try:
+        for line in p.stdout:
+            print("    " + line.rstrip())
+        p.wait(timeout=CHILD_STOP_WAIT_S)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt, OSError, ValueError):
+        pass
+
+
+def child_result(code: int, out: str, what: str, default_code: str) -> dict:
+    """하위 스크립트(pick_item·orient_check)의 결과 한 줄(run_result)을 읽는다. 실패면 그 원인 코드 그대로 멈춘다.
+    (2026-12-02 전에는 출력 문구를 정규식으로 읽어, 문구가 바뀌면 흐름이 깨지고 원인 코드는 PICK_FAILED 등으로 뭉개졌다)"""
+    r = RR.parse(out)
+    if r is None:
+        raise Stop(f"{what}: 결과 줄이 없습니다 (종료 코드 {code})",
+                   "MOTION_STOPPED" if P.motion_stopped(out) else default_code)
+    if not r.get("ok"):
+        raise Stop(f"{what}: {r.get('reason') or '이유 없음'}", r.get("code") or default_code)
+    return r
 
 
 def tool(args: list[str], what: str, step: str, slot: int | None = None) -> str:
-    """C++ 도구 실행 (pick_item.run_tool 과 같고, 칸 번호를 GLR_SLOT 으로 넘긴다). 실패하면 멈춘다."""
-    cmd = [str(P.TOOLS / args[0])] + args[1:] + ["--confirm-motion"]
-    print(f"  $ {args[0]} {' '.join(args[1:])}")
-    env = runlog.env(step, slot=slot)
-    for attempt in range(CONNECT_TRIES):    # 2026-11-29: 연결이 몇 초씩 끊겨 3번·2초로는 모자랐다 (4번 칸 그리퍼 열기)
-        r = FR.run([args[0]] + cmd[1:], env=env)
-        out = r.stdout + r.stderr
-        if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < CONNECT_TRIES - 1:
-            print("    (연결 실패, 3 초 뒤 다시 시도)")
-            runlog.event(step, result="retry", cause_code="CONNECT_FAIL", slot=slot,
-                         detail={"cmd": args[0], "what": what, "attempt": attempt + 1})
-            time.sleep(3.0)
-            continue
-        break
-    for line in out.splitlines():
-        if any(s in line for s in ("[이동]", "[오류]", "[실패]", "도착", "그리퍼 위치", "집기 성공")):
-            print("    " + line)
-    if r.returncode != 0:
-        errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
-        # 이동 도구는 움직이기 전에 역운동학을 보고 닿지 않으면 거절한다 (pick_item.run_tool 과 같다)
-        code = "UNREACHABLE" if P.ik_refused(out) else "MOTION_STOPPED" if P.motion_stopped(out) else "TOOL_FAILED"
-        runlog.event(step, result="fail", cause_code=code, slot=slot,
-                     detail={"cmd": " ".join(args), "what": what, "exit_code": r.returncode, "errors": errors,
-                             "moved": code != "UNREACHABLE"})
-        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
-                   code)
-    return out
+    """C++ 도구 실행 (arm.run_tool, 칸 번호를 GLR_SLOT 으로 넘긴다). 실패하면 멈춘다."""
+    return arm.run_tool(args, what, step, slot)
 
 
 def goto(pose: str, step: str, slot: int | None = None) -> None:
@@ -317,7 +338,20 @@ NOT_AT_START = (f"팔이 {KIT_POSE} 나 {WORK_POSE}, 카드 자세 위, 또는 �
 
 
 def fr5_run(*args: str) -> None:
-    subprocess.run([sys.executable, "-m", "analysis.fr5_run", *args], cwd=REPO, check=True)
+    """실행 로그 명령 (analysis.fr5_run). 실패하면 멈춘다 (RUN_LOG_FAILED)."""
+    r = subprocess.run([sys.executable, "-m", "analysis.fr5_run", *args], cwd=REPO)
+    if r.returncode != 0:
+        hint = (" 이전 실행 로그가 열린 채 남았을 수 있습니다. 확인 후: python3 -m analysis.fr5_run end fail --reason \"<이유>\""
+                if args and args[0] == "start" else "")
+        raise Stop(f"실행 로그 '{args[0] if args else ''}' 명령이 실패했습니다 (종료 코드 {r.returncode}).{hint}", "RUN_LOG_FAILED")
+
+
+def fr5_run_safe(*args: str) -> None:
+    """멈춘 뒤 정리할 때의 실행 로그 명령: 실패해도 알리기만 하고 예외를 내지 않는다 (정리 중 다른 예외로 [멈춤] 줄을 잃지 않게)."""
+    try:
+        fr5_run(*args)
+    except Exception as e:  # noqa: BLE001
+        print(f"  [기록] {e}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- 단계
@@ -450,9 +484,13 @@ def fit_once(logdir: Path, quiet: bool = False):
                                  "refit": {"theta": round(fit2.theta_deg, 1), "score": round(fit2.score, 2)}, "prior": list(prior)})
             if not bad2:
                 fit, bad = fit2, False
+    if fit.tape_uv is None and not quiet:
+        # 2026-12-03: 초록 선(1번 칸 시작) 없이 맞추면 경계선 점수는 한 칸 밀린 자리가 더 좋을 수 있다 (스타푸르트가 3번으로 보였다)
+        print("  [주의] 초록 선(1번 칸 시작)이 안 보여 칸 번호가 한 칸 밀렸을 수 있습니다")
     if not bad:
         save_fit_prior(fit)
     cv2.imwrite(str(logdir / f"{tag}_slots.jpg"), K.draw(color, cam, fit))
+    _LAST_SHOT.update(photo=logdir / f"{tag}.npz", tape_uv=fit.tape_uv)
     full = [k + 1 for k, occ in enumerate(fit.occupied) if occ]
     if not quiet:
         print(f"  박스: ({fit.x:.1f}, {fit.y:.1f}) 방향 {fit.theta_deg:.1f}°, 테두리 z {fit.rim_z:.0f}, 맞춤 점수 {fit.score:.2f} px")
@@ -461,8 +499,60 @@ def fit_once(logdir: Path, quiet: bool = False):
     return fit, bad, full, tag
 
 
+TRUSTED_FIT_FILE = "kitbox_trusted.json"   # results/kitting/ 아래. 마지막으로 믿을 만하게 찾은 칸 자리와 그때 초록 선의 화면 위치
+TRUSTED_TAPE_PX = 8.0                      # 같은 자세(scan_kitbox_r)에서 초록 선이 이 안이면 박스가 움직이지 않은 것
+TRUSTED_MAX_AGE_S = 3 * 3600
+_LAST_SHOT: dict = {}                       # fit_once 가 마지막으로 찍은 사진과 맞춤의 초록 선
+
+
+def save_trusted(slots, tape_uv) -> None:
+    if tape_uv is None:
+        return
+    (P.F.results_dir() / TRUSTED_FIT_FILE).write_text(json.dumps(
+        {"slots": [[round(x, 1), round(y, 1)] for x, y in slots], "tape_uv": [round(float(v), 1) for v in tape_uv],
+         "time": time.time(), "at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False, indent=1))
+
+
+def trusted_slots(photo: Path):
+    """박스가 그대로인데(초록 선이 같은 화면 자리) 칸 찾기만 흔들렸으면, 마지막으로 믿을 만했던 칸 자리. 아니면 None."""
+    f = P.F.results_dir() / TRUSTED_FIT_FILE
+    if not f.exists() or not Path(photo).exists():
+        return None
+    data = json.loads(f.read_text())
+    if time.time() - data["time"] > TRUSTED_MAX_AGE_S:
+        return None
+    tu = np.array(data["tape_uv"], float)
+    cands = K.green_tape_candidates(np.load(photo)["color"])
+    d = min((float(np.linalg.norm(np.array(c, float) - tu)) for c in cands), default=None)
+    if d is None or d > TRUSTED_TAPE_PX:
+        return None
+    return [tuple(xy) for xy in data["slots"]], d, data["at"]
+
+
 def find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
-    """빈손, scan_kitbox_r 에서 찍어 다섯 칸 위치. 시작할 때 박스는 비어 있다고 본다."""
+    """빈손, scan_kitbox_r 에서 찍어 다섯 칸 위치.
+    2026-12-03 사용자 결정 (B): 재료가 들어간 박스는 맞춤이 흔들린다 (스타푸르트를 넣은 뒤 방향 80°, 옆으로 40 mm → KITBOX_MOVED).
+    박스가 그대로면(초록 선이 같은 화면 자리) 처음 믿을 만하게 찾은 칸 자리를 그대로 쓴다. 초록 선이 옮겨졌으면 지금처럼 멈춘다."""
+    try:
+        slots = _find_slots(logdir, confirm)
+    except Stop as e:
+        if e.code not in ("KITBOX_MOVED", "KITBOX_FIT_BAD") or not _LAST_SHOT:
+            raise
+        got = trusted_slots(_LAST_SHOT["photo"])
+        if got is None:
+            raise
+        slots, d, at = got
+        print(f"  [칸 찾기] 이번 맞춤은 믿을 수 없지만 ({e.code}) 초록 선이 그대로({d:.1f} px)라 박스는 움직이지 않았습니다 "
+              f"→ {at} 에 찾은 칸 자리를 씁니다")
+        if confirm:
+            runlog.event("kitbox", result="info", cause_code="KITBOX_TRUST_FIRST",
+                         detail={"refused": e.code, "tape_px": round(d, 1), "trusted_at": at})
+        return slots
+    save_trusted(slots, _LAST_SHOT.get("tape_uv"))
+    return slots
+
+
+def _find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
     t0 = time.monotonic()
     fit, bad, full, tag = fit_once(logdir)
     if confirm:
@@ -503,8 +593,9 @@ class _Shifted:
 
 def pick_ball(item: str) -> None:
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, "--confirm-motion"], f"{item} 집기", HERE.parent)
-    if code != 0 or "완료:" not in out:
-        raise Stop(f"{item} 집기 실패 (pick_item 종료 코드 {code})", "MOTION_STOPPED" if P.motion_stopped(out) else "PICK_FAILED")
+    r = child_result(code, out, f"{item} 집기", "PICK_FAILED")
+    if r.get("mode") != "grasp":
+        raise Stop(f"{item}: pick_item 이 집지 않고 끝났습니다 ({r.get('mode')}).", "PICK_FAILED")
 
 
 def wrap(a: float) -> float:
@@ -515,17 +606,20 @@ def orient(item: str, x: float, y: float, rz: float | None) -> tuple[float, floa
     """orient_check 실행 → (잡을 rz, 앞 테두리 차이 deg 또는 None, 확인 사진 경로)."""
     cmd = [sys.executable, str(HERE / "orient_check.py"), item, f"{x:.1f}", f"{y:.1f}", "--confirm-motion"]
     if rz is not None:
-        cmd.insert(-1, f"--rz={rz:.2f}")
+        # 2026-12-03: 166.9 + 19.7 = 186.6 을 그대로 넘겨 역운동학 해 없음 → 반대 각도(6.6)로 손목을 160° 돌리다 고장 1/19.
+        # -180~180 으로 접어 넘긴다 (186.6 → -173.4).
+        cmd.insert(-1, f"--rz={wrap(rz):.2f}")
     code, out = stream(cmd, f"{item} 방향 확인", HERE.parent)
-    if code != 0:
-        raise Stop(f"{item} 방향 확인 실패 (orient_check 종료 코드 {code})",
-                   "MOTION_STOPPED" if P.motion_stopped(out) else "ORIENT_FAILED")
-    rzs = re.findall(r"\[2\.\d\] 확인 자세: .* rz (-?[\d.]+)", out)
-    photo = re.search(r"확인 자세에서 멈춤\. 사진: (\S+\.npz)", out)
-    if not rzs or not photo:
-        raise Stop(f"{item}: orient_check 결과에서 rz 나 사진을 읽지 못했습니다.", "ORIENT_FAILED")
-    off = re.search(r"차이 ([+-]?[\d.]+)°", out)
-    return float(rzs[-1]), (float(off.group(1)) if off else None), photo.group(1)
+    r = child_result(code, out, f"{item} 방향 확인", "ORIENT_FAILED")
+    off = r.get("edge_off")
+    return float(r["rz"]), (None if off is None else float(off)), str(r["photo"])
+
+
+def _aspect_pick(item: str, photo_a: str, photo_b: str) -> int | None:
+    """두 사진의 가로/세로 판단이 한쪽 민무늬, 한쪽 무늬면 민무늬 쪽 (0 또는 1). 아니면 None."""
+    fa, fb = FC.classify(photo_a, item)[1], FC.classify(photo_b, item)[1]
+    pair = (fa.get("by_aspect"), fb.get("by_aspect"))
+    return {("plain", "pattern"): 0, ("pattern", "plain"): 1}.get(pair)
 
 
 def face(item: str, photo: str, rz: float) -> str:
@@ -534,6 +628,19 @@ def face(item: str, photo: str, rz: float) -> str:
     runlog.vision("face", verdict, cause_code=None if verdict != "unknown" else "FACE_UNKNOWN",
                   detail={"grip_rz": round(rz, 2), "photo": photo, **feat})
     return verdict
+
+
+# 2026-12-03 사용자 결정: 딸기를 1번 칸에 넣을 때만 칸 위 기다리는 높이를 z 110 부터 시도한다.
+# scan_kitbox_r → 1번 칸 위 z 150 직선 이동이 컨트롤러 고장 1/33 (MoveL 185)으로 멈췄고, 같은 자리 z 110 은 바로 됐다.
+# (12-01 에도 1번 칸 운반 중 같은 고장. LIMO 가 밀려 1번 칸이 팔에서 멀어진 상태였다)
+HOVER_Z_FIRST = {("strawberry", 1): 110.0}
+
+
+def hover_z_candidates(item: str, slot: int) -> tuple:
+    first = HOVER_Z_FIRST.get((item, slot))
+    if first is None:
+        return PL.HOVER_Z_CANDIDATES
+    return tuple(z for z in PL.HOVER_Z_CANDIDATES if z <= first)
 
 
 SKIP_CROSS_CHECK = True   # 규칙 재료: 첫 자세가 plain 이면 rz±90 교차 확인을 건너뛴다
@@ -567,13 +674,11 @@ def pick_flat(item: str) -> None:
     # 1) 위치: pick_item 계획만 (팔은 scan_workbox_r 에 있다. 움직이지 않음)
     code, out = stream([sys.executable, str(HERE / "pick_item.py"), item, f"--face-dir={FLAT_FACE_DIR_PLAN}"],
                        f"{item} 위치 찾기", HERE.parent)
-    m = re.search(r"집기 xy \((-?[\d.]+), (-?[\d.]+)\)", out)
-    if code != 0 or not m:
-        raise Stop(f"{item} 를 작업박스에서 찾지 못했습니다.", "VISION_NOT_FOUND")
-    cx, cy = float(m.group(1)), float(m.group(2))
+    cx, cy = (float(v) for v in child_result(code, out, f"{item} 위치 찾기", "VISION_NOT_FOUND")["xy"])
     # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
     #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
     rz_a, off_a, photo_a = orient(item, cx, cy, None)
+    photo_b = None
     if item not in FC.RULE_ITEMS:
         # 정면 판단 기준이 아직 없는 재료 (납작한 재료는 2026-12-01 모두 기준이 생겼다): orient_check 첫 판단을 따른다.
         # 2026-11-29 사용자: 일단 해 보고 틀리면 그 재료의 확인 사진을 모아 기준을 만든다.
@@ -582,7 +687,7 @@ def pick_flat(item: str) -> None:
         v_a, v_b, rz_b, off_b = "plain", "pattern", None, None
     else:
         v_a = face(item, photo_a, rz_a)
-        v_b, rz_b, off_b = None, None, None
+        v_b, rz_b, off_b, photo_b = None, None, None, None
         if v_a == "plain" and SKIP_CROSS_CHECK:
             # 규칙이 있는 재료는 face_check 가 두 특징이 같은 답일 때만 plain 을 낸다. 첫 자세가 plain 이면 90° 확인을 생략한다
             # (2026-12-01 사용자 요청: 첫 판단이 맞았는데 매번 돌아 약 20초·불필요한 이동). 틀린 판단을 걸러 주던 교차 확인은 사라진다.
@@ -593,7 +698,11 @@ def pick_flat(item: str) -> None:
         try:
             rz_b, off_b, photo_b = orient(item, cx, cy, cand)
         except Stop as e:
-            print(f"  rz {cand:.1f} 확인 실패 ({e}) → 반대쪽 90° 로")
+            # 닿지 않아 움직이지 않았을 때만 반대쪽으로 간다. 비상정지(MOTION_STOPPED) 등은 그대로 멈춘다
+            # (전에는 어떤 실패든 반대쪽으로 다시 움직이려 했고, 원인 코드도 ORIENT_FAILED 로 바뀌었다).
+            if e.code != "UNREACHABLE":
+                raise
+            print(f"  rz {cand:.1f} 확인 자세에 닿지 않음 → 반대쪽 90° 로")
             continue
         v_b = face(item, photo_b, rz_b)
         break
@@ -611,6 +720,28 @@ def pick_flat(item: str) -> None:
     elif (v_a, v_b) == ("plain", "unknown"):
         print(f"  {item}: rz {rz_b:.1f} 는 불확실, rz {rz_a:.1f} 는 민무늬로 확실 → {rz_a:.1f} 를 씁니다")
         rz, off = rz_a, off_a
+    elif {v_a, v_b} == {"pattern", "unknown"} and item != "starfruit":
+        # 2026-12-03: 파인애플 rz -83.9 무늬(두 기준 모두), -173.9 불확실(가로/세로는 민무늬, 테두리는 무늬) → 실제로 -173.9 가 민무늬였다.
+        # 90° 차이 두 방향 중 하나는 민무늬이므로, 한쪽이 두 기준 모두 무늬면 다른 쪽을 쓴다. (스타푸르트는 무늬 판단이 틀린 적이 있어 빼고 아래 규칙으로)
+        rz, off = (rz_b, off_b) if v_a == "pattern" else (rz_a, off_a)
+        print(f"  {item}: 한쪽이 무늬로 확실하고 다른 쪽(rz {rz:.1f})이 불확실 → 그쪽을 씁니다")
+    elif (v_a, v_b) == ("unknown", "unknown") and item != "starfruit" and photo_b is not None \
+            and _aspect_pick(item, photo_a, photo_b) is not None:
+        # 2026-12-03: 파인애플 rz -107.3 (가로세로 무늬 / 테두리 민무늬), 162.7 (가로세로 민무늬 / 테두리 무늬) → 실제 162.7 이 민무늬.
+        # 오늘 납작한 재료 판단 15번에서 가로/세로 기준은 한 번도 틀리지 않았고, 엇갈릴 때 틀린 쪽은 늘 테두리 기준이었다.
+        # 두 쪽의 가로/세로 판단이 서로 반대(한쪽 민무늬, 한쪽 무늬)일 때만 그것을 따른다.
+        pick = _aspect_pick(item, photo_a, photo_b)
+        rz, off = (rz_a, off_a) if pick == 0 else (rz_b, off_b)
+        print(f"  {item}: 두 쪽 다 불확실이지만 가로/세로 기준으로 rz {rz:.1f} 쪽이 민무늬 → 그쪽을 씁니다")
+        runlog.vision("face", "aspect_pick", detail={"grip_rz": round(rz, 2)})
+    elif "plain" not in (v_a, v_b) and item == "starfruit" and photo_b is not None \
+            and FC.star_pick_plain(photo_a, photo_b) is not None:
+        # 2026-12-03: 90° 차이 두 방향 중 하나는 민무늬다. 한쪽 기준으로는 못 정해도 두 사진을 비교하면 정해진다
+        # (별 모서리가 한쪽에만 보이거나, 앞 테두리 점이 한쪽이 확실히 많다). 대시보드 실행에서 세 번 이렇게 멈췄다.
+        pick = FC.star_pick_plain(photo_a, photo_b)
+        rz, off = (rz_a, off_a) if pick == 0 else (rz_b, off_b)
+        print(f"  {item}: 판단이 ({v_a}, {v_b}) 지만 두 사진을 비교하면 rz {rz:.1f} 쪽이 민무늬 → 그쪽을 씁니다")
+        runlog.vision("face", "star_corner", detail={"grip_rz": round(rz, 2)})
     else:
         raise Stop(f"{item}: 두 방향의 정면 판단이 ({v_a}, {v_b}) 라 어느 쪽이 민무늬인지 정할 수 없습니다.", "FACE_UNDECIDED")
     print(f"  잡을 방향: rz {rz:.1f} (정면 민무늬)")
@@ -680,7 +811,7 @@ def place(item: str, slot: int, xy: tuple[float, float]) -> None:
     # 칸 위 기다릴 높이: 높은 것부터 바로 가 본다. 닿지 않으면 nudge_tool 이 움직이지 않고 거절하므로 다음 높이로.
     # (미리 높이마다 확인하면 FR5 접속 약 4 초씩. 2026-11-29 1번 칸은 150 이 안 닿아 110)
     hz = None
-    for cand in PL.HOVER_Z_CANDIDATES:
+    for cand in hover_z_candidates(item, slot):
         print(f"  {slot}번 칸 ({x:.1f}, {y:.1f}): z {cand:.0f} → z {z:.1f} 에서 놓기")
         try:
             move_to(x, y, cand, PL.PLACE_RZ, f"{slot}번 칸 위 z {cand:.0f}", "place", slot, min_z=PLACE_MIN_Z, max_travel=500)
@@ -702,17 +833,7 @@ def place(item: str, slot: int, xy: tuple[float, float]) -> None:
 # ---------------------------------------------------------------- 전체
 def reachable_pose(x: float, y: float, z: float, rx: float, ry: float, rz: float) -> bool:
     """임의 자세 (x, y, z, rx, ry, rz) 에 지금 팔 모양으로 역운동학 해가 있는지 (움직이지 않음)."""
-    cmd = [str(P.TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={rx:.2f}",
-           f"--ary={ry:.2f}", f"--arz={rz:.2f}", "--min-z=0", "--max-travel=1000"]
-    for _ in range(CONNECT_TRIES):
-        out = FR.run(["nudge_tool"] + cmd[1:])
-        text = out.stdout + out.stderr
-        if "역운동학 해: 있음" in text:
-            return True
-        if "역운동학 해: 없음" in text:
-            return False
-        time.sleep(3.0)
-    raise Stop("역운동학 확인 중 FR5 연결 실패", "RPC_READ_FAIL")
+    return arm.reachable_pose(x, y, z, rx, ry, rz, min_z=0.0)
 
 
 def card_tcp():
@@ -863,6 +984,37 @@ def wait_limo_return(logdir: Path, timeout_s: float) -> None:
     raise Stop(f"{timeout_s / 60:.0f} 분 안에 빈 키트박스가 돌아오지 않았습니다. 나중에 --cycle2 로 이어서 하세요.", "LIMO_NOT_RETURNED")
 
 
+ESTOP_HIT = threading.Event()       # 대시보드 비상정지를 받았다
+ESTOP_FIRST_WAIT_S = 1.5            # 시작할 때 래치된 비상정지 상태를 받기까지 기다리는 시간
+ESTOP_CODE = "ESTOP_DASHBOARD"
+
+
+def start_estop_watch(motion: ES.MotionFile) -> ES.EstopWatch | None:
+    """대시보드 비상정지(/emergency_stop)를 받기 시작한다. 받으면: 요청 파일에 stop → 움직이던 C++ 도구가 StopMotion,
+    새 동작은 보내지 않음 → 이 프로세스의 주 스레드를 끊어(KeyboardInterrupt) 정리 길로 끝낸다 (원인 코드 ESTOP_DASHBOARD).
+    소프트웨어 정지다. 물리 비상정지 버튼이 우선이다."""
+    def on_estop() -> None:
+        motion.stop()
+        ESTOP_HIT.set()
+        print("\n[비상정지] 대시보드에서 비상정지를 눌렀습니다 → 움직이던 동작을 멈추고(StopMotion) 키팅을 끝냅니다.", flush=True)
+        _thread.interrupt_main()
+    watch = ES.EstopWatch(on_estop)
+    if not watch.start():
+        print(f"[주의] 대시보드 비상정지를 받을 수 없습니다 ({watch.error}). 물리 비상정지 버튼만 쓸 수 있습니다.")
+        return None
+    if watch.wait_first(ESTOP_FIRST_WAIT_S):
+        print("대시보드 비상정지: 받는 중 (누르면 동작을 멈추고 키팅을 끝냅니다. 물리 버튼이 우선)")
+    else:
+        print("[주의] 대시보드 비상정지 상태를 받지 못했습니다 (메인 서버가 꺼져 있거나 도메인이 다름). "
+              "지금은 물리 비상정지 버튼만 쓸 수 있습니다.")
+    return watch
+
+
+def estop_stop() -> Stop:
+    """대시보드 비상정지로 끝날 때의 멈춤 (시작 전이면 걸려 있어서 시작하지 않은 것)."""
+    return Stop("대시보드 비상정지로 멈췄습니다", ESTOP_CODE)
+
+
 def operator_gate() -> OperatorGate:
     return OperatorGate(SE.receiver(), SE.emit)
 
@@ -955,7 +1107,7 @@ def ask_stop_reason() -> None:
         except EOFError:
             text = ""
         if text:
-            fr5_run("note", text, "--kind", "estop_reason", "--fail")
+            fr5_run_safe("note", text, "--kind", "estop_reason", "--fail")
             print("  실행 로그에 남겼습니다.")
             return
     print("  나중에 남기려면: python3 -m analysis.fr5_run note \"<이유>\" --kind estop_reason --fail"
@@ -981,7 +1133,7 @@ def main() -> None:
                     help="--card: 이번 꼬치에서 앞의 N개만 넣고 끝낸다 (처음 시험할 때. 0 = 전부). 나중 꼬치는 하지 않는다")
     ap.add_argument("--no-wait", action="store_true", help="--card: 이번 꼬치만 하고 끝낸다")
     ap.add_argument("--wait-timeout", type=float, default=1800.0, help="--card: LIMO 를 기다리는 최대 시간 [s]")
-    ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구를 매번 따로 실행한다 (느림)")
+    ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구가 매번 직접 접속한다 (시험·고장 찾기용, 느림)")
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
     ap.add_argument("--wait-start", action="store_true", help="대시보드의 시작 버튼을 받은 뒤에 움직인다")
     ap.add_argument("--start-timeout", type=float, default=600.0, help="--wait-start: 기다리는 최대 시간 [s]")
@@ -1026,16 +1178,39 @@ def main() -> None:
     logdir.mkdir(parents=True, exist_ok=True)
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
+    watch = None
+    # 실행기(kitting_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
+    result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "run_kitting 이 결과 없이 끝났습니다"}
     switch = None
-    # FR5 상주 서버: 접속 한 번으로 이 실행 내내 도구를 부른다 (LIMO 기다리는 동안도 켜 둔다. 2026-11-29 사용자 결정).
-    # 켜지 못하면 도구를 따로 실행한다 (느리지만 같은 동작). --no-server 로 끌 수 있다.
+    # FR5 상주 서버: 접속 한 번으로 도구를 부른다 (2026-11-29). 2026-12-03 사용자 결정: 접속은 무조건 서버로 하고,
+    # 실행이 끝나도 끄지 않는다 (끊는 것은 fr5_client.py stop). 켜지 못하면 도구마다 따로 접속하지 않고 움직이기 전에 멈춘다.
+    # --no-server 는 시험·고장 찾기용 (FR5_NO_SERVER=1: 도구가 직접 접속).
+    if a.no_server:
+        os.environ["FR5_NO_SERVER"] = "1"
     server = None if a.no_server else FR.Server(logdir / "fr5_server.log")
+    server_ok = True
     if server:
-        print("FR5 서버 켜는 중")
-        server.start()
+        print("FR5 서버 확인 중")
+        server_ok = server.start()
 
     # Unity 로 키팅 진행을 알리는 토픽 (실제로 움직일 때만. 이어서 할 때 앞 칸은 이미 찬 것으로 센다). 실패해도 키팅은 계속한다.
     topics = KT.KittingTopics(enabled=confirm, prefilled=[] if (a.card or a.cycle2) else ([n for n in range(1, 6) if n not in SLOT_OVERRIDE] if SLOT_OVERRIDE else list(range(1, first))))
+
+    def stop_run(e: BaseException) -> None:
+        """멈춤 정리: [멈춤] 줄, 실행 로그 end fail, 결과 줄. 끝내 sys.exit(1)."""
+        nonlocal result
+        result = RR.failure(e)
+        code, reason = result["code"], result["reason"]
+        if not isinstance(e, (Stop, SystemExit)):
+            traceback.print_exc()
+        log["result"] = f"stopped: {reason}"
+        print(f"\n[멈춤] {reason}  (원인 코드 {code}). 팔은 지금 자리에 있습니다.")
+        if started:
+            runlog.event("kitting", result="fail", cause_code=code, detail={"reason": reason})
+            if code == "MOTION_STOPPED":
+                ask_stop_reason()
+            fr5_run_safe("end", "fail", "--cause", code, "--reason", reason)
+        sys.exit(1)
 
     def step(**kw):
         log["steps"].append({"t": time.strftime("%H:%M:%S"), **kw})
@@ -1046,6 +1221,8 @@ def main() -> None:
             topics.placed(kw["item"], kw["slot"], kw.get("title", ""))
 
     try:
+        if not server_ok:
+            raise Stop(f"FR5 서버를 켜지 못해 움직이지 않습니다 (FR5 접속 실패일 수 있음. 기록 {FR.log_path()}).", "CONNECT_FAIL")
         at_kit, at_work, recovery = start_position()
         if not (at_kit or at_work or recovery):
             raise Stop(NOT_AT_START, "ARM_NOT_AT_START")
@@ -1090,6 +1267,7 @@ def main() -> None:
             else:
                 print(f"(계획만: 팔이 {KIT_POSE} 에 있으면 칸 찾기까지 해 봅니다)")
             log["result"] = "plan_only"
+            result = {"ok": True, "mode": "plan"}
             print(f"계획만 끝. 실제로 하려면 --confirm-motion. 기록: {logdir}")
             return
 
@@ -1102,6 +1280,12 @@ def main() -> None:
             print("카드 인식 노드: 준비됨")
         what = "카드 키팅" if a.card else "키팅 나중 꼬치 (--cycle2)" if a.cycle2 else "키팅"
         SE.start()
+        # FR5 동작 요청 파일: 대시보드 비상정지가 stop 을 쓰면 움직이던 C++ 도구가 멈춘다 (즉시 일시정지도 같은 파일을 쓴다)
+        motion = ES.MotionFile((logdir / "pause").resolve())
+        motion.prepare()
+        os.environ["FR5_PAUSE_FILE"] = str(motion.path)
+        os.environ["FR5_PAUSE_OWNER"] = str(os.getpid())   # 이 프로세스가 죽으면 도구가 pause 에 묶이지 않고 멈춘다 (fr5_server 상주)
+        watch = start_estop_watch(motion)
         gate = operator_gate()
         if a.wait_start:
             if not gate.available:
@@ -1118,9 +1302,8 @@ def main() -> None:
                 raise Stop("즉시 정지는 FR5 상주 서버가 있어야 합니다 (--no-server 없이).", "PAUSE_NEEDS_SERVER")
             if SE.receiver() is None:
                 raise Stop("대시보드 명령을 받을 수 없어 즉시 정지를 켤 수 없습니다.", "NO_COMMAND_CHANNEL")
-            switch = gate = PauseSwitch((logdir / "pause").resolve(), SE.receiver(), SE.emit)
+            switch = gate = PauseSwitch(motion, SE.receiver(), SE.emit)
             switch.start()
-            os.environ["FR5_PAUSE_FILE"] = str(switch.path)
         fr5_run("start", "kitting", "--auto", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
         started = True
         if a.cycle2:
@@ -1159,32 +1342,37 @@ def main() -> None:
             done_items += items
 
         log["result"] = "done"
-        fr5_run("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
+        result = {"ok": True, "mode": "done", "items": done_items}
+        fr5_run_safe("end", "done", "--reason", f"자동 {what} {len(done_items)}개 완료: " + ", ".join(done_items))
         print(f"\n완료: {len(done_items)}개를 넣었습니다. 기록: {logdir}")
-    except Stop as e:
-        log["result"] = f"stopped: {e}"
-        print(f"\n[멈춤] {e}  (원인 코드 {e.code}). 팔은 지금 자리에 있습니다.")
-        if started:
-            runlog.event("kitting", result="fail", cause_code=e.code, detail={"reason": str(e)})
-            if e.code == "MOTION_STOPPED":
-                ask_stop_reason()
-            fr5_run("end", "fail", "--cause", e.code, "--reason", str(e))
-        sys.exit(1)
     except KeyboardInterrupt:
+        if ESTOP_HIT.is_set():      # 대시보드 비상정지가 주 스레드를 끊었다 → 멈춤으로 정리한다
+            stop_run(estop_stop())
         log["result"] = "interrupted"
+        result = {"ok": False, "code": "INTERRUPTED", "reason": "사람이 Ctrl+C 로 중단"}
         print("\n[중단] Ctrl+C. 하위 도구가 움직이던 중이면 그 동작은 끝까지 갈 수 있습니다 — 비상정지를 쓰세요.")
         if started:
-            fr5_run("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
+            fr5_run_safe("end", "aborted", "--reason", "사람이 Ctrl+C 로 중단")
         sys.exit(130)
+    except BaseException as e:  # noqa: BLE001  Stop 이 아닌 멈춤(SystemExit, 예상 못 한 오류)도 같은 길로 정리한다
+        if isinstance(e, SystemExit) and e.code in (0, None):
+            raise
+        stop_run(estop_stop() if ESTOP_HIT.is_set() else e)   # 비상정지로 도구가 멈춰 실패한 것도 비상정지로 남긴다
     finally:
-        if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
-            switch.close()
+        try:
+            if watch:
+                watch.close()
+            if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
+                switch.close()
             os.environ.pop("FR5_PAUSE_FILE", None)
-        SE.stop()
-        if server:
-            server.stop()
-        topics.close()
-        step(stage="end", result=log["result"])
+            os.environ.pop("FR5_PAUSE_OWNER", None)
+            SE.stop()
+            if server:
+                server.stop()       # 접속은 유지한다 (서버를 끄지 않음)
+            topics.close()
+            step(stage="end", result=log["result"])
+        finally:
+            RR.emit(result)         # 정리가 실패해도 결과 줄은 남긴다 (맨 마지막 줄)
 
 
 if __name__ == "__main__":

@@ -86,7 +86,7 @@ export function createProcessServices({
   });
   const reception = new ReceptionMonitor(transport, topics, clock, timers);
   const timeline = new TimelineRecorder(store);
-  const cameraRate = new FrameRateMonitor(transport, config.cameraInfoTopic, clock, timers);
+  const cameraRate = new FrameRateMonitor(transport, config.cameraFrameTopic, clock, timers);
   const lineError = new MetricMonitor(
     transport, { topic: config.lineErrorTopic, type: 'limo_msgs/LineError', throttleMs: 100 },
     { parse: parseLineError, read: lineReading }, clock, timers,
@@ -131,7 +131,7 @@ export function createProcessServices({
         const twinName = demoTwinName(search);
         stopDemoFeeds = [
           robot.playTwin(twinName), robot.playHeartbeats(topics, twinName),
-          robot.playCameraInfo(config.cameraInfoTopic, twinName),
+          robot.playCameraFrames(config.cameraFrameTopic, twinName),
           robot.playMetrics(config.lineErrorTopic, config.cameraHealthTopic),
         ];
       }

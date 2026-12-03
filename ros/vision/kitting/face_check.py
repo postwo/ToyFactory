@@ -83,6 +83,65 @@ def blob_aspect(color: np.ndarray, name: str) -> float | None:
     return float(s[cv2.CC_STAT_WIDTH]) / float(s[cv2.CC_STAT_HEIGHT])
 
 
+STAR_CORNER_DEG = 15.0          # 스타푸르트 앞 테두리의 둘째 조각이 첫 조각과 이만큼 이상 꺾이면 별 모서리 = 확실히 무늬 면 정면
+
+
+def star_corner(npz: str) -> bool:
+    """스타푸르트 사진에서 앞 테두리가 별 모서리처럼 꺾였는가 (확실한 무늬 면).
+    2026-12-03 저장 사진 22장: 무늬 면은 둘째 조각이 20~89° 꺾인 경우가 10장, 민무늬 면은 꺾인 조각이 한 번도 없었다.
+    민무늬 면도 둘째 조각이 평행하게(0.2°) 잡히면 무늬로 판단되어(12-03 12:37 대시보드 실행) 두 방향 모두 pattern 으로 멈췄다."""
+    r = FP.analyze(str(npz), "starfruit") or {}
+    segs = r.get("segs") or []
+    if len(segs) < 2:
+        return False
+    a0 = segs[0]["ang"]
+    return any(abs((s["ang"] - a0 + 90.0) % 180.0 - 90.0) >= STAR_CORNER_DEG for s in segs[1:])
+
+
+STAR_EXTENT_MARGIN_MM = 1.0    # 두 방향 비교: 폭 차이가 이만큼 이상이고
+STAR_ASPECT_MARGIN = 0.02      # 가로/세로 차이가 이만큼 이상, 둘이 같은 쪽을 가리킬 때만 쓴다
+
+
+def _star_shape(npz: str):
+    """(폭 mm, 가로/세로). 못 재면 None."""
+    r = FP.analyze(str(npz), "starfruit") or {}
+    if r.get("extent") is None:
+        return None
+    a = blob_aspect(np.load(str(npz))["color"], "starfruit")
+    return None if a is None else (float(r["extent"]), float(a))
+
+
+STAR_PICK_MARGIN_PTS = 10      # 두 방향 비교: 앞 테두리 첫 조각 점이 이만큼 이상 많은 쪽이 민무늬
+
+
+def star_pick_plain(npz_a: str, npz_b: str) -> int | None:
+    """스타푸르트 두 방향(90° 차이) 사진 중 정면이 민무늬인 쪽 (0 = a, 1 = b). 정하지 못하면 None.
+    한쪽만 별 모서리가 보이면 다른 쪽. 아니면 앞 테두리 첫 조각의 점 수를 비교한다:
+    2026-11-27~12-03 짝 사진 9쌍 모두 민무늬 쪽이 더 많았다 (차이 11~87). 12-03 대시보드 실행에서는 민무늬 쪽 점이
+    107~125 로 한쪽 기준(130 이상)에 못 미쳐, 무늬 쪽(94~96)과 함께 pattern/unknown 으로 멈췄다."""
+    # 1) 폭(extent, mm)과 가로/세로(aspect)가 둘 다 같은 쪽이 작으면 그쪽이 민무늬. 짝 사진 11쌍 모두 무늬 쪽이 둘 다 컸다
+    #    (폭 무늬 23.6~32.4 / 민무늬 21.8~24.0, 같은 쌍 안에서 차이 1.6 이상; 가로/세로 차이 0.04 이상).
+    #    12-03 13:40 민무늬 쪽 앞 테두리가 9° 틀어져 꺾여 잡혀, 별 모서리 기준으로는 두 쪽 다 무늬로 보였다.
+    fa, fb = _star_shape(npz_a), _star_shape(npz_b)
+    if fa and fb:
+        de, dr = fa[0] - fb[0], fa[1] - fb[1]
+        if abs(de) >= STAR_EXTENT_MARGIN_MM and abs(dr) >= STAR_ASPECT_MARGIN and (de > 0) == (dr > 0):
+            return 1 if de > 0 else 0
+    ca, cb = star_corner(npz_a), star_corner(npz_b)
+    if ca != cb:
+        return 1 if ca else 0
+    if ca and cb:
+        return None
+
+    def pts(p):
+        segs = (FP.analyze(str(p), "starfruit") or {}).get("segs") or []
+        return int(segs[0]["n"]) if segs else 0
+    na, nb = pts(npz_a), pts(npz_b)
+    if abs(na - nb) < STAR_PICK_MARGIN_PTS:
+        return None
+    return 0 if na > nb else 1
+
+
 def classify(npz: str, name: str) -> tuple[str, dict]:
     """("plain" | "pattern" | "unknown", 근거). plain = 정면이 민무늬 면 = 이 rz 로 잡아도 된다."""
     r = FP.analyze(str(npz), name) or {}

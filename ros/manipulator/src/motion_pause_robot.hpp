@@ -2,10 +2,15 @@
 // 환경 변수 FR5_PAUSE_FILE 이 없으면 아무것도 하지 않는다 (평소 동작 그대로).
 //   <파일>        요청: run / pause / stop (ros/vision/kitting/pause_switch.py 가 쓴다)
 //   <파일>.state  보고: moving / paused / idle
+// FR5_PAUSE_OWNER (요청 파일을 쓰는 프로세스 번호, run_kitting) 가 있고 그 프로세스가 사라졌으면 요청을 '그만' 으로 본다.
+//   2026-12-03: fr5_server 를 계속 켜 두게 되어, run_kitting 이 'pause' 를 남긴 채 죽으면 서버 안의 도구가 영원히 기다릴 수 있었다.
 #pragma once
+
+#include <signal.h>
 
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -22,8 +27,11 @@ inline std::unique_ptr<MotionPause> MakeMotionPause(FRRobot& robot) {
   const char* env = std::getenv("FR5_PAUSE_FILE");
   if (!env || !*env) return nullptr;
   const std::string path = env;
+  const char* owner_env = std::getenv("FR5_PAUSE_OWNER");
+  const long owner = owner_env ? std::strtol(owner_env, nullptr, 10) : 0;
   PauseIo io;
-  io.request = [path] {
+  io.request = [path, owner] {
+    if (owner > 0 && kill(pid_t(owner), 0) != 0 && errno == ESRCH) return std::string();   // 주인이 사라짐 → 그만
     std::ifstream in(path);
     std::string word;
     in >> word;

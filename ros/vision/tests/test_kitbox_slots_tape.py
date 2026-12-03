@@ -20,7 +20,7 @@ CAM = B.CameraPose(R=np.diag([1.0, -1.0, -1.0]), p=np.array([500.0, -700.0, 480.
 def green_image():
     img = np.full((1080, 1920, 3), 230, np.uint8)
     for x0, y0, x1, y1 in ((300, 700, 390, 712), (1500, 200, 1570, 214)):     # 면적 400~1400 px², 종횡비 2.5 이상: 7.5 와 5
-        img[y0:y1, x0:x1] = (60, 160, 60)
+        img[y0:y1, x0:x1] = (120, 120, 59)      # 실제 박스 초록 선 색 (HSV 90, 130, 120. 2026-12-03 실측 H 89~92)
     return img
 
 
@@ -63,3 +63,20 @@ def test_fit_drops_tape_that_is_not_on_the_box_end_wall(monkeypatch):
     fit = K.fit_box(np.zeros((1080, 1920, 3), np.uint8), CAM)
     assert fit.tape_uv is None
     assert calls[0] == wrong and calls[-1] is None             # 처음엔 그 덩어리로 맞추고, 끝벽 밖이라 띠 없이 다시 맞춘다
+
+
+def test_tape_hue_excludes_starfruit_and_floor_mat_2026_12_03():
+    """박스 초록 선은 H 89~92. 칸에 넣은 스타푸르트(H 36~40)와 바닥 매트(H 79~83)는 후보가 아니다.
+    비스듬히 보인 띠(길쭉함 2.3)는 후보다 (예전 기준 2.5 에서 떨어져 박스가 한 칸 밀렸다)."""
+    import cv2
+    img = np.full((1080, 1920, 3), 255, np.uint8)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+    def paint(x, y, w, h, hue):
+        hsv[y:y + h, x:x + w] = (hue, 130, 120)
+    paint(650, 1030, 50, 22, 90)      # 박스 초록 선: 50x22 (길쭉함 2.3, 면적 1100)
+    paint(700, 800, 60, 20, 38)       # 스타푸르트 색, 길쭉하게
+    paint(100, 1000, 60, 20, 82)      # 바닥 매트 조각
+    img = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    cands = K.green_tape_candidates(img)
+    assert len(cands) == 1 and abs(cands[0][0] - 674.5) < 2 and abs(cands[0][1] - 1040.5) < 2

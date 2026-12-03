@@ -114,6 +114,9 @@ class PerceptionPipeline:
             hole = find_hole(sub, yb.name, blob, raw=np.zeros(sub.shape[:2], bool), dark_ratio=BOX_DARK_RATIO, scale=scale)
             if hole.visible:
                 ring = ring_depth_mm(sub_depth, hole.cx, hole.cy, hole.area, scale)
+                # 둘레 깊이가 안 읽혀도 화면 위치는 남긴다 (좌표를 윗면 깊이로 계산할 수 있게)
+                d.extra['hole_px'] = (hole.cx + ox, hole.cy + oy)
+                d.extra['hole_depth_mm'] = float(ring) if math.isfinite(ring) else None
                 if math.isfinite(ring) and MIN_RANGE_M <= ring / 1000.0 <= MAX_RANGE_M:
                     hx, hy = hole.cx + ox, hole.cy + oy
                     d.hole_visible, d.hole_pixel = True, (hx, hy)

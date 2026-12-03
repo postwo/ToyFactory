@@ -15,5 +15,6 @@ setup(
         'main_server_node = glr_main_server.main_server_node:main',
         'bridge_selftest = glr_main_server.bridge_selftest:main',
         'mock_limo_node = glr_main_server.mock_limo:main',
+        'limo_state_bridge = glr_main_server.limo_state_bridge:main',
     ]},
 )

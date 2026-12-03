@@ -17,6 +17,7 @@
 결과: results/<태그>_yolo.json, _yolo.png
 """
 import argparse
+import math
 import time
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from glr_camera_server.pipeline import PerceptionPipeline  # noqa: E402
 from glr_camera_server.yolo_detector import YoloDetector  # noqa: E402
 
 WINDOW = "YOLO + 좌표 (q 종료, s 저장)"
+HOLE_TOP_MAX_MM = 15.0   # 구멍과 윗면 중심은 이보다 가깝다
 
 
 class YoloLocator:
@@ -62,9 +64,17 @@ class YoloLocator:
             hole = None
             if d.hole_visible:
                 hole = self._base(d.hole_pixel, d.hole_position_m[2] * 1000.0)
+            top = self._base(d.pixel, d.depth_mm)
+            pixel, ring = d.extra.get("hole_px"), d.extra.get("hole_depth_mm")
+            source = None if hole is None else "ring"
+            # 구멍 둘레 깊이가 없거나 좌표가 윗면에서 크게 튀면 윗면 깊이로 계산한다 (12-03 포도)
+            if pixel and (hole is None or math.dist(hole[:2], top[:2]) > HOLE_TOP_MAX_MM):
+                hole, source = self._base(pixel, d.depth_mm), "top"
             out.append({"fruit": d.name, "status": d.status, "yolo_class": d.yolo_class,
                         "yolo_conf": round(d.confidence, 2), "color_class": d.color_class,
-                        "color_ok": d.extra["color_ok"], "xyz": self._base(d.pixel, d.depth_mm), "hole_xyz": hole,
+                        "color_ok": d.extra["color_ok"], "xyz": top, "hole_xyz": hole,
+                        "hole_from": source, "hole_px": pixel and [round(float(v), 1) for v in pixel],
+                        "hole_depth_mm": ring and round(ring, 1),
                         "px": [round(v, 1) for v in d.pixel], "box": list(d.extra["box"]),
                         "depth_mm": round(d.depth_mm, 1)})
         return sorted(out, key=lambda r: r["px"][0])
@@ -94,7 +104,8 @@ def report(found: list) -> None:
     if not found:
         print("(검출 없음)")
     for r in found:
-        hole = "" if r["hole_xyz"] is None else "  구멍 {}".format(r["hole_xyz"])
+        hole = "  깊이 윗면 {} / 구멍 둘레 {} mm".format(r["depth_mm"], r["hole_depth_mm"])
+        hole += "" if r["hole_xyz"] is None else "  구멍 {} ({})".format(r["hole_xyz"], r["hole_from"])
         print(f"{r['fruit']:12s} {r['status']:9s} yolo {r['yolo_conf']:.2f}  xyz {r['xyz']}{hole}")
 
 

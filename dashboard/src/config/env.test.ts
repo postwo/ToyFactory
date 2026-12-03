@@ -13,7 +13,9 @@ describe('loadConfig', () => {
 
   it('.env.example 만으로 설정을 읽을 수 있다', () => {
     expect(config.limoCamera.topic).toBe('/limo/camera/image_raw/compressed');
-    expect(config.fr5Camera.topic).toBe('/fr5/real/camera/image_raw/compressed');
+    expect(config.fr5Camera.topic).toBe('/kitting/workbox_view/compressed');
+    // fps 는 화면에 띄우는 영상 그대로 셉니다.
+    expect(config.process.cameraFrameTopic).toBe(config.fr5Camera.topic);
   });
 
   it('공정 관제 설정이 없는 예전 .env 도 기본값으로 읽는다', () => {

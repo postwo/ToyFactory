@@ -209,7 +209,10 @@ def _accepted(fit) -> bool:
     return fit.score <= MAX_SCORE_PX and fit.tape_uv is not None
 
 
-REFINE_ABOVE_PX = 5.0       # 맞춤 점수가 이보다 나쁘면 테두리 높이도 바꿔 가며 다시 맞춘다 (빈 박스·scan_kitbox_r 에서는 3.5~4.7 라 해당 없음)
+REFINE_ABOVE_PX = 6.5       # 맞춤 점수가 이보다 나쁘면 테두리 높이도 바꿔 가며 다시 맞춘다
+                            # 2026-12-03: 5.0 이었을 때 scan_kitbox_r 에서 점수 5.0 인 프레임이 60 mm 를 골라(4.5 px) 1번 칸 끝이 초록 선에서 떨어졌다.
+                            # scan_kitbox_r 사진(12-02, 12-03, 재료 든 박스 포함)은 3.6~5.9. 팀원 자세(12-01)는 80 mm 에서 8.5 라 여전히 다시 맞춘다.
+RIM_MIN_GAIN_PX = 1.0       # 다른 높이는 점수가 이만큼 이상 좋아질 때만 쓴다 (60 mm 를 고른 것은 0.5 px 차이였다)
 PLAUSIBLE_PX = 14.0         # 초록 띠가 있고 점수가 이 안이면 박스를 거의 맞춘 것으로 보고 높이를 찾아 본다
 RIM_COARSE_MM = (20.0, -20.0)
 RIM_FINE_MM = (10.0, -10.0)
@@ -222,8 +225,10 @@ def find_slots_anywhere(color: np.ndarray, cam, rim_z: float):
     z0 = _RIM[0] if _RIM else rim_z
     best = _find_at_height(color, cam, z0)
 
+    first = best.score
+
     def better(f) -> bool:
-        return f.tape_uv is not None and f.score < best.score
+        return f.tape_uv is not None and f.score < best.score and f.score <= first - RIM_MIN_GAIN_PX
 
     if best.tape_uv is not None and REFINE_ABOVE_PX < best.score <= PLAUSIBLE_PX:
         for dz in RIM_COARSE_MM:                          # 위아래 20 mm
@@ -271,7 +276,14 @@ def _find_at_height(color: np.ndarray, cam, rim_z: float):
 
 FIT_REFRESH_S = 5.0         # 박스 맞춤(약 1.5 초, 첫 프레임은 높이를 찾느라 약 8 초)을 이 간격으로만 다시 한다. 그 사이에는 지난 맞춤으로 칸 판정만 한다
 FIT_MAX_STALE_S = 20.0      # 다시 맞춘 결과가 이 시간 넘게 안 오면(박스를 못 찾는 중) 지난 맞춤을 버린다
-_CACHE: dict = {"fit": None, "key": None, "t": 0.0, "busy": False, "found_t": 0.0, "token": None, "stamp": 0}
+_CACHE: dict = {"fit": None, "key": None, "t": 0.0, "busy": False, "found_t": 0.0, "token": None, "stamp": 0, "gen": 0}
+
+
+def reset_fit_cache() -> None:
+    """지난 박스 맞춤을 버린다. 도는 중인 백그라운드 맞춤의 결과도 받지 않는다 (gen 이 바뀜).
+    2026-12-03: 팔이 움직이는 동안 찍힌 화면으로 맞춘 엉뚱한 칸이 캐시에 남아, 모드를 바꿔도 다시 쓰였다 (arm_watch.py)."""
+    _CACHE.update(fit=None, key=None, t=0.0, found_t=0.0, token=None, gen=_CACHE["gen"] + 1)
+    _RIM.clear()                                  # 엉뚱한 맞춤이 남긴 테두리 높이도 버린다 (다음 맞춤은 기본 높이부터)
 
 
 def cached_fit(color: np.ndarray, cam, rim_z: float, key, background: bool = True):
@@ -297,11 +309,14 @@ def cached_fit_entry(color: np.ndarray, cam, rim_z: float, key, background: bool
         _CACHE["busy"] = True
         frame = color.copy()
         frame_token = token
+        gen = _CACHE["gen"]
 
         def refit():
             try:
                 fit = find_slots_anywhere(frame, cam, rim_z)
                 t = time.monotonic()
+                if gen != _CACHE["gen"]:
+                    return                          # 도는 동안 reset_fit_cache 가 불렸다: 이 화면은 이미 믿지 않는다
                 if _accepted(fit):
                     _CACHE.update(fit=fit, t=t, found_t=t, token=frame_token, stamp=_CACHE["stamp"] + 1)
                 else:
@@ -510,6 +525,9 @@ POSE_MIN_INLIER_FRAC = 0.5  # 그중 하나의 평면 변환에 맞는 점이 �
 POSE_RANSAC_PX = 6.0        # 변환에 맞는 점의 허용 오차 (1080p 픽셀)
 POSE_MAX_RMS_PX = 6.0       # 맞는 점들의 변환 오차 평균제곱근이 이보다 크면 따라가기를 믿지 않는다
 POSE_SCALE_RANGE = (0.3, 3.5)   # 박스 선이 처음 맞춘 크기의 이 배율 밖으로 변하면(터무니없는 변환) 숨긴다
+# 팔이 그 자세에 있다고 실제 TCP 로 확인되면 TCP 가 틀렸을 걱정이 없으므로 MAX_SCORE_PX(10)까지 받는다.
+# 2026-12-03: 칸 3개에 재료가 든 박스는 바른 자리도 9.35 px 였다 (초록 선은 끝벽 위).
+RESTORED_REPLACE_AFTER = 3   # 기억한 박스를 쓰는 중에, 겹치지 않는 잘 맞은 맞춤이 이만큼 이어지면 그것으로 바꾼다
 ADOPT_MAX_SCORE_PX = 6.0    # 새 박스 맞춤은 점수가 이 이하일 때만 받는다 (잘 맞으면 3.5~4.7, TCP 가 틀렸을 때 6.5 이상)
 
 
@@ -593,10 +611,25 @@ class KitboxLive:
         self.box = BoxTrack(tracker_cls)
         self.dets = tracker_cls()
         self.note, self.last_stamp, self.rejected = "", 0, 0
+        # 2026-12-03 사용자 결정: 칸에 재료가 들어가면 경계선이 가려져 바른 맞춤도 점수가 9 px 넘게 나온다(받는 기준 6 px).
+        # 그래서 마지막으로 잘 맞은 박스를 기억해 두고(good), 팔이 같은 자세로 돌아오면 그대로 다시 그린다(restore).
+        # 같은 TCP(3 mm 안)면 화면 속 박스 자리도 같다.
+        self.good = None          # 마지막으로 받은 맞춤 (geom)
+        self.restored = False     # 지금 박스가 기억한 맞춤이다 (새로 잘 맞은 맞춤이 오면 False)
+        self._pending = None
+        self.arm_at = False       # 팔이 칸을 계산하는 자세에 있다고 실제 TCP 로 확인됨 (live_workbox 가 정한다)
 
     def add_frame(self, token, gray: np.ndarray) -> None:
         self.box.tr.add_frame(token, gray)
         self.dets.add_frame(token, gray)
+        if self._pending is not None:                           # 기억한 박스를 이 프레임의 박스로 놓는다
+            geom, self._pending = self._pending, None
+            self.box.reset(token, geom)
+            self.good, self.restored = geom, True
+
+    def restore(self, geom) -> None:
+        """팔이 칸을 계산하는 자세로 돌아왔을 때: 그 자세에서 마지막으로 잘 맞은 박스를 다음 프레임부터 다시 그린다."""
+        self._pending = geom
 
     def _slots(self) -> List[dict]:
         return self.box.slots()
@@ -634,24 +667,28 @@ class KitboxLive:
         if geom is None or geom["stamp"] == self.last_stamp:
             return
         self.last_stamp = geom["stamp"]
-        if geom["summary"].get("score_px", 0.0) > ADOPT_MAX_SCORE_PX:
+        limit = MAX_SCORE_PX if self.arm_at else ADOPT_MAX_SCORE_PX
+        if geom["summary"].get("score_px", 0.0) > limit:
             return                                              # 잘 안 맞은 맞춤: TCP 가 지금 팔 위치와 다를 때 나온다. 받지 않는다
         cand = BoxTrack(self._cls)                              # 새 맞춤을 그 영상 프레임부터 지금까지 따라잡혀 놓고 비교한다
         cand.reset(geom["src"], geom, frames=self.box.tr.frames)
         have = self._slots()
         if len(have) < BOX_MIN_SLOTS:
-            self.box = cand                                     # 지금 보이는 박스가 없다: 새 맞춤을 그대로 받는다
-            self.rejected = 0
+            self._adopt(cand, geom)                             # 지금 보이는 박스가 없다: 새 맞춤을 그대로 받는다
             return
         new = {e["slot"]: e["px"] for e in cand.slots()}
         pairs = [(e["px"], new[e["slot"]]) for e in have if e["slot"] in new]
         pts = np.array([e["px"] for e in have], float)
         spacing = float(np.median(np.linalg.norm(np.diff(pts, axis=0), axis=1))) if len(pts) >= 2 else 80.0
         if pairs and float(np.mean([np.hypot(a[0] - b[0], a[1] - b[1]) for a, b in pairs])) <= BOX_AGREE_FRAC * spacing:
-            self.box = cand                                     # 겹친다: 따라가며 쌓인 오차를 새 맞춤으로 바로잡는다
-            self.rejected = 0
+            self._adopt(cand, geom)                             # 겹친다: 따라가며 쌓인 오차를 새 맞춤으로 바로잡는다
         else:
             self.rejected += 1                                  # 겹치지 않는다: TCP 가 틀려진 뒤의 가짜 박스. 따라가는 것을 믿는다
+            if self.restored and self.rejected >= RESTORED_REPLACE_AFTER:
+                self._adopt(cand, geom)                         # 기억한 박스와 잘 맞은 새 맞춤이 계속 다르다: 박스(LIMO)가 옮겨졌다
+
+    def _adopt(self, cand, geom) -> None:
+        self.box, self.good, self.restored, self.rejected = cand, geom, False, 0
 
     def entries(self, frame: np.ndarray) -> List[dict]:
         """지금 화면에 낼 항목: 칸(이름·상태), 칸 밖 YOLO 검출, 빨간 선 점. 박스를 믿을 수 없거나 전체가 안 보이면 칸·선은 없다."""
@@ -666,7 +703,9 @@ class KitboxLive:
         n_slot = sum(1 for e in shown if e.get("slot"))
         n_free = sum(1 for e in shown if not e.get("slot") and not e.get("dot"))
         box = "키트박스: " + (f"칸 {n_slot}개" if n_slot else "못 찾음")
-        if self.rejected >= 3 and n_slot:
+        if self.restored and n_slot:
+            box += " (이전 맞춤)"                      # 재료가 들어가 새 맞춤이 기준을 못 넘는 동안, 같은 자세에서 잘 맞았던 박스를 그린다
+        elif self.rejected >= 3 and n_slot:
             box += " (새 맞춤이 안 겹침: TCP 확인)"
         elif self.note and not n_slot:
             box += f" ({self.note})"                   # 못 찾은 이유 (초록 띠·맞춤 점수 등)는 키트박스 항목 안에 둔다

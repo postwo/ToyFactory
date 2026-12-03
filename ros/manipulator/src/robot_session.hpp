@@ -18,6 +18,8 @@ class RobotSession {
 
   // 컨트롤러에 연결한다. 상태 수신(CNDE, 포트 20005)까지 되어야 true.
   // 실패 원인은 대부분 다른 곳(웹 화면, 티치 펜던트)이 이미 접속해 있는 경우다.
+  // 상주 서버(fr5_server)가 접속해 있으면 먼저 접속을 넘겨받고(server_link::Borrow), Exit 때 돌려준다 (2026-12-03).
+  // 그래서 서버에 없는 도구(skewer_tool 등)도 코드 수정 없이 서버가 켜진 채 쓸 수 있다.
   bool Connect();
 
   FRRobot& robot() { return shared_ ? *shared_ : *robot_; }
@@ -33,6 +35,10 @@ class RobotSession {
   static void UseShared(FRRobot* robot);
   // 끊긴 접속을 다시 맺는다 (서버가 명령 사이에 통신 상태가 나쁘면 부른다).
   bool Reconnect();
+  // 접속을 닫는다 (서버가 다른 도구에 접속을 넘겨줄 때). 다시 맺으려면 Connect.
+  void Disconnect();
+  // 서버 프로세스 자신은 접속을 넘겨받지 않는다 (자기에게 빌리려다 멈추지 않게). 서버 main 이 맨 앞에서 부른다.
+  static void MarkServerProcess();
 
  private:
   void Close();
@@ -40,6 +46,7 @@ class RobotSession {
   std::string ip_;
   std::unique_ptr<FRRobot> robot_;   // 공유 접속을 쓸 때는 만들지 않는다
   FRRobot* shared_ = nullptr;
+  bool borrowed_ = false;   // 서버에게서 접속을 넘겨받았다 (Close 때 돌려준다)
 };
 
 // 공유 접속 중 RobotSession::Exit 가 던지는 값 (종료 코드).

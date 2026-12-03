@@ -113,3 +113,19 @@
 | 해결 | `/camera/camera/color/camera_info`(87) → `/fr5/real/camera/camera_info`(1) 중계를 추가하고, rosbridge `topics_glob` 허용 토픽을 5개에서 23개로 늘렸다(11-29, 원본 `.bak_1129*`). |
 | 해결 판단 근거 | 도메인 1 에서 camera_info 수신(1280x720), 영상 6.0Hz 유지, rosbridge 매개변수에 토픽 확인. 웹(대시보드)에서의 수신은 확인하지 않았다. |
 | 남은 한계 | 허용 목록에 명령 토픽 `/operator_command` 가 포함됐고 방화벽이 꺼져 있어 같은 네트워크에서 발행할 수 있다(TS-INFRA-08). |
+
+## TS-INFRA-13 LIMO 가 online:false 로 보이고 서버 PC 에서 `/cmd_vel` 이 0 Hz (12-02)
+
+| 항목 | 내용 |
+| --- | --- |
+| 심각도 / 상태 | MAJOR / WORKAROUND (장치를 내려 둔 상태. 재부팅·도커 재시작 시 재발) |
+| 증상 | 대시보드에 LIMO `online:false`. LIMO 안에서는 `/cmd_vel` 20 Hz 가 나오는데 서버 PC 에서 `ros2 topic hz /cmd_vel` 이 아무것도 받지 못했다. 양쪽 모두 `ros2 node list` 에서 상대 노드가 안 보였다. ping·UDP 직접 전송·멀티캐스트 탐색 패킷은 양방향으로 도착했다. |
+| 원인 | **두 가지다.** (1) **확인됨.** LIMO `.bashrc` 152행 `ROS_LOCALHOST_ONLY=1` 이 `real_launch` 에 그대로 들어가 있었다 (TS-INFRA-10 과 같은 원인, 다시 발생). (2) **확인됨(장치), 이유는 추정.** (1)을 풀어도 서버 PC 는 0 Hz 였다. 서버 PC 의 네트워크 장치를 내려 가며 시험하자 `br-da13b291660d`(careguard 도커 네트워크, `172.18.0.1`)와 `docker0` 를 둘 다 내렸을 때만 19.96 Hz 가 들어왔고, `docker0` 만 내렸을 때는 0 Hz 였다. `docker0` 는 컨테이너가 없고 처음부터 `linkdown` 이라 무관하고, 원인은 `br-da13b291660d` 다. 왜 방해하는지는 확정하지 못했다 (ROS 프로세스가 `172.18.0.1` 같은 주소까지 상대에게 알려 주는 것이 의심됨). 서버 코드(`limo_link.py`, `ros_bridge.py`, `all.launch.py`)에는 통신을 막는 설정이 없다. |
+| 해결 | (1) LIMO 에서 `real_launch` 를 끄고(`Ctrl+C` 또는 프로세스 그룹 `kill -TERM -- -<PGID>`), `export ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=0` 후 `ros2 launch limo_bringup real_launch.py` 를 한 벌만 다시 켠다. (2) 서버 PC 에서 `sudo ip link set br-da13b291660d down` (되돌리기: `up`). 컨테이너는 꺼지지 않고 데이터도 그대로이며, 내려 있는 동안 이 PC 에서 1883·5433 접속만 안 된다. 장치 상태가 바뀌기 전에 떠 있던 `main_server`, `limo_state_bridge`, `domain_bridge` 는 다시 띄워야 한다 (PID 로만 종료). |
+| 해결 판단 근거 | 서버가 보는 LIMO `online:true`, `age_s 0.22`, `IDLE`, 배터리 11.3 V. LIMO 카메라: 도메인 0 원본 29.5 Hz → 도메인 1 중계본 30.1 Hz → rosbridge(9090) 로 6초간 180장(30장/초, 장당 약 46 KB). 대시보드 화면에서 보이는지는 확인하지 못했다. 그림: `images/infra_limo_visibility_cause.png`, `images/infra_limo_visibility_result.png`. |
+| 남은 한계 | 이 PC 를 재부팅하거나 도커를 재시작하면 `br-da13b291660d` 가 다시 올라와 재발한다 (컨테이너 `restart=unless-stopped`). 영구 적용(careguard 네트워크 주소 대역 변경 등)은 다른 프로젝트라 담당자와 상의가 필요해 하지 않았다. LIMO `.bashrc` 의 `ROS_LOCALHOST_ONLY=1` 도 그대로라 켤 때마다 `0` 으로 맞춰야 한다. 원인 (2) 때문에 Fast DDS 설정 파일(`fastdds_lan.xml` 등)을 우회로 시험했으나, LIMO 는 보여도 같은 PC 안 프로세스끼리 서로 못 찾아 `online` 이 안 돼 쓰지 않는다. |
+| 재발 방지 | LIMO 가 안 보이면 도메인보다 먼저 LIMO 노드의 **실제** `ROS_LOCALHOST_ONLY` 를 `/proc/<pid>/environ` 으로 본다. 서버 PC 에서 `/cmd_vel` 이 0 Hz 이면 `ip -br addr` 로 도커 브리지(`br-…`)와 `tailscale0` 를 확인한다. |
+
+![limo 가 서버 PC 에 안 보인 이유](images/infra_limo_visibility_cause.png)
+
+![서버 PC 에서 /cmd_vel 수신 시험](images/infra_limo_visibility_result.png)

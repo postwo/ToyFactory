@@ -147,6 +147,8 @@ void RunLogger::Configure(const std::string& tool) {
   active_ = false;
   log_dir_.clear();
   started_epoch_ = 0.0;
+  // 기록하지 않는 요청 (2026-12-03): 라이브 화면이 0.5 초마다 자세를 읽는 것(kitting/arm_watch.py)이 키팅 실행 기록에 쌓이지 않게 한다.
+  if (std::string(EnvOr("GLR_NO_RUNLOG", "")) == "1") return;
 
   std::string run_dir = EnvOr("GLR_RUN_DIR", "");
   if (run_dir.empty()) {
