@@ -155,6 +155,14 @@ python3 analysis/analyze.py runs/<실행 폴더>                       # Ollama 
     그 도구가 쓰는 동안 키팅 등의 명령은 실행되지 않는다 (`FR5_BUSY`).
   - FR5 웹 화면은 넘겨받을 수 없다: 웹 화면을 쓸 때는 `fr5_client.py stop` 으로 끊는다.
   - 서버 없이 도구가 직접 접속하기(시험·고장 찾기): `FR5_NO_SERVER=1`.
+- **상태 발행 (2026-12-03, 디지털 트윈).** 접속해 있는 동안 `<소켓>.state` (기본 `/tmp/fr5_server_<uid>.sock.state`)로
+  실시간 상태(관절·TCP·그리퍼)를 한 줄 JSON 으로 계속 보낸다 (기본 20 Hz, `FR5_STATE_HZ`). 형식은 `src/state_stream.hpp`.
+  - 명령과 따로 도는 스레드라 이동 명령 중에도 끊기지 않는다. `GetRobotRealTimeState` 로 SDK 가 받아 둔 상태를 복사할 뿐이라
+    컨트롤러에 명령을 더 보내지 않는다 (실행 기록 samples 와 같은 방식).
+  - 받는 쪽: `ros/fr5_bridge/fr5_joint_bridge.py` → `/fr5/joint_states`, `/fr5/gripper_position` → Unity. 브리지는 서버를 켜지 않는다.
+  - 서버가 끝나면(빌려주기 포함) 연결이 닫히고, 받는 쪽은 새 서버가 켜질 때까지 기다린다.
+  - 직접 보기: `socat - UNIX-CONNECT:/tmp/fr5_server_$(id -u).sock.state` (Ctrl+C 로 끝).
+  - 로봇 없이 하는 시험: `cd build && ctest -R state_stream` (`test/state_stream_test.cpp`).
 - 직접 켜기: `./build/fr5_server` (이 폴더에서, `.env` 를 불러온 셸). 이미 켜져 있으면 종료 코드 3 으로 끝난다.
 
 ## 사용
