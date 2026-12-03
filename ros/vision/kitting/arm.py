@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 
@@ -84,6 +85,12 @@ def run_tool(args: list[str], what: str, step: str | None = None, slot: int | No
         raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
                    code)
     return out
+
+
+def work_vel_args() -> list[str]:
+    """재료를 잡고 놓는 이동에만 쓰는 속도 [%] (FR5_WORK_VEL). 비우면 도구 기본값(FR5_MOTION_VEL)."""
+    vel = os.environ.get("FR5_WORK_VEL", "").strip()
+    return [f"--vel={vel}"] if vel else []
 
 
 def _show(patterns: tuple[str, ...], tries: int, what: str) -> list[list[float]]:
