@@ -1,6 +1,8 @@
 """ROS 없이 API 만 시험한다 (가짜 estop 발행 함수 사용)."""
+import math
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from glr_main_server.api import create_app
@@ -101,16 +103,28 @@ def test_limo_return_only_when_docked_and_arrival_recorded():
     store, cmds, c = make_limo()
     store.on_limo_state('DRIVING')
     assert c.post('/limo/goto/kitting').status_code == 409
-    store.on_station(4, 0.004, 0.07, 0.02)
+    store.on_station(4, 0.004, 0.07, math.pi + 0.02)
     store.on_limo_state('DOCKED')
     arr = c.get('/status').json()['servers']['limo']['arrival']
     assert arr['measured'] and arr['x_mm'] == 4.0 and arr['within_tolerance']
     assert c.post('/limo/goto/kitting').status_code == 200 and cmds == ['return']
 
 
+@pytest.mark.parametrize('yaw, error_deg, ok', [
+    (-3.1325, 0.52, True), (3.116, -1.47, True),      # 정면은 ±180° 양쪽으로 나온다
+    (math.pi - 0.2, -11.46, False), (0.0, -180.0, False),
+])
+def test_arrival_yaw_is_measured_from_facing_the_marker(yaw, error_deg, ok):
+    store, _, c = make_limo()
+    store.on_station(4, 0.0, 0.22, yaw)
+    store.on_limo_state('DOCKED')
+    arr = c.get('/status').json()['servers']['limo']['arrival']
+    assert arr['yaw_deg'] == pytest.approx(error_deg, abs=0.05) and arr['within_tolerance'] is ok
+
+
 def test_arrival_out_of_tolerance():
     store, _, c = make_limo()
-    store.on_station(4, 0.050, 0.07, 0.0)
+    store.on_station(4, 0.050, 0.07, math.pi)
     store.on_limo_state('DOCKED')
     assert not c.get('/status').json()['servers']['limo']['arrival']['within_tolerance']
 

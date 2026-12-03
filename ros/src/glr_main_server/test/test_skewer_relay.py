@@ -1,5 +1,6 @@
 """키팅 끝 -> LIMO 출발 -> 도착 -> 꼬치 시작 -> 복귀 중계 시험 (ROS 없이)."""
 import json
+import math
 
 from glr_main_server.skewer_relay import AT_STATION, DRIVING, IDLE, KIT_DONE, RETURNING, SkewerRelay
 from glr_main_server.state import StatusStore
@@ -76,7 +77,7 @@ def test_will_not_depart_if_limo_not_idle_or_estop():
 
 def test_bad_parking_does_not_start_skewer():
     r = Rig()
-    r.store.on_station(4, 0.2, 0.0, 0.0)       # x 200 mm: 허용 20 mm 밖
+    r.store.on_station(4, 0.2, 0.0, math.pi)       # x 200 mm: 허용 20 mm 밖
     r.complete(); r.clear('kitting'); r.limo('DOCKED'); r.relay.tick()
     assert r.events[-1]['stop_code'] == 'LIMO_PARK_OUT_OF_TOLERANCE' and r.relay.phase == IDLE
     assert not [s for s in r.sent if s[0] == 'start']

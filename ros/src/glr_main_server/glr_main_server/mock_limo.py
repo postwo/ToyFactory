@@ -4,6 +4,7 @@ IDLE --handover_event--> DRIVING --drive_s초--> DOCKED --suction DONE--> REVERS
 /start_drive false 와 /emergency_stop 은 주행·후진을 IDLE 로 돌린다.
 mock LIMO 도메인(기본 10)에서만 실행한다. 사용: ROS_DOMAIN_ID=10 ros2 run glr_main_server mock_limo_node
 """
+import math
 import os
 
 import rclpy
@@ -78,7 +79,7 @@ class MockLimo(Node):
         if self._ticks % 4 == 0:                                      # 5Hz
             st = StationMarker(found=self._state in ('DRIVING', 'DOCKED'),
                                marker_id=self._marker, x=self._x, y=0.07,
-                               yaw=0.02, size_ratio=0.4)
+                               yaw=math.pi + 0.02, size_ratio=0.4)   # 실물처럼 정면이 180°
             st.stamp = self.get_clock().now().to_msg()
             self._pub_station.publish(st)
             ls = LimoStatus(battery_voltage=11.8)

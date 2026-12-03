@@ -1,4 +1,5 @@
 """주문 상태 머신 시험 (ROS 없이, 가짜 스킬·가짜 LIMO)."""
+import math
 import threading
 import time
 
@@ -54,7 +55,7 @@ class Rig:
             threading.Thread(target=move, daemon=True).start()
 
     def arrive(self):
-        self.store.on_station(4, 0.004, 0.07, 0.02)
+        self.store.on_station(4, 0.004, 0.07, math.pi + 0.02)
         self.store.on_limo_state('DOCKED')
 
     def state(self, order):
