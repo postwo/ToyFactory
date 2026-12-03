@@ -28,8 +28,6 @@
 """
 import argparse
 import json
-import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -43,10 +41,11 @@ TOOLS = VISION.parent / "manipulator" / "build"
 sys.path.insert(0, str(VISION))
 sys.path.insert(0, str(HERE))
 
+import arm  # noqa: E402  (FR5 도구 호출 창구)
 import box_correct as B  # noqa: E402
-import fr5_client  # noqa: E402  (상주 서버가 켜져 있으면 그쪽으로, 아니면 도구를 따로 실행)
 import runlog  # noqa: E402
 import hover_check  # noqa: E402  (hover 에서 화면으로 위치 확인)
+import run_result as RR  # noqa: E402  (부른 쪽에 넘기는 결과 한 줄)
 import find_items as F  # noqa: E402
 from handeye import HandEye, rpy_to_matrix  # noqa: E402
 from settings import VisionSettings  # noqa: E402
@@ -99,96 +98,22 @@ def tray_pick_offset() -> np.ndarray:
     return np.array([dx, dy])
 
 
-class Stop(Exception):
-    """멈춤. code 는 실행 로그의 원인 코드다 (AI 분석이 읽는다)."""
-
-    def __init__(self, msg: str, code: str = "PICK_STOPPED"):
-        super().__init__(msg)
-        self.code = code
-
-
-# ---------------------------------------------------------------- 팔 (C++ 도구 호출)
-def ik_refused(out: str) -> bool:
-    """도구가 역운동학 해가 없어 움직이지 않고 거절했는지. 정확한 거절 문구만 본다
-    (nudge_tool 은 성공할 때도 "역운동학 해: 있음" 을 찍으므로 "역운동학 해" 만 보면 비상정지 같은 실패도 여기에 걸린다).
-    motion_controller: "목표 위치에 역운동학 해가 없습니다 ... 움직이지 않았습니다"
-    tray_pick_tool:    "목표 위에 수직 자세로 닿지 않습니다 (역운동학 해 없음). 움직이지 않았습니다." """
-    return ("역운동학 해가 없습니다" in out or "역운동학 해 없음" in out) and "움직이지 않았습니다" in out
-
-
-def motion_stopped(out: str) -> bool:
-    """이동이 끝나기 전에 멈췄는지 (SDK MoveJ/MoveL 반환 185·186). 2026-11-28·29 에는 모두 사람이 비상정지를 누른 경우였다."""
-    return re.search(r"반환 코드 18[56]\b", out) is not None
+# 팔 호출(도구 실행·재시도·멈춤 예외·자세 읽기)은 arm.py 하나에 있다. 여기 이름은 orient_check·hover_check 등이 쓰는 창구.
+Stop = arm.Stop
+ik_refused = arm.ik_refused
+motion_stopped = arm.motion_stopped
+read_tcp = arm.read_tcp
+read_joints = arm.read_joints
 
 
 def run_tool(args, what: str, confirm: bool, step: str | None = None) -> str:
-    """C++ 도구 실행. step 은 실행 로그의 단계 이름이다 (C++ 도구가 GLR_STEP 으로 받아 이동·그리퍼 기록에 붙인다)."""
-    cmd = [str(TOOLS / args[0])] + args[1:] + (["--confirm-motion"] if confirm else [])
-    print(f"  $ {' '.join(cmd[0:1]).split('/')[-1]} {' '.join(cmd[1:])}")
-    env = runlog.env(step)
-    for attempt in range(3):
-        r = fr5_client.run([args[0]] + cmd[1:], env=env)   # 따로 실행할 때 cwd 는 manipulator (taught_poses.csv 기준)
-        out = r.stdout + r.stderr
-        # FR5 연결이 가끔 끊긴다 (2026-11-26 하루 3번, RPC=-2). 움직이기 전에 연결부터 실패했을 때만 다시 시도한다.
-        if r.returncode != 0 and "로봇 연결 실패" in out and "[이동]" not in out and attempt < 2:
-            print("    (연결 실패, 2 초 뒤 다시 시도)")
-            runlog.event(step or "move", result="retry", cause_code="CONNECT_FAIL",
-                         detail={"cmd": args[0], "what": what, "attempt": attempt + 1})
-            time.sleep(2.0)
-            continue
-        break
-    for line in out.splitlines():
-        if any(s in line for s in ("[이동]", "[오류]", "[실패]", "집기 성공", "도착", "그리퍼 위치")):
-            print("    " + line)
-    if r.returncode != 0:
-        # 도구가 스스로 거절한 경우(역운동학 해 없음 등)는 C++ 이동 기록에 남지 않으므로 여기서 남긴다.
-        errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
-        # 이동 도구는 움직이기 전에 역운동학을 확인하고 닿지 않으면 움직이지 않고 거절한다 → 원인 코드 UNREACHABLE.
-        # (그래서 Python 에서 미리 reachable() 로 확인하지 않는다. 확인 한 번이 FR5 접속 약 4 초. 2026-11-29)
-        code = "UNREACHABLE" if ik_refused(out) else "MOTION_STOPPED" if motion_stopped(out) else "TOOL_FAILED"
-        runlog.event(step or "move", result="fail", cause_code=code,
-                     detail={"cmd": " ".join([args[0]] + args[1:]), "what": what, "exit_code": r.returncode,
-                             "errors": errors, "moved": code != "UNREACHABLE"})
-        raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
-                   code)
-    return out
-
-
-def read_tcp(tries: int = 3):
-    """FR5 연결이 가끔 끊긴다 (2026-11-26: RPC=-2). 1 초 간격으로 다시 시도한다."""
-    for i in range(tries):
-        out = fr5_client.run(["pose_tool", "show"]).stdout
-        m1 = re.search(r"TCP 위치 \[mm\]: x (\S+), y (\S+), z (\S+)", out)
-        m2 = re.search(r"TCP 자세 \[deg\]: rx (\S+), ry (\S+), rz (\S+)", out)
-        if m1 and m2:
-            return [float(v) for v in m1.groups()], [float(v) for v in m2.groups()]
-        time.sleep(1.0)
-    raise Stop("TCP 를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.", "RPC_READ_FAIL")
-
-
-def read_joints(tries: int = 3):
-    for i in range(tries):
-        out = fr5_client.run(["pose_tool", "show"]).stdout
-        m = re.search(r"관절 \[deg\]\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)", out)
-        if m:
-            return [float(v) for v in m.groups()]
-        time.sleep(1.0)
-    raise Stop("관절 각도를 읽지 못했습니다 (pose_tool show). FR5 연결과 .env 를 확인하세요.", "RPC_READ_FAIL")
+    """C++ 도구 실행 (arm.run_tool). step 은 실행 로그의 단계 이름이다."""
+    return arm.run_tool(args, what, step, confirm=confirm)
 
 
 def reachable(x: float, y: float, z: float, yaw: float) -> bool:
-    """수직 그리퍼로 (x, y, z, rz=yaw) 에 역운동학 해가 있는지 (움직이지 않는 계산만). 연결 실패는 다시 시도."""
-    cmd = [str(TOOLS / "nudge_tool"), "to", f"--ax={x:.1f}", f"--ay={y:.1f}", f"--az={z:.1f}", f"--arx={VERTICAL_RX}",
-           "--ary=0", f"--arz={yaw:.2f}", f"--min-z={B.FLOOR_Z + 2:.0f}", "--max-travel=1000"]
-    for _ in range(3):
-        out = fr5_client.run(["nudge_tool"] + cmd[1:])
-        text = out.stdout + out.stderr
-        if "역운동학 해: 있음" in text:
-            return True
-        if "역운동학 해: 없음" in text:
-            return False
-        time.sleep(1.0)
-    raise Stop("역운동학 확인 중 FR5 연결 실패", "RPC_READ_FAIL")
+    """수직 그리퍼로 (x, y, z, rz=yaw) 에 역운동학 해가 있는지 (움직이지 않는 계산만)."""
+    return arm.reachable_pose(x, y, z, VERTICAL_RX, 0.0, yaw, min_z=B.FLOOR_Z + 2)
 
 
 def choose_yaw(x: float, y: float, grasp_z: float, default: float, flat: bool = False):
@@ -371,6 +296,12 @@ def main() -> None:
     def save_log():
         (logdir / "log.json").write_text(json.dumps(log, ensure_ascii=False, indent=1))
 
+    # 부른 쪽(run_kitting)에 넘기는 결과 (run_result). 끝날 때 한 줄로 찍는다.
+    #   계획만: {"ok": true, "mode": "plan", "xy": [x, y], "grasp_z": z, "yaw": rz 또는 null}
+    #   집기:   {"ok": true, "mode": "grasp", "xy": [x, y], "yaw": rz}  /  hover 에서 멈춤: "mode": "hover"
+    #   멈춤:   {"ok": false, "code": "<원인 코드>", "reason": "..."}
+    result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "pick_item 이 결과 없이 끝났습니다"}
+
     try:
         # 1. scan
         print(f"[1] scan: {SCAN_POSE}")
@@ -439,6 +370,8 @@ def main() -> None:
                 log["steps"].append({"step": "plan", "look_tcp": look.round(1).tolist(),
                                      "grasp": [*xy.round(1).tolist(), FRUITS[a.fruit]["grasp_z"]]})
                 log["result"] = "plan_only"
+                result = {"ok": True, "mode": "plan", "xy": xy.round(1).tolist(), "grasp_z": FRUITS[a.fruit]["grasp_z"],
+                          "yaw": None}
                 return
             run_tool(["tray_pick_tool", "approach", f"--x={look[0]:.1f}", f"--y={look[1]:.1f}",
                       f"--hover-clear={hover_clear_look:.1f}"], "관찰 자세로 이동", True, "look")
@@ -476,6 +409,8 @@ def main() -> None:
                   f"그리퍼 rz {'닿지 않음' if gy is None else f'{gy:.1f}'}. 실제로는 --confirm-motion)")
             log["steps"].append({"step": "plan", "grasp": [*xy.round(1).tolist(), FRUITS[a.fruit]["grasp_z"]]})
             log["result"] = "plan_only"
+            result = {"ok": True, "mode": "plan", "xy": xy.round(1).tolist(), "grasp_z": FRUITS[a.fruit]["grasp_z"],
+                      "yaw": None if gy is None else round(gy, 2)}
             return
 
         # 3. 집기
@@ -515,6 +450,7 @@ def main() -> None:
         if a.hover_only:
             log["steps"].append({"step": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1)})
             log["result"] = "hover_only"
+            result = {"ok": True, "mode": "hover", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 2)}
             runlog.event("pick", result="ok", detail={"stage": "hover", "xy": xy.round(1).tolist(),
                                                       "yaw": round(grip_yaw, 1), "grasp_z": gz, "log_dir": str(logdir)})
             print(f"hover 에서 멈춤. 이어서 잡으려면: tray_pick_tool grasp --x={xy[0]:.1f} --y={xy[1]:.1f} --grasp-z={gz} "
@@ -529,15 +465,25 @@ def main() -> None:
                      detail={"stage": "grasp", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 1), "grasp_z": gz,
                              "log_dir": str(logdir)})
         print(f"완료: {a.fruit} 를 잡고 hover 높이에 있습니다." if log["result"] == "success" else "집기 결과를 확인하세요.")
+        result = ({"ok": True, "mode": "grasp", "xy": xy.round(1).tolist(), "yaw": round(grip_yaw, 2)}
+                  if log["result"] == "success" else
+                  {"ok": False, "code": "GRASP_UNCONFIRMED", "reason": f"{a.fruit}: 집기 성공을 확인하지 못했습니다."})
     except Stop as e:
         log["result"] = f"stopped: {e}"
+        result = RR.failure(e)
         if confirm:     # 계획만 모드는 팔을 움직이지 않으므로 실행 로그에 남기지 않는다
             runlog.event("pick", result="fail", cause_code=e.code, detail={"reason": str(e), "log_dir": str(logdir)})
         print(f"[멈춤] {e}")
         sys.exit(1)
+    except BaseException as e:  # noqa: BLE001  카메라 영상 없음(SystemExit) 등도 원인과 함께 넘긴다
+        if not (isinstance(e, SystemExit) and e.code in (0, None)):
+            log["result"] = f"stopped: {e}"
+            result = RR.failure(e)
+        raise
     finally:
         save_log()
         print(f"기록: {logdir}")
+        RR.emit(result)
 
 
 if __name__ == "__main__":

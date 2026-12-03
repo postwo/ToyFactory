@@ -26,7 +26,7 @@ CODES = (
     "OPERATOR_START", "CARD_PARSED", "ITEM_PACKED", "KITTING_DONE", "PACKING", "PACK_CHECK_FAIL", "PACK_RETRY",
     "PACK_FAIL", "PACK_OK", "LOADED", "DRIVING", "ARRIVED", "LID_OPEN", "MATCH_FAIL", "MATCH_OK", "SKEWERING",
     "ITEM_SKEWERED", "ALL_SKEWERED", "DONE", "PERSON_STOP", "PERSON_CLEARED", "OPERATOR_PAUSE",
-    "OPERATOR_RESUME", "ESTOP_BUTTON",
+    "OPERATOR_RESUME", "ESTOP_BUTTON", "RUN_STOPPED",
 )
 DEFAULT_DOMAIN = 1            # 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다
 SUBSCRIBER_WAIT_S = 2.0       # 첫 사건이 사라지지 않게 받는 쪽(rosbridge)이 보일 때까지 기다리는 시간
@@ -40,39 +40,23 @@ _round = 1
 
 def _open_ros() -> tuple:
     """(보내기, 닫기, 명령 받기) 를 돌려준다."""
-    import rclpy
-    from rclpy.context import Context
-    from rclpy.executors import SingleThreadedExecutor
-    from std_msgs.msg import String
-
-    context = Context()
-    rclpy.init(context=context, domain_id=int(os.environ.get("GLR_STATE_DOMAIN", DEFAULT_DOMAIN)))
-    node = rclpy.create_node("run_kitting_state", context=context)
-    publisher = node.create_publisher(String, TOPIC, 10)
+    from domain_node import DomainNode
+    node = DomainNode("run_kitting_state", int(os.environ.get("GLR_STATE_DOMAIN", DEFAULT_DOMAIN)))
+    topic = node.publisher(TOPIC)
     inbox: list[str] = []
-    node.create_subscription(String, COMMAND_TOPIC, lambda m: inbox.append(m.data), 10)
-    executor = SingleThreadedExecutor(context=context)
-    executor.add_node(node)
+    node.subscribe(COMMAND_TOPIC, inbox.append)
 
     def receive(timeout_s: float) -> list[str]:
         # 움직이는 동안 쌓인 명령까지 모두 꺼낸 뒤, 새 명령을 timeout_s 만큼 기다린다.
         for _ in range(20):
-            executor.spin_once(timeout_sec=0.0)
+            node.spin_once(0.0)
         if timeout_s > 0 and not inbox:
-            executor.spin_once(timeout_sec=timeout_s)
+            node.spin_once(timeout_s)
         got = list(inbox)
         inbox.clear()
         return got
-    end = time.monotonic() + SUBSCRIBER_WAIT_S
-    while publisher.get_subscription_count() == 0 and time.monotonic() < end:
-        time.sleep(0.05)
-
-    def close() -> None:
-        time.sleep(FLUSH_S)
-        node.destroy_node()
-        context.try_shutdown()
-
-    return (lambda data: publisher.publish(String(data=data))), close, receive
+    node.wait_for_subscribers(topic, SUBSCRIBER_WAIT_S)
+    return topic.publish, (lambda: node.close(FLUSH_S)), receive
 
 
 def start(opener: Callable[[], tuple] = _open_ros) -> None:

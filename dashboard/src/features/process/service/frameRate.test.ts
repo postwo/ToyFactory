@@ -20,8 +20,10 @@ describe('frameRate', () => {
     expect(rate.fps).toBeCloseTo(25);
   });
 
-  it('15 미만이면 경고', () => {
-    expect(frameRate(every(100, 21), 2000)).toMatchObject({ state: 'low', fps: 10 });
+  it('설정 10fps 근처(9.x)는 정상, 8 미만이면 경고', () => {
+    // 10fps 로 보내는 영상이 조금 늦게 온 경우: 2초에 19장(약 9.5fps)
+    expect(frameRate(every(105, 19), 2000)).toMatchObject({ state: 'ok' });
+    expect(frameRate(every(200, 11), 2000)).toMatchObject({ state: 'low', fps: 5 });
   });
 
   it('오래 안 오면 0 이고 끊김', () => {

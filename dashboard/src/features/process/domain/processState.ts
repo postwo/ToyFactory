@@ -29,11 +29,20 @@ export interface ProcessState {
   readonly missingFruit: FruitId | null;
   /** 물품 확인을 통과한 라운드 */
   readonly matchedRounds: readonly Round[];
+  /** 이번 라운드 키트박스의 칸(1~5)에 넣은 물품. 칸 번호를 알려 준 것만 있습니다. */
+  readonly kitSlots: Readonly<Partial<Record<number, FruitId>>>;
+  /** 실행이 중간에 멈춰 끝났으면 그 이유. 다시 시작하면 지웁니다. */
+  readonly stopped: RunStop | null;
+}
+
+export interface RunStop {
+  readonly reason: string;
+  readonly code: string | null;
 }
 
 export const INITIAL_STATE: ProcessState = {
   mode: 'IDLE', step: null, round: 1, startedAt: null, endedAt: null, issue: null, personStop: false, measurements: {},
-  packPassed: false, items: {}, missingFruit: null, matchedRounds: [],
+  packPassed: false, items: {}, missingFruit: null, matchedRounds: [], kitSlots: {}, stopped: null,
 };
 
 /** 진행 사건을 받은 뒤의 단계 */
@@ -130,6 +139,9 @@ function progress(state: ProcessState, event: ProcessEvent): ProcessState {
   const round = roundAfter(state, event, step);
   const kept = round === state.round ? state.measurements : {};
   const done = event.code === 'DONE';
+  // 라운드가 바뀌면 새 키트박스입니다.
+  const slots = round === state.round ? state.kitSlots : {};
+  const kitSlots = event.code === 'ITEM_PACKED' && event.fruit && event.slot ? { ...slots, [event.slot]: event.fruit } : slots;
   return {
     ...state,
     mode: done ? 'DONE' : state.mode === 'IDLE' ? 'RUNNING' : state.mode,
@@ -140,6 +152,7 @@ function progress(state: ProcessState, event: ProcessEvent): ProcessState {
     personStop: !done && personStopAfter(state.personStop, event.code),
     measurements: merge(kept, event),
     packPassed: packPassedAfter(round === state.round && state.packPassed, event.code),
+    kitSlots,
     ...itemsAfter(state, event, round),
   };
 }
@@ -150,6 +163,12 @@ export function reduceProcess(state: ProcessState, event: ProcessEvent): Process
 
   if (event.code === 'ESTOP_BUTTON') {
     return { ...state, mode: 'ESTOP', endedAt: state.endedAt ?? event.time };
+  }
+  if (event.code === 'RUN_STOPPED') {
+    // 실행이 멈춰 끝났습니다. 대기로 돌아가 다시 시작할 수 있게 하고, 어디까지 했는지는 그대로 보여 줍니다.
+    const stopped = { reason: event.reason ?? '이유를 받지 못함', code: event.stopCode ?? null };
+    const running = state.mode === 'RUNNING' || state.mode === 'PAUSED';
+    return { ...state, mode: 'IDLE', endedAt: running ? state.endedAt ?? event.time : state.endedAt, issue: null, personStop: false, stopped };
   }
   if (event.code === 'OPERATOR_START') {
     // 진행 중에 다시 온 시작은 무시합니다.

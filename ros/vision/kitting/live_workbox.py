@@ -15,6 +15,10 @@ find_items.py, pick_item.py)으로 보여 준다. 박스 안쪽(골판지 영역
 키트박스 모드 (2026-12-01): --pose scan_kitbox_r (또는 --kitbox)로 실행하면 박스와 다섯 칸(번호, 비어 있음/재료 이름/모름)을 그린다. 칸 찾기는
   place_item.py 와 같다(kitbox_slots.py). 팔이 scan_kitbox_r 에 있어야 맞고, 박스가 안 보이면 이유를 제목에 보여 준다.
   s : 지금 화면과 목록(JSON)을 results/kitting/ 에 저장   q : 종료
+모드 전환 (2026-12-02): 창을 닫지 않고 키로 바꾼다. 팔 위치는 읽지 않으므로(로봇에 접속하지 않는다) 팔을 옮긴 뒤 사용자가 누른다.
+  1 : 작업박스 (--pose, 기본 scan_workbox_r)   2 : 키트박스, 내 꼬치 (--tcp2, 기본 scan_kitbox_r 값)
+  3 : 키트박스, 팀원 꼬치 (--tcp3, 기본 -583.8,-618.7,296.9,-168.5,0.4,90.6)
+  처음 모드는 지금까지처럼 --kitbox/--tcp/--pose 로 정한다. 전환하면 이전 모드의 결과는 버리고 새로 인식한다.
 
 구조 (2026-12-01): 인식(깊이 5장 median + analyze, 약 1.2 초)은 백그라운드 스레드에서 돌고, 화면 루프는 새 영상이 올 때와
 인식 결과가 바뀔 때만 표시 크기(1152x648)에서 가볍게 그린다. 예전에는 인식이 화면 루프 안이라 인식마다 영상이 멈췄다.
@@ -40,7 +44,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import workbox_vision as W  # noqa: E402
 
-WINDOW = "작업박스 재료 (q 종료, s 저장)"
+WINDOW = "작업박스 재료 (q 종료, s 저장, 1 작업박스 2 키트박스 3 팀원 키트박스)"
 STATUS_RGB = {"ok": (0, 200, 0), "unsure": (255, 200, 0), "uncertain": (255, 0, 0)}
 FONT_CANDIDATES = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                    "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf")
@@ -176,6 +180,8 @@ class Tracker:
             e["px"] = [float(p[0] * self.SCALE), float(p[1] * self.SCALE)]
 
 
+TCP2_DEFAULT = "486.6,-711.4,431.5,-152.5,15.5,-174.2"      # 2번 키: scan_kitbox_r 에서 읽은 값 (2026-12-02)
+TCP3_DEFAULT = "-583.8,-618.7,296.9,-168.5,0.4,90.6"        # 3번 키: 팀원 꼬치 작업의 키트박스 보는 자세
 KITBOX_EVERY_S = 0.1    # 키트박스 모드 인식 간격 (YOLO 0.01 초 + 칸 판정이라 가볍다. 박스 맞춤은 캐시)
 KITBOX_HOLD_S = 3.0     # 키트박스 모드에서 박스를 못 찾을 때 이전 결과를 붙잡는 시간 (작업박스 15 초는 가까이 갈 때의 깊이 실패용이라 길다)
 HOLD_S = 15.0       # 인식이 실패(너무 가까움 등)해도 마지막 결과를 이 시간 동안 따라가며 보여 준다
@@ -249,6 +255,17 @@ def compose(frame_bgr: np.ndarray, overlay, size=(1152, 648)) -> np.ndarray:
     return shown
 
 
+def encode_for_dashboard(shown: np.ndarray, width: int, quality: int) -> bytes:
+    """합성이 끝난 화면(글자·동그라미 포함)을 가로 width 로 줄여 JPEG 바이트로 만든다. 이미 작으면 키우지 않는다."""
+    h, w = shown.shape[:2]
+    if w > width:
+        shown = cv2.resize(shown, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+    ok, enc = cv2.imencode(".jpg", shown, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise ValueError("JPEG 로 만들지 못했습니다")
+    return enc.tobytes()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pose", default=W.POSE, help="찍는 자세 이름 (taught_poses.csv)")
@@ -256,13 +273,20 @@ def main() -> None:
     ap.add_argument("--tcp", help="찍는 순간의 TCP 'x,y,z,rx,ry,rz' (mm, deg, pose_tool show 의 값). 주면 --pose 이름 대신 이 자세로 계산한다. "
                                   "팔이 저장된 자세에 없을 때 쓴다. 팔이 멈춘 상태에서 읽은 값이어야 맞고, 움직이면 다시 읽어 넣는다. "
                                   "음수로 시작하면 --tcp=-12,... 로 쓴다")
+    ap.add_argument("--tcp2", default=TCP2_DEFAULT, help="2번 키(키트박스, 내 꼬치)의 TCP 'x,y,z,rx,ry,rz'. 음수로 시작하면 --tcp2=-1,... 로 쓴다")
+    ap.add_argument("--tcp3", default=TCP3_DEFAULT, help="3번 키(키트박스, 팀원 꼬치)의 TCP 'x,y,z,rx,ry,rz'. 음수로 시작하면 --tcp3=-1,... 로 쓴다")
     ap.add_argument("--kitbox", action="store_true", help="키트박스 모드 (--pose 이름에 kitbox 가 들어 있으면 자동). --tcp 로 자세를 줄 때 이걸 쓴다")
     ap.add_argument("--no-yolo", action="store_true", help="키트박스 모드에서 팀 YOLO(runs/fruit10_v2)를 쓰지 않는다 (색 판정만)")
     ap.add_argument("--names-only", action="store_true",
                     help="재료 이름만 표시하고 로봇 좌표(x, y)는 숨긴다. 좌표는 팔이 --pose 자세에 있을 때만 맞으니, 팔을 움직이는 동안 쓰기 좋다")
+    ap.add_argument("--publish", metavar="TOPIC", help="이 화면(인식 결과를 그린 영상)을 sensor_msgs/CompressedImage(JPEG)로 이 토픽에 내보낸다. 대시보드용. 예: /kitting/workbox_view/compressed")
+    ap.add_argument("--publish-width", type=int, default=960, help="내보내는 영상의 가로 크기 [px] (비율 유지)")
+    ap.add_argument("--publish-hz", type=float, default=10.0, help="내보내는 초당 최대 장수")
+    ap.add_argument("--publish-quality", type=int, default=70, help="내보내는 JPEG 품질 (1~100)")
     a = ap.parse_args()
     try:
         tcp = parse_tcp(a.tcp) if a.tcp else None
+        tcp2, tcp3 = parse_tcp(a.tcp2), parse_tcp(a.tcp3)
     except ValueError as e:
         ap.error(str(e))
 
@@ -277,6 +301,23 @@ def main() -> None:
     cv2.resizeWindow(WINDOW, 1152, 648)
     rclpy.init()
     s = CameraStream(settings, buffer_size=5)
+    publish = None                                               # --publish 이면 화면을 그릴 때마다 (최대 --publish-hz) 보낸다
+    if a.publish:
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import CompressedImage
+        pub = s.create_publisher(CompressedImage, a.publish, qos_profile_sensor_data)
+        pub_state = {"last": 0.0}
+
+        def publish(img: np.ndarray) -> None:
+            now = time.time()
+            if now - pub_state["last"] < 1.0 / a.publish_hz:
+                return
+            pub_state["last"] = now
+            msg = CompressedImage()
+            msg.header.stamp = s.get_clock().now().to_msg()
+            msg.format = "jpeg"
+            msg.data = encode_for_dashboard(img, a.publish_width, a.publish_quality)
+            pub.publish(msg)
     state = {"entries": [], "corr": {}, "note": "", "outline": []}
     kitbox = a.kitbox or "kitbox" in a.pose                      # 키트박스 모드: 박스와 다섯 칸, 칸 안 재료 이름 (kitbox_view.py)
     every = a.every if a.every is not None else (KITBOX_EVERY_S if kitbox else 1.0)
@@ -287,11 +328,31 @@ def main() -> None:
         import kitbox_view as KV0
         yolo, why = KV0.load_yolo()
         print("YOLO 켜짐" if yolo is not None else f"YOLO 못 켬 ({why}) → 색 판정만 합니다")
+    pose = a.pose
+    work_pose = a.pose if not kitbox else W.POSE                 # 1번 키가 돌아갈 작업박스 자세 이름
+    tag = ""                                                     # 화면 제목 앞에 붙는 모드 이름 ("[2 키트박스] ")
+    det3 = False                                                 # 3번 모드: detect_view 방식 YOLO + 색 검증 화면 (detect_mode.py)
+    import detect_mode
+    det = detect_mode.Detector()
+    mode_gen = 0                                                 # 모드를 바꿀 때마다 1 씩 커진다. 이전 모드의 인식 결과를 걸러낸다
+    yolo_tried = kitbox
+    kv_used = kitbox
+    MODES = {ord("1"): ("1 작업박스", False, None, work_pose), ord("2"): ("2 키트박스", True, tcp2, "scan_kitbox_r"),
+             ord("3"): ("3 팀원 키트박스", True, tcp3, "scan_kitbox_r")}
 
     def work():
         """인식 한 번 (스레드). 깊이 5장 median 과 analyze 가 합쳐 약 1.2 초라 화면 루프에서 떼어 냈다."""
+        gen, kb, tp, ps = mode_gen, kitbox, tcp, pose      # 인식하는 동안 모드가 바뀌어도 이 모드의 값으로 끝낸다
         src = s.color                        # 이 영상 객체를 따라가기(Tracker)가 알아본다
-        if kitbox:                           # 깊이를 쓰지 않는다 (칸 찾기는 컬러 경계선)
+        if det3:
+            frames = s.recent_depth(5)
+            if src is None or not frames:
+                return None
+            try:
+                return gen, (det.detect(src.copy(), median_depth(frames)), "")
+            except (RuntimeError, OSError, ValueError) as e:
+                return gen, ([], str(e)[:70])
+        if kb:                           # 깊이를 쓰지 않는다 (칸 찾기는 컬러 경계선)
             if src is None or src is seen["src"]:     # 같은 카메라 프레임은 다시 인식하지 않는다 (6 fps)
                 return None
             seen["src"] = src
@@ -299,10 +360,10 @@ def main() -> None:
             try:
                 import kitbox_view as KV
                 c_big = cv2.resize(color, (settings.color_width, settings.color_height)) if color.shape[1] != settings.color_width else color
-                dets, extra, note = KV.kitbox_work(c_big, a.pose, tcp, yolo, src)
-                return dets, extra, note, c_big, src
+                dets, extra, note = KV.kitbox_work(c_big, ps, tp, yolo, src)
+                return gen, (dets, extra, note, c_big, src)
             except (RuntimeError, SystemExit) as e:
-                return [], {}, str(e)[:70], None, src
+                return gen, ([], {}, str(e)[:70], None, src)
         frames = s.recent_depth(5)
         if src is None or not frames:
             return None
@@ -310,10 +371,10 @@ def main() -> None:
         depth = median_depth(frames)
         try:
             c_big, d_big = F.to_working_size(color, depth, (settings.color_width, settings.color_height))
-            entries, corr = W.analyze(c_big, d_big, a.pose, tcp=tcp)
-            return entries, corr, "", c_big, src
+            entries, corr = W.analyze(c_big, d_big, ps, tcp=tp)
+            return gen, (entries, corr, "", c_big, src)
         except (RuntimeError, SystemExit) as e:     # 골판지가 안 보임(자세가 다름) 등: 이전 결과를 지우고 이유를 보여 준다
-            return [], {}, str(e)[:70], None, src
+            return gen, ([], {}, str(e)[:70], None, src)
 
     try:
         deadline = time.time() + 10
@@ -337,8 +398,22 @@ def main() -> None:
             if new_frame:
                 (kl or tracker).add_frame(color, Tracker.gray_of(color))     # 따라가기: 지금 프레임까지 원을 옮긴다
             ver, res = rec.latest()
-            new_result = ver != last_ver
-            if new_result and res is not None and kl is not None:
+            if res is not None and res[0] != mode_gen:         # 이전 모드에서 시작한 인식 결과는 버린다
+                res = None
+            elif res is not None:
+                res = res[1]
+            new_result = ver != last_ver and res is not None
+            if det3:
+                if color is not None and (new_frame or new_result):
+                    last_color, last_ver = color, ver
+                    found, note = res if res is not None else ([], "YOLO 준비 중")
+                    state["entries"] = [{"fruit": f["fruit"], "status": f["status"]} for f in found]
+                    state["note"] = note
+                    shown = detect_mode.draw(color, found, tag + "YOLO + 색 검증" + (f"  [{note}]" if note else ""), font)
+                    cv2.imshow(WINDOW, shown)
+                    if publish is not None:
+                        publish(shown)
+            elif new_result and res is not None and kl is not None:
                 kl.on_result(res)
                 state["note"] = res[2]
                 last_ver = ver
@@ -348,7 +423,7 @@ def main() -> None:
                     state["entries"], state["corr"] = res[0], res[1]
                     state["outline"] = res[1].get("outline", []) if kitbox else []
                 state["note"] = res[2]
-                where = "TCP 지정" if tcp else a.pose
+                where = "TCP 지정" if tcp else pose
                 n_slot = sum(1 for e in tracker.entries if e.get("slot"))
                 head = (f"{where}  키트박스 " + (f"칸 {n_slot}개" if n_slot else "못 찾음")
                         + (f"  재료 {len(tracker.entries) - n_slot}개 (칸 밖)" if len(tracker.entries) > n_slot else "")
@@ -356,37 +431,72 @@ def main() -> None:
                     + ("  (추적 중)" if holding else "") \
                     + (f"  [{state['note']}]" if state["note"] else "") + ("" if not a.names_only else "  (이름만)")
                 last_ver = ver
-            if color is not None and (new_frame or new_result):
+            if not det3 and color is not None and (new_frame or new_result):
                 last_color = color
                 if kl is not None:
                     if res is not None:
                         disp = kl.entries(color)
-                        head = kl.header("TCP 지정" if tcp else a.pose, yolo is not None, disp)
+                        head = kl.header("TCP 지정" if tcp else pose, yolo is not None, disp)
                         state["entries"] = [e for e in disp if not e.get("dot")]
-                        shown = compose(color, make_overlay(disp, head, font_small, names_only=a.names_only))
+                        shown = compose(color, make_overlay(disp, tag + head, font_small, names_only=a.names_only))
                     else:
                         shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA)
                 elif tracker.entries or head:
-                    overlay = make_overlay(tracker.entries, head, font_small, names_only=a.names_only, outline=state["outline"])
+                    overlay = make_overlay(tracker.entries, tag + head, font_small, names_only=a.names_only, outline=state["outline"])
                     shown = compose(color, overlay)
                 else:                                                         # 첫 인식 전: 영상만
                     shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA)
                 cv2.imshow(WINDOW, shown)
+                if publish is not None:
+                    publish(shown)
             if time.time() - last_print > 1.0:
                 last_print = time.time()
                 print(" | ".join(f"{e['fruit'] or '?'}({e['status']})" for e in state["entries"]) or f"(검출 없음) {state['note']}")
             key = cv2.waitKey(5) & 0xFF
             if key == ord("q"):
                 break
-            if key == ord("s") and res is not None:
+            if key in MODES and not (MODES[key][1] == kitbox and MODES[key][2] == tcp and MODES[key][3] == pose and tag):
+                name, kitbox, tcp, pose = MODES[key]
+                det3 = key == ord("3")
+                if det3:
+                    kitbox = False                       # 칸 인식 대신 detect_mode 가 그린다
+                tag = f"[{name}] "
+                mode_gen += 1
+                seen["src"] = None
+                every = KITBOX_EVERY_S if kitbox or det3 else 1.0
+                hold_s = KITBOX_HOLD_S if kitbox else HOLD_S
+                rec._every = every
+                tracker = Tracker()
+                kl = None
+                if kitbox:
+                    import kitbox_view as KV3
+                    kv_used = True
+                    if yolo is None and not yolo_tried and not a.no_yolo:
+                        yolo_tried = True
+                        yolo, why = KV3.load_yolo()
+                        print("YOLO 켜짐" if yolo is not None else f"YOLO 못 켬 ({why}) → 색 판정만 합니다")
+                    kl = KV3.KitboxLive(Tracker)
+                state["entries"], state["corr"], state["note"], state["outline"] = [], {}, "", []
+                disp, head, overlay, last_ok = [], "", None, 0.0
+                shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA) if color is not None else shown
+                if shown is not None:
+                    cv2.imshow(WINDOW, shown)
+                print(f"모드 전환: {name}  (자세 {'TCP 지정' if tcp else pose})")
+            if key == ord("s") and det3 and shown is not None:
+                out = settings.results_dir / "kitting"
+                out.mkdir(parents=True, exist_ok=True)
+                path = out / time.strftime("live_workbox_%Y%m%d_%H%M%S.jpg")
+                cv2.imwrite(str(path), shown)
+                print("저장", path)
+            elif key == ord("s") and res is not None:
                 out = settings.results_dir / "kitting"
                 out.mkdir(parents=True, exist_ok=True)
                 stem = out / time.strftime("live_workbox_%Y%m%d_%H%M%S")
                 big = cv2.resize(color, (settings.color_width, settings.color_height)) if kl is not None else \
                     (res[3] if len(res) > 3 and res[3] is not None else cv2.resize(color, (settings.color_width, settings.color_height)))
-                full = draw_entries(big, disp if kl is not None else state["entries"], font, head or f"{a.pose}  재료 {len(state['entries'])}개")
+                full = draw_entries(big, disp if kl is not None else state["entries"], font, head or f"{pose}  재료 {len(state['entries'])}개")
                 cv2.imwrite(str(stem.with_suffix(".jpg")), full)
-                stem.with_suffix(".json").write_text(json.dumps({"pose": a.pose, "correction": state["corr"], "items": state["entries"]},
+                stem.with_suffix(".json").write_text(json.dumps({"pose": pose, "correction": state["corr"], "items": state["entries"]},
                                                                  ensure_ascii=False, indent=1))
                 print("저장", stem.with_suffix(".jpg"))
     finally:
@@ -394,7 +504,9 @@ def main() -> None:
             rec.stop()
         except NameError:
             pass
-        if kitbox:
+        if "det" in locals():
+            det.close()
+        if kv_used:
             import kitbox_view as KV1
             KV1.shutdown()
         cv2.destroyAllWindows()

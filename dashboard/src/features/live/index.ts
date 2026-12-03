@@ -1,6 +1,6 @@
 /** live 패키지 공개 API */
 export { LiveView } from './components/LiveView';
-export { VideoFeedProvider } from './components/VideoContext';
+export { VideoFeedProvider, useVideoState } from './components/VideoContext';
 export { CameraControlProvider } from './components/CameraContext';
 export { CameraControl } from './camera';
 export { CompressedImageParser, VideoFeed } from './video';

@@ -1,16 +1,21 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { EventCode } from '../domain/events';
+import type { EventCode, FruitId } from '../domain/events';
+import type { ProcessState } from '../domain/processState';
 import { INITIAL_STATE, reduceProcess } from '../domain/processState';
 import { findCard } from '../domain/cards';
 import { activeRule, logRows, PRIORITY_RULES } from '../domain/engineer';
 import { FRUIT_IDS } from '../domain/events';
+import { FRUIT_NAMES } from '../domain/fruitNames';
+import { doneSummary, kitboxView } from '../domain/kitbox';
 import { receptionRow, receptionTopics } from '../domain/reception';
 import { qualityGates } from '../domain/gates';
 import { orderLines } from '../domain/orderView';
 import { stepCells } from '../domain/stepBar';
 import { describeProcess } from '../domain/viewModel';
 import { CARD_CATALOG } from '../service/cardCatalog';
+import { ActionNotice } from './ActionNotice';
+import { KitboxPanel } from './KitboxPanel';
 import { ControlButtons, type ControlButtonsProps } from './ControlButtons';
 import { EventLogPanel, PriorityPanel, ReceptionPanel } from './EngineerPanels';
 import { FruitIcon } from './FruitIcon';
@@ -77,6 +82,20 @@ describe('ControlButtons', () => {
     expect(html).toContain('요청 중…');
     expect(html.match(/disabled/g)).toHaveLength(1);
     expect(html.slice(html.indexOf('estop'))).not.toContain('disabled');
+  });
+
+  it('진행 중에는 시작 버튼이 동작 중으로 잠기고, 비상 정지는 잠기지 않는다', () => {
+    const html = controls({ control: 'START', lockedLabel: '동작 중' });
+
+    expect(html).toContain('동작 중');
+    expect(html).not.toContain('시작');
+    expect(html).not.toContain('ctrl-note');
+    expect(html.match(/disabled/g)).toHaveLength(1);
+    expect(html.slice(html.indexOf('class="estop"'))).not.toContain('disabled');
+  });
+
+  it('잠그지 않으면 시작 버튼을 누를 수 있다', () => {
+    expect(controls({ control: 'START' })).not.toContain('disabled');
   });
 
   it('리셋을 기다리는 동안 리셋 버튼이 잠긴다', () => {
@@ -166,14 +185,14 @@ describe('elapsedText', () => {
 describe('주문 카드 · 품질 게이트', () => {
   const card = findCard(CARD_CATALOG, 'card_17_b')!;
 
-  it('카드 번호와 과일 ID 열 칸을 그린다', () => {
+  it('카드 번호와 과일 열 칸을 한글 이름으로 그린다', () => {
     const html = renderToStaticMarkup(
       <OrderPanel cardId={card.id} card={card} lines={orderLines(stateAfter('OPERATOR_START'), card)} />,
     );
 
     expect(html).toContain('No. 17');
     expect(html.match(/<li/g)).toHaveLength(10);
-    FRUIT_IDS.forEach((fruit) => expect(html).toContain(`<span>${fruit}</span>`));
+    FRUIT_IDS.forEach((fruit) => expect(html).toContain(`<span class="fn">${FRUIT_NAMES[fruit]}</span>`));
   });
 
   it.each([
@@ -202,14 +221,22 @@ describe('주문 카드 · 품질 게이트', () => {
 });
 
 describe('TopBar', () => {
-  const bar = (onEngineer?: (on: boolean) => void) => renderToStaticMarkup(
-    <TopBar round={1} elapsed="00:00.0" demo={null} engineer={false} onEngineer={onEngineer} controls={<i>controls</i>} />,
+  const bar = (demo: string | null = null) => renderToStaticMarkup(
+    <TopBar elapsed="03:42.6" demo={demo} connection={<i>conn</i>} controls={<i>controls</i>} />,
   );
 
-  it('다른 탭에서는 엔지니어 버튼만 숨기고 제어 버튼은 남긴다', () => {
-    expect(bar(noop)).toContain('엔지니어 모드');
-    expect(bar()).not.toContain('엔지니어 모드');
-    expect(bar()).toContain('controls');
+  it('경과 시간 · 연결 요약 · 제어 버튼을 함께 그리고 라운드와 엔지니어 모드 버튼은 없다', () => {
+    const html = bar();
+
+    expect(html).not.toContain('라운드');
+    expect(html).toContain('03:42.6');
+    expect(html.indexOf('conn')).toBeLessThan(html.indexOf('controls'));
+    expect(html).not.toContain('엔지니어 모드');
+  });
+
+  it('데모면 실제 로봇 신호가 아니라고 알린다', () => {
+    expect(bar('pack')).toContain('실제 로봇 신호가 아닙니다');
+    expect(bar()).not.toContain('데모');
   });
 });
 
@@ -256,5 +283,110 @@ describe('엔지니어 패널', () => {
 
   it('기록이 없으면 없다고 알려 준다', () => {
     expect(renderToStaticMarkup(<EventLogPanel rows={[]} />)).toContain('아직 기록 없음');
+  });
+});
+
+describe('키트박스 · 결과 요약', () => {
+  const card = findCard(CARD_CATALOG, 'card_17_b')!;
+  const pack = (state: ProcessState, fruit: FruitId, slot?: number) => reduceProcess(state, { time: 0, code: 'ITEM_PACKED', fruit, slot });
+  const kitting = () => stateAfter('OPERATOR_START', 'CARD_PARSED');
+
+  it('대기면 그리지 않는다', () => {
+    expect(kitboxView(stateAfter(), card)).toBeNull();
+  });
+
+  it('칸은 실제로 넣은 칸 번호로 채운다 (꼬치 순서와 다름)', () => {
+    // 블루베리는 꼬치 1번이지만 키트박스 3번 칸에 들어간다
+    const state = pack(pack(kitting(), 'blueberry', 3), 'grape', 1);
+    const view = kitboxView(state, card)!;
+
+    expect(view.cells.map((cell) => cell.fruit)).toEqual(['grape', null, 'blueberry', null, null]);
+    expect(view.placed).toBe(2);
+    expect(view.headline).toBe('물품 담는 중 · 2 / 5');
+  });
+
+  it('칸 번호 없이 온 물품은 세되 칸에 그리지 않는다', () => {
+    const view = kitboxView(pack(kitting(), 'lemon'), card)!;
+
+    expect(view.cells.every((cell) => cell.fruit === null)).toBe(true);
+    expect(view.unknownSlot).toEqual(['lemon']);
+    expect(view.placed).toBe(1);
+  });
+
+  it('빈 칸은 같은 빈 칸 그림, 찬 칸은 넣은 물품 그림', () => {
+    const html = renderToStaticMarkup(<KitboxPanel view={kitboxView(pack(kitting(), 'blueberry', 3), card)} />);
+
+    expect(html.match(/empty-slot/g)).toHaveLength(4);
+    expect(html).toContain('블루베리');
+  });
+
+  it('라운드가 바뀌면 새 키트박스다', () => {
+    const state = reduceProcess(pack(kitting(), 'blueberry', 3), { time: 0, code: 'CARD_PARSED', round: 2 });
+
+    expect(state.kitSlots).toEqual({});
+  });
+
+  it('키팅 뒤에는 박스가 있는 곳을 알려 준다', () => {
+    expect(kitboxView(stateAfter('OPERATOR_START', 'DRIVING'), card)!.where).toBe('LIMO에 실려 이동 중');
+  });
+
+  it('결과 요약은 이번 실행의 재시도·정지만 센다', () => {
+    const state = { ...stateAfter('OPERATOR_START', 'DONE'), startedAt: 1000, endedAt: 61_000 };
+    const history = [
+      { time: 500, code: 'PACK_RETRY' as const }, { time: 2000, code: 'PACK_RETRY' as const }, { time: 3000, code: 'PERSON_STOP' as const },
+    ];
+    const summary = doneSummary(state, history, 31_000);
+
+    expect(summary).toEqual({ totalS: 60, roundS: [30, 30], retries: 1, personStops: 1, pauses: 0 });
+  });
+});
+
+describe('ActionNotice', () => {
+  const notice = (...codes: readonly EventCode[]) => {
+    const state = stateAfter(...codes);
+    return renderToStaticMarkup(
+      <ActionNotice state={state} task={describeProcess(state).task} command={{ kind: 'idle' }} onCommand={noop} />,
+    );
+  };
+
+  it('누를 버튼도 비상 정지도 사람 감지도 없으면 그리지 않는다', () => {
+    expect(notice()).toBe('');
+    expect(notice('OPERATOR_START')).toBe('');
+  });
+
+  it('실패는 빨간 줄과 조치 버튼', () => {
+    const html = notice('OPERATOR_START', 'MATCH_FAIL');
+
+    expect(html).toContain('notice danger');
+    expect(html).toContain('조치 완료 — 다시 인식');
+  });
+
+  it('비상 정지는 버튼 없이 알린다', () => {
+    const html = notice('OPERATOR_START', 'ESTOP_BUTTON');
+
+    expect(html).toContain('notice danger');
+    expect(html).not.toContain('<button');
+  });
+});
+
+describe('키팅 멈춤', () => {
+  const stopped = () => reduceProcess(stateAfter('OPERATOR_START'), {
+    time: 0, code: 'RUN_STOPPED', reason: '카드를 확정하지 못했습니다', stopCode: 'CARD_NOT_READ',
+  });
+
+  it('조치 알림 줄에 빨갛게 이유를 보여 주고, 버튼은 상단 시작을 쓴다', () => {
+    const state = stopped();
+    const html = renderToStaticMarkup(
+      <ActionNotice state={state} task={describeProcess(state).task} command={{ kind: 'idle' }} onCommand={noop} />,
+    );
+
+    expect(html).toContain('notice danger');
+    expect(html).toContain('카드를 확정하지 못했습니다');
+    expect(html).not.toContain('<button');
+    expect(describeProcess(state).control).toBe('START');
+  });
+
+  it('12단계에서 멈춘 단계를 빨갛게 남긴다', () => {
+    expect(stepCells(stopped()).find((cell) => cell.status === 'current')).toMatchObject({ tone: 'fail' });
   });
 });

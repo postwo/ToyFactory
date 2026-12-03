@@ -51,7 +51,6 @@ class KittingTopics:
         self._clock = clock
         self.slots: Dict[int, str] = {}
         self._node = None
-        self._ctx = None
         self._pubs: dict = {}
         self._failed = False
 
@@ -62,19 +61,12 @@ class KittingTopics:
         if self._failed:
             return False
         try:
-            import rclpy
-            from rclpy.context import Context
+            from domain_node import DomainNode
             from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-            from std_msgs.msg import String
-            # 전용 컨텍스트: run_kitting 은 칸 찾기·카드 읽기에서 같은 프로세스의 기본 컨텍스트로
-            # rclpy.init() / shutdown() 을 여러 번 부른다. 기본 컨텍스트를 붙들고 있으면 그쪽이
-            # "Context.init() must only be called once" 로 죽는다 (2026-11-30 첫 전체 실행에서 실제로 났다).
-            self._ctx = Context()
-            rclpy.init(context=self._ctx)
-            self._node = rclpy.create_node("kitting_events", context=self._ctx)
+            # 전용 컨텍스트 (domain_node.py): run_kitting 이 같은 프로세스에서 기본 컨텍스트를 여러 번 init/shutdown 한다.
+            self._node = DomainNode("kitting_events")
             qos = QoSProfile(depth=20, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-            self._pubs = {k: self._node.create_publisher(String, t, qos) for k, t in TOPICS.items()}
-            self._msg = String
+            self._pubs = {k: self._node.publisher(t, qos) for k, t in TOPICS.items()}
             return True
         except Exception as e:      # ROS 가 없거나 초기화 실패: 키팅은 계속한다
             self._failed = True
@@ -90,7 +82,7 @@ class KittingTopics:
         if not self._ensure_ros():
             return
         try:
-            self._pubs[key].publish(self._msg(data=data))
+            self._pubs[key].publish(data)
         except Exception as e:
             self._failed = True
             print(f"  [토픽 꺼짐] 발행 실패 ({type(e).__name__}: {e}). 키팅은 계속합니다.")
@@ -116,11 +108,5 @@ class KittingTopics:
     def close(self) -> None:
         if self._node is None:
             return
-        try:
-            import rclpy
-            time.sleep(0.3)             # 마지막 메시지가 나갈 시간
-            self._node.destroy_node()
-            rclpy.shutdown(context=self._ctx)
-        except Exception:
-            pass
+        self._node.close()
         self._node = None

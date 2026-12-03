@@ -1,6 +1,7 @@
 """FR5 조작 창구. 로봇 통신은 C++ 도구가 하고, 여기서는 kitting/fr5_client 로 부르고 출력을 읽는다."""
 import re
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,6 +62,22 @@ class Robot:
 
     def gripper(self):
         return parse_gripper(self._tool("gripper_tool", "info"))
+
+    def ensure_gripper(self) -> None:
+        """빈손인데 그리퍼가 꺼져 있으면 켠다 (키팅의 gripper_ready_empty_hand 와 같은 일). 단독·9단계 실행은 키팅이 켜 주지 않는다."""
+        def active(text: str) -> bool:
+            found = re.search(r"활성화 상태\s*:\s*오류 \d+, 상태 (\d+)", text)
+            return bool(found) and found.group(1) == "1"
+
+        self.check()
+        info = self._tool("gripper_tool", "info")
+        if active(info) or parse_gripper(info)[0] == HOLDING:
+            return
+        print("  그리퍼가 꺼져 있어 켭니다")
+        self._tool("gripper_tool", "act", "1", "--index=1", "--confirm-motion")
+        time.sleep(1.0)
+        if not active(self._tool("gripper_tool", "info")):
+            raise RobotStop("그리퍼를 켜지 못했습니다")
 
     def check_holding(self) -> int:
         self.check()

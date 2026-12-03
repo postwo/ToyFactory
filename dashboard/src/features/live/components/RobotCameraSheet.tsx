@@ -1,5 +1,5 @@
 import { useStore } from '../../../shared/hooks/useStore';
-import { Sheet } from '../../../shared/ui';
+import { Panel } from '../../../shared/ui';
 import { LinkStateBadge } from './LinkStateBadge';
 import type { RobotCamera } from './RobotCameraContext';
 import { videoEmptyText } from './videoEmptyText';
@@ -10,10 +10,10 @@ export function RobotCameraSheet({ camera }: { readonly camera: RobotCamera }) {
   const frame = useStore(camera.feed.frame);
   const state = useStore(camera.feed.state);
   return (
-    <Sheet title={camera.title} meta={camera.feed.topic} aside={<LinkStateBadge state={state} />} className="robot-camera">
-      <div className="camera-view">
-        {frame ? <img src={frame.src} alt={`${camera.title} 영상`} /> : <p className="k">{videoEmptyText(state, 'VITE_ROBOT_CAMERA_ENABLED')}</p>}
+    <Panel title={camera.title} className="cam" padded={false} aside={<LinkStateBadge state={state} />}>
+      <div className="vid">
+        {frame ? <img src={frame.src} alt={`${camera.title} 영상`} /> : <p className="vid-empty">{videoEmptyText(state, 'VITE_ROBOT_CAMERA_ENABLED')}</p>}
       </div>
-    </Sheet>
+    </Panel>
   );
 }

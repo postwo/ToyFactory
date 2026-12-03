@@ -8,6 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kitting"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import run_kitting as R  # noqa: E402
+import run_result as RR  # noqa: E402
+
+
+def plan_out(x, y):
+    """pick_item 계획만의 출력: 사람이 읽는 줄 + 결과 줄 (run_result)."""
+    return f"  (계획만: 집기 xy ({x}, {y}) ...)\n" + RR.line({"ok": True, "mode": "plan", "xy": [x, y], "grasp_z": -58.0, "yaw": None})
 
 
 def run(monkeypatch, offs):
@@ -21,7 +27,7 @@ def run(monkeypatch, offs):
             return -100.7, 26.6, "photo"                 # 첫 판단: 많이 비뚤다
         return rz, next(seq), "photo"
     monkeypatch.setenv("FR5_HOVER_CHECK", "0")              # hover 화면 확인(카메라)은 hover_check 시험에서 따로 본다
-    monkeypatch.setattr(R, "stream", lambda *a, **k: (0, "집기 xy (643.4, 68.6)"))
+    monkeypatch.setattr(R, "stream", lambda *a, **k: (0, plan_out(643.4, 68.6)))
     monkeypatch.setattr(R, "orient", fake_orient)
     # 이 시험은 앞 테두리 각도 고치기만 본다. 용과에도 면 판단 규칙이 생겼으니(2026-12-01) 규칙 없는 경로를 시험하려고 뺀다.
     monkeypatch.setattr(R.FC, "RULE_ITEMS", tuple(x for x in R.FC.RULE_ITEMS if x != "dragonfruit"))
@@ -61,7 +67,7 @@ def run_rule(monkeypatch, verdicts, skip=True):
     calls, grasp = [], []
     monkeypatch.setenv("FR5_HOVER_CHECK", "0")
     monkeypatch.setattr(R, "SKIP_CROSS_CHECK", skip)
-    monkeypatch.setattr(R, "stream", lambda *a, **k: (0, "집기 xy (630.0, -12.9)"))
+    monkeypatch.setattr(R, "stream", lambda *a, **k: (0, plan_out(630.0, -12.9)))
 
     def fake_orient(item, cx, cy, rz):
         calls.append(rz)

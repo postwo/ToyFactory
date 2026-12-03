@@ -1,12 +1,20 @@
-/* 도착한 시각들로 초당 장수를 셉니다. 영상 대신 함께 나오는 작은 camera_info 를 제한 없이 받아 셉니다. */
+/*
+ * 도착한 시각들로 초당 장수를 셉니다. 화면에 띄우는 영상 토픽을 제한 없이 받아 셉니다.
+ * 예전에는 작은 camera_info 를 셌는데, 큰 영상만 네트워크에서 막혀도 camera_info 는 계속 와서 정상으로 보였습니다.
+ */
 
 export const FRAME_RATE = {
   /** 이 시간(ms) 안에 온 것으로 계산 */
   windowMs: 2000,
   /** 이 시간(ms) 넘게 안 오면 끊김 */
   staleMs: 1500,
-  /** 이보다 낮으면 경고 */
-  warnBelowFps: 15,
+  /** 보내는 쪽의 설정 fps. live_workbox.py --publish-hz 기본값 10 */
+  nominalFps: 10,
+  /**
+   * 이보다 낮으면 경고. 설정값(10)과 같게 두면 재는 값이 9.9~10.1 을 오가며 경고·정상이 번갈아 나옵니다.
+   * 설정의 80% 아래로 떨어졌을 때만 실제로 느려진 것으로 봅니다.
+   */
+  warnBelowFps: 8,
 } as const;
 
 /** waiting 받은 적 없음 · measuring 아직 셀 수 없음 · ok · low 기준 미만 · stopped 받다가 끊김 */

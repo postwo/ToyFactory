@@ -20,7 +20,22 @@ const positiveInteger = (value: unknown): number | undefined => {
   return number !== undefined && Number.isInteger(number) && number > 0 ? number : undefined;
 };
 
+const slotOf = (value: unknown): number | undefined => {
+  const number = positiveInteger(value);
+  return number !== undefined && number <= 5 ? number : undefined;
+};
+
 const roundOf = (value: unknown): Round | undefined => (value === 1 || value === 2 ? value : undefined);
+
+/** 화면에 그대로 쓰므로 길이를 자릅니다. */
+const textOf = (value: unknown): string | undefined =>
+  (typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : undefined);
+
+const stopCodeOf = (value: unknown): string | undefined =>
+  (typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : undefined);
+
+const cardIdOf = (value: unknown): string | undefined =>
+  (typeof value === 'string' && /^card_\d+_[a-z]$/.test(value) ? value : undefined);
 
 const fruitOf = (value: unknown): FruitId | undefined =>
   (FRUIT_IDS as readonly unknown[]).includes(value) ? (value as FruitId) : undefined;
@@ -36,11 +51,12 @@ function parseJson(text: string): Fields | null {
 
 /** 사건을 받은 모양으로 되돌립니다. 녹화한 것을 재현할 때 같은 길로 다시 읽습니다. */
 export function toStateMessage(event: ProcessEvent): { data: string } {
-  const { code, round, fruit, gapMm, tiltDeg, stopErrorM, retry, itemNo } = event;
+  const { code, round, fruit, slot, gapMm, tiltDeg, stopErrorM, retry, itemNo, reason, stopCode, cardId } = event;
   // 없는 값(undefined)은 JSON 에 적히지 않습니다.
   return {
     data: JSON.stringify({
-      code, round, fruit, gap_mm: gapMm, tilt_deg: tiltDeg, stop_error_m: stopErrorM, retry, item_no: itemNo,
+      code, round, fruit, slot, gap_mm: gapMm, tilt_deg: tiltDeg, stop_error_m: stopErrorM, retry, item_no: itemNo,
+      reason, stop_code: stopCode, card_id: cardId,
     }),
   };
 }
@@ -57,10 +73,14 @@ export function parseStateEvent(message: unknown, receivedAt: number): ProcessEv
     code,
     round: roundOf(body.round),
     fruit: fruitOf(body.fruit),
+    slot: slotOf(body.slot),
     gapMm: finite(body.gap_mm),
     tiltDeg: finite(body.tilt_deg),
     stopErrorM: finite(body.stop_error_m),
     retry: positiveInteger(body.retry),
     itemNo: positiveInteger(body.item_no),
+    reason: textOf(body.reason),
+    stopCode: stopCodeOf(body.stop_code),
+    cardId: cardIdOf(body.card_id),
   };
 }

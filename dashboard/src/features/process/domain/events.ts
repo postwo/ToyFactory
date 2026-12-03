@@ -9,6 +9,8 @@ export const EVENT_CODES = [
   'LOADED', 'DRIVING', 'ARRIVED', 'LID_OPEN',
   'MATCH_FAIL', 'MATCH_OK', 'SKEWERING', 'ITEM_SKEWERED', 'ALL_SKEWERED', 'DONE',
   'PERSON_STOP', 'PERSON_CLEARED', 'OPERATOR_PAUSE', 'OPERATOR_RESUME', 'ESTOP_BUTTON',
+  // 키팅 실행기가 보냅니다: 실행이 중간에 멈춰 끝남 (reason · stop_code 와 함께)
+  'RUN_STOPPED',
   // 로봇이 아니라 대시보드가 /twin/metrics 를 보고 남깁니다.
   'TWIN_LAG', 'TWIN_STALE',
 ] as const;
@@ -41,6 +43,14 @@ export interface ProcessEvent extends Measurements {
   readonly round?: Round;
   /** 물품 하나에 관한 사건(담음·꽂음·불일치)의 대상 */
   readonly fruit?: FruitId;
+  /** ITEM_PACKED: 넣은 키트박스 칸 (1~5). 꼬치 순서와 다릅니다. */
+  readonly slot?: number;
+  /** RUN_STOPPED: 사람이 읽는 멈춘 이유 */
+  readonly reason?: string;
+  /** RUN_STOPPED: 원인 코드 (예: CARD_NOT_READ) */
+  readonly stopCode?: string;
+  /** CARD_PARSED: 읽은 카드 이름 (예: card_17_b). 카드 토픽이 서버 도메인으로 넘어오지 않아도 주문 카드를 채웁니다. */
+  readonly cardId?: string;
 }
 
 /**

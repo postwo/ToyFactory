@@ -5,12 +5,13 @@ import { FakeChannel, FakeTimers } from './testDoubles';
 function setup() {
   const channels: FakeChannel[] = [];
   const timers = new FakeTimers();
+  const clock = { ms: 0 };
   const client = new RosbridgeClient(() => {
     const channel = new FakeChannel();
     channels.push(channel);
     return channel;
-  }, 2000, timers);
-  return { client, channels, timers };
+  }, 2000, timers, () => clock.ms);
+  return { client, channels, timers, clock };
 }
 
 const SUBSCRIPTION = { topic: '/sim/ground_truth', type: 'geometry_msgs/PoseStamped', throttleMs: 50 };
@@ -118,6 +119,89 @@ describe('RosbridgeClient', () => {
     cancel();
     channels[0].handlers.onMessage(JSON.stringify({ op: 'publish', topic: '/sim/ground_truth', msg: {} }));
     expect(received).toEqual([]);
+    expect(channels[0].sent.at(-1)).toEqual({ op: 'unsubscribe', topic: '/sim/ground_truth' });
+  });
+
+  describe('같은 토픽을 여러 곳에서 구독할 때', () => {
+    const CAMERA = '/limo/real/camera/image_raw/compressed';
+    const camera = (throttleMs: number) => ({ topic: CAMERA, type: 'sensor_msgs/CompressedImage', throttleMs });
+    const frame = (channel: FakeChannel) => channel.publish(CAMERA, { data: 'x' });
+
+    it('서버에는 토픽마다 구독을 하나만 보내고, 제한이 없는 구독자가 있으면 제한을 걸지 않는다 (화면 영상이 1초에 한 장이 되던 문제)', () => {
+      const { client, channels } = setup();
+      client.subscribe(camera(0), () => undefined);
+      client.subscribe(camera(1000), () => undefined);   // 녹화용
+      client.start();
+      channels[0].handlers.onOpen();
+      expect(channels[0].sent).toEqual([{ op: 'subscribe', topic: CAMERA, type: 'sensor_msgs/CompressedImage' }]);
+    });
+
+    it('구독자마다 자기 속도 제한만큼만 받는다', () => {
+      const { client, channels, clock } = setup();
+      const live: unknown[] = [];
+      const recorded: unknown[] = [];
+      client.subscribe(camera(0), (m) => live.push(m));
+      client.subscribe(camera(1000), (m) => recorded.push(m));
+      client.start();
+      channels[0].handlers.onOpen();
+      for (let i = 0; i < 90; i += 1) {       // 30 Hz 로 3초
+        clock.ms = i * 33;
+        frame(channels[0]);
+      }
+      expect(live).toHaveLength(90);
+      expect(recorded).toHaveLength(3);        // 0초, 1초, 2초
+    });
+
+    it('연결된 뒤에 더 빠른 구독자가 오면 제한을 풀어 다시 구독하고, 그 구독자가 떠나면 다시 제한한다', () => {
+      const { client, channels } = setup();
+      client.subscribe(camera(1000), () => undefined);
+      client.start();
+      channels[0].handlers.onOpen();
+      const leave = client.subscribe(camera(0), () => undefined);
+      expect(channels[0].sent.at(-1)).toEqual({ op: 'subscribe', topic: CAMERA, type: 'sensor_msgs/CompressedImage' });
+      leave();
+      expect(channels[0].sent.at(-1)).toEqual({ op: 'subscribe', topic: CAMERA, type: 'sensor_msgs/CompressedImage', throttle_rate: 1000 });
+    });
+
+    it('한 구독자가 떠나도 다른 구독자가 있으면 서버 구독을 끊지 않고, 마지막이 떠나면 끊는다', () => {
+      const { client, channels } = setup();
+      const received: unknown[] = [];
+      const leaveFirst = client.subscribe(camera(0), () => undefined);
+      client.subscribe(camera(0), (m) => received.push(m));
+      client.start();
+      channels[0].handlers.onOpen();
+      const before = channels[0].sent.length;
+      leaveFirst();
+      expect(channels[0].sent).toHaveLength(before);       // 취소 요청을 보내지 않는다
+      frame(channels[0]);
+      expect(received).toHaveLength(1);
+    });
+
+    it('다시 연결되면 토픽마다 하나만 복원한다', () => {
+      const { client, channels, timers } = setup();
+      client.subscribe(camera(0), () => undefined);
+      client.subscribe(camera(1000), () => undefined);
+      client.start();
+      channels[0].handlers.onOpen();
+      channels[0].handlers.onClose();
+      timers.pending[0].task();
+      channels[1].handlers.onOpen();
+      expect(channels[1].sent).toEqual([{ op: 'subscribe', topic: CAMERA, type: 'sensor_msgs/CompressedImage' }]);
+    });
+  });
+
+  it('같은 토픽을 받는 곳이 남아 있으면 하나를 끊어도 unsubscribe 를 보내지 않는다', () => {
+    const { client, channels } = setup();
+    client.start();
+    channels[0].handlers.onOpen();
+    const received: string[] = [];
+    const cancelVideo = client.subscribe(SUBSCRIPTION, () => received.push('video'));
+    const cancelRate = client.subscribe({ ...SUBSCRIPTION, throttleMs: 0 }, () => received.push('rate'));
+    cancelVideo();
+    expect(channels[0].sent.some((packet) => packet.op === 'unsubscribe')).toBe(false);
+    channels[0].handlers.onMessage(JSON.stringify({ op: 'publish', topic: '/sim/ground_truth', msg: {} }));
+    expect(received).toEqual(['rate']);
+    cancelRate();
     expect(channels[0].sent.at(-1)).toEqual({ op: 'unsubscribe', topic: '/sim/ground_truth' });
   });
 });

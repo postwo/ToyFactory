@@ -42,7 +42,8 @@ const codes = (...list: readonly EventCode[]): Body[] => list.map((code) => ({ c
 const LINE = ['blueberry', 'lemon', 'starfruit', 'grape', 'pineapple'] as const;
 const KITTED: Body[] = [
   ...codes('OPERATOR_START', 'CARD_PARSED'),
-  ...LINE.map((fruit): Body => ({ code: 'ITEM_PACKED', fruit })),
+  // 넣는 칸은 로봇의 slot_plan 과 같습니다: 블루베리는 3번 칸, 나머지는 빈 칸을 앞에서부터.
+  ...LINE.map((fruit, i): Body => ({ code: 'ITEM_PACKED', fruit, slot: [3, 1, 2, 4, 5][i] })),
   ...codes('KITTING_DONE', 'PACKING'),
 ];
 const DELIVERED: Body[] = [...KITTED, { code: 'PACK_OK', gap_mm: 3.2, tilt_deg: 1.1 }, ...codes('LOADED', 'DRIVING')];
@@ -111,7 +112,7 @@ export class DemoRobot implements TopicSource, TopicSink {
   static readonly REPLY_MS = 500;
   static readonly TWIN_PERIOD_MS = 500;
   static readonly HEARTBEAT_MS = 200;
-  static readonly CAMERA_INFO_MS = 50;
+  static readonly CAMERA_FRAME_MS = 100;
 
   readonly state = new Store<ConnectionState>('open');
   private readonly handlers = new Map<TopicHandler, string>();
@@ -169,10 +170,10 @@ export class DemoRobot implements TopicSource, TopicSink {
     return this.timers.every(DemoRobot.HEARTBEAT_MS, send);
   }
 
-  /** FR5 카메라가 20 fps 로 도는 것처럼 보냅니다. twin 이 cut 이면 보내지 않습니다. */
-  playCameraInfo(topic: string, twin: DemoTwinName): () => void {
+  /** FR5 카메라가 10 fps 로 도는 것처럼 보냅니다 (내용은 세지 않으므로 빈 메시지). twin 이 cut 이면 보내지 않습니다. */
+  playCameraFrames(topic: string, twin: DemoTwinName): () => void {
     if (twin === 'cut') return () => undefined;
-    return this.timers.every(DemoRobot.CAMERA_INFO_MS, () => this.send(topic, {}));
+    return this.timers.every(DemoRobot.CAMERA_FRAME_MS, () => this.send(topic, {}));
   }
 
   /** 선이 좌우로 조금씩 흔들리고 인식이 도는 것처럼 보냅니다. */

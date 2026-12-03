@@ -1,0 +1,9 @@
+{
+    "name": "ToyFactory.Blocks.Tests",
+    "references": ["ToyFactory.Blocks", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

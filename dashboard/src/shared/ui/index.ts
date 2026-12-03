@@ -8,3 +8,4 @@ export * from './KeyValue';
 export * from './Bar';
 export * from './Sparkline';
 export * from './Markdown';
+export * from './Panel';
