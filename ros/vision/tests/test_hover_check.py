@@ -64,3 +64,47 @@ def test_screen_difference_becomes_the_move_measured_today():
     assert mv == pytest.approx([-4.9, -2.9], abs=1.0)
     kiwi = HC.needed_move(he, [625.6, -16.7, 18.0], [-179.9, 0.0, 172.9], (830, 993), 30.0)   # 잘 잡은 키위 hover
     assert np.linalg.norm(kiwi) < 1.0
+
+
+def test_ignores_a_matching_blob_far_from_where_the_target_should_be():
+    """12-03 포도: 별과일 옆 덩어리(u 1580)를 포도로 잡아 93 mm 어긋났다며 멈췄다. 먼 덩어리는 대상이 아니다."""
+    c = lab_to_bgr([100, 200, 150])
+    assert HC.find_target(img([(1580, 951, 200, 120, c)]), "strawberry", REFS, 32.0) is None
+    seen = HC.find_target(img([(1580, 951, 200, 120, c), (800, 930, 250, 120, c)]), "strawberry", REFS, 32.0)
+    assert seen is not None and abs(seen["u"] - 800) < 5
+
+
+def test_grape_hue_rule_keeps_grape_and_drops_blueberry_and_cardboard():
+    """포도(색상 ~112, 채도 ~85)만 남기고 블루베리(색상 ~102, 채도 ~190)·골판지는 뺀다 (12-02·12-03 hover 사진에서 잰 값)."""
+    import cv2
+
+    def hsv_bgr(h, s, v):
+        return tuple(int(x) for x in cv2.cvtColor(np.uint8([[[h, s, v]]]), cv2.COLOR_HSV2BGR)[0, 0])
+
+    grape, blueberry = hsv_bgr(112, 85, 165), hsv_bgr(102, 190, 160)
+    seen = HC.find_target(img([(700, 960, 250, 120, blueberry), (900, 940, 250, 120, grape)]), "grape", {"grape": np.zeros((1, 3))},
+                          32.0, "grape")
+    assert seen is not None and abs(seen["u"] - 900) < 5
+    assert HC.find_target(img([(832, 940, 250, 120, blueberry)]), "grape", {"grape": np.zeros((1, 3))}, 32.0, "grape") is None
+
+
+def test_search_uses_at_most_three_nearby_views():
+    assert len(HC.SEARCH_STEPS) == 3 and all(np.hypot(f, r) <= HC.MAX_MOVE_MM for f, r in HC.SEARCH_STEPS)
+
+
+def test_wrong_blob_first_then_found_nearby_moves_instead_of_stopping(monkeypatch, tmp_path):
+    """처음 hover 사진에 먼 덩어리만 있으면 멈추지 않고 근처로 옮겨 다시 찍고, 거기서 찾으면 맞춘다."""
+    import find_items as F
+    import pick_item as P
+    c = lab_to_bgr([100, 200, 150])
+    far = img([(1580, 951, 200, 120, c)])
+    tu, tv = HC.target_px(32.0, "strawberry")
+    near = img([(tu, int(tv), 250, 120, c)])
+    shots = iter([far, near])
+    moves = []
+    monkeypatch.setattr(F, "load_refs", lambda: REFS)
+    monkeypatch.setattr(P, "capture", lambda *a, **k: (next(shots), None, [600.0, 0.0, 18.0], [-179.9, 0.0, -109.3]))
+    monkeypatch.setattr(P, "run_tool", lambda args, *a, **k: moves.append(args))
+    x, y = HC.adjust("strawberry", 600.0, 0.0, -109.3, 32.0, tmp_path)
+    assert len(moves) == 1   # 근처 찾기로 한 번만 옮기고, 거기서 바로 맞음
+    assert np.hypot(x - 600.0, y) == pytest.approx(np.hypot(*HC.SEARCH_STEPS[0]), abs=0.2)

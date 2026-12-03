@@ -36,21 +36,32 @@ WIDTH_PX = (150, 340)          # 대상 덩어리 가로 폭 (오렌지 252, 키
 WIDTH_MAX_ITEM = {"blueberry": 420}
 # 12-02: 블루베리는 색 거리 마스크가 노출에 따라 골판지와 붙어(화면 전체 덩어리) 안 보였고, 근처 찾기는 레몬을 블루베리로 잡았다.
 # 진한 파랑(OpenCV 색상 95~125, 채도 ≥160)만 보면 hover 사진 5장 모두 가로 833~842 px (있어야 할 832) 에서 분리된다. 연보라 포도(채도 122)는 안 걸린다.
-HSV_ITEMS = {"blueberry": (95, 125, 160, 60)}
+# 값은 (색상 하한, 색상 상한, 채도 하한, 명도 하한[, 채도 상한]).
+# 2026-12-03 포도: 색 거리 마스크가 그늘진 골판지와 붙어 폭 696 px 덩어리가 되어 걸러지고, 별과일 옆 작은 덩어리를 포도로 잡아
+# 93 mm 어긋났다며 멈췄다. 저장된 hover 사진(12-02·12-03 포도 6번)에서 포도는 색상 111~114, 채도 70~90, 블루베리는 색상 100~104,
+# 채도 150 이상, 골판지는 색상 18 이다. 색상 106~130, 채도 40~140 이면 포도만 남는다.
+HSV_ITEMS = {"blueberry": (95, 125, 160, 60), "grape": (106, 130, 40, 60, 140)}
 # 12-02: 키위는 구멍 속(어두운 올리브색)이 색 마스크에서 빠져 덩어리가 좌우로 갈라져 폭 필터에 걸렸다. 닫힘 커널을 키워 한 덩어리로 합친다.
 CLOSE_ITEM = {"kiwi": 71, "lemon": 71}
-SEARCH_MAX_DU, SEARCH_MAX_DV = 250.0, 150.0   # 근처 찾기에서는 있어야 할 자리에서 이보다 먼 덩어리는 받지 않는다
-TOP_MIN_PX = 850               # 윗변이 이보다 아래여야 한다 (대상은 화면 맨 아래 쪽에 보인다)
+# 있어야 할 자리에서 이보다 먼 덩어리는 대상으로 보지 않는다 (처음 확인·근처 찾기 모두). 12-03 사용자: 스캔 위치는 잘 맞고,
+# 가까이 가서 못 찾는 것이 문제 → 먼 덩어리를 잡고 멈추지 말고 근처에서 다시 찾는다. 12-02 실제 hover 첫 확인 23번의 어긋남은
+# 가로 -69~+84 px, 윗변 -5~+118 px (최대 16.7 mm). 그보다 넉넉히 둔다.
+NEAR_MAX_DU, NEAR_MAX_DV = 250.0, 150.0
+TOP_MIN_PX = 760               # 윗변이 이보다 아래여야 한다 (대상은 화면 맨 아래 쪽에 보인다)
+                               # 2026-12-03: 850 → 760. 스타푸르트가 기준(v 881)보다 40 px 위(841)에 보여 버려졌다 (HOVER_NOT_FOUND).
+                               # 엉뚱한 덩어리는 있어야 할 자리 근처만 보는 조건(NEAR_MAX_DU/DV)이 거른다.
 MIN_AREA_PX = 2500
 TOL_MM = 2.5                   # 이 안이면 맞았다고 본다
 MAX_MOVE_MM = 20.0             # 이보다 많이 옮겨야 하면 멈춘다
-MAX_TRIES = 2
+MAX_TRIES = 3                  # 위치 맞춤으로 옮기는 최대 횟수 (12-03 사용자: 최대 3번)
 # 못 찾았을 때 (2026-12-02 사용자 지시): 처음부터 다시 하지 않고 hover 자리 근처에서 조금씩 옮기며 다시 찍어 찾는다. (dx, dy) [mm], 처음 자리 기준.
 # (0, 0) 은 옮기지 않고 다시 찍기만 한다 (노출이 바뀌어 한 번 놓칠 수 있다).
 # 12-02 수정: 그리퍼 방향(rz)이 바뀌면 "화면 위쪽"이 가리키는 로봇 방향이 바뀐다 (rz -172.8 에서는 -y, 6.7 에서는 +y, -109.3 에서는 +x).
 # 그래서 로봇 x/y 고정이 아니라 현재 자세의 손-눈 모델로 구한 "앞쪽(= 팔이 그쪽으로 가면 재료가 화면 위로 올라옴)·오른쪽" 기준으로 옮긴다.
 # (앞쪽 mm, 오른쪽 mm). 재료가 화면 맨 아래에 걸려 안 보이는 경우가 많아 앞쪽을 먼저 늘린다.
-SEARCH_STEPS = [(0, 0), (4, 0), (8, 0), (12, 0), (8, 6), (8, -6), (4, 6), (4, -6), (-4, 0), (0, 6), (0, -6)]
+# 12-03 사용자: 재인식은 최대 3번. 12-02 첫 확인에서 재료는 늘 기준보다 화면 아래(윗변 +0~118 px)에 있었고, 못 찾은 사진(오렌지)도
+# 화면 맨 아래에 잘려 있었다 → 3번 모두 앞쪽 10 mm(재료가 화면 위로 올라옴)에, 가로는 가운데·오른쪽·왼쪽.
+SEARCH_STEPS = [(10, 0), (10, 8), (10, -8)]
 
 
 def enabled() -> bool:
@@ -72,6 +83,8 @@ def enabled() -> bool:
 #   blueberry (851, 948) 2026-12-02 hover (633.5, -14.1) 사용자 "딱 좋다" 로 잡아 성공(76 %), 그 자리에서 다시 찍어 잼.
 #                         구멍 중심 (849, 1029), 사진 results/kitting/hover_ref_blueberry_20261202_011524/
 #   grape     (832, 936)  2026-12-02 사용자 제공 화면 (Downloads/image (2).png, 위 블루베리는 image (1).png).
+#                        12-03: 포도를 색상(HSV_ITEMS)으로 찾게 바꾸며 v 936 → 942. 같은 사진 12장에서 새 마스크의 윗변이 +5~7 px
+#                        (평균 +6) 아래로 나와(윗면 반사가 빠짐) 같은 화면을 가리키도록 옮겼다. 사용자가 OK 한 12-03 hover 사진은 (834, 938).
 #                         기준 모습: 구멍이 화면 맨 아래에 거의 닿고, 그리퍼 몸체의 두 나사에서 내린 선(왼쪽은 수직, 오른쪽은 비스듬)이
 #                         구멍 양옆으로 모이는 자리 (구멍 중심 약 (846, 1025)). 다른 재료도 이 모습이 되게 맞춘다.
 #                         (처음 저장한 (885, 916) 은 구멍이 위·오른쪽에 떠 있어 틀렸다. 12-02)
@@ -95,7 +108,7 @@ def enabled() -> bool:
 #                         사진 results/kitting/hover_ref_watermelon_20261202_014350/
 # 여기 없는 재료는 아래 공식(오렌지·키위 2점)으로 추정한다 → 믿을 만하지 않으니 재료마다 사용자가 확인한 값을 넣어 간다.
 REF_PX = {"orange": (834.0, 962.0), "kiwi": (881.0, 971.0), "strawberry": (890.0, 910.0), "blueberry": (851.0, 948.0),
-          "grape": (832.0, 936.0), "watermelon": (901.0, 925.0), "starfruit": (860.0, 881.0), "pineapple": (856.0, 925.0),
+          "grape": (832.0, 942.0), "watermelon": (901.0, 925.0), "starfruit": (860.0, 881.0), "pineapple": (856.0, 925.0),
           "dragonfruit": (885.0, 894.0), "lemon": (824.0, 890.0)}
 
 
@@ -113,9 +126,11 @@ def find_target(color: np.ndarray, name: str, refs: dict, height_mm: float, item
     dist = np.min(np.sqrt((((lab[..., None, :] - np.atleast_2d(refs[name])[None, None]) * w) ** 2).sum(-1)), -1)
     m = ((dist < COLOR_TH) & (F.cardboard_mask(color) == 0)).astype(np.uint8)
     if (item or name) in HSV_ITEMS:   # 색 거리 마스크가 골판지·레몬과 붙는 재료는 채도 높은 색상 범위로 본다
-        hlo, hhi, smin, vmin = HSV_ITEMS[item or name]
+        hlo, hhi, smin, vmin, *rest = HSV_ITEMS[item or name]
+        smax = rest[0] if rest else 255
         hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
-        m = ((hsv[..., 0] >= hlo) & (hsv[..., 0] <= hhi) & (hsv[..., 1] >= smin) & (hsv[..., 2] >= vmin)).astype(np.uint8)
+        m = ((hsv[..., 0] >= hlo) & (hsv[..., 0] <= hhi) & (hsv[..., 1] >= smin) & (hsv[..., 1] <= smax)
+             & (hsv[..., 2] >= vmin)).astype(np.uint8)
     if (item or name) == "strawberry":   # 딸기: 색 거리 기준이 조명에 안 맞아 못 찾았다. 초록 꼭지 + 분홍 몸통을 색상으로 본다 (12-02)
         hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
         green = (hsv[..., 0] >= 55) & (hsv[..., 0] <= 90) & (hsv[..., 1] >= 120) & (hsv[..., 2] < 170)
@@ -138,6 +153,8 @@ def find_target(color: np.ndarray, name: str, refs: dict, height_mm: float, item
         top = int(st[i, cv2.CC_STAT_TOP])
         if area < MIN_AREA_PX or not (WIDTH_PX[0] <= width <= WIDTH_MAX_ITEM.get(item or name, WIDTH_PX[1])) or top < TOP_MIN_PX:
             continue
+        if abs(float(ce[i][0]) - exp_u) > NEAR_MAX_DU or abs(top - exp_v) > NEAR_MAX_DV:
+            continue   # 있어야 할 자리에서 먼 덩어리는 다른 물체다 (12-02 블루베리 106 mm, 12-03 포도 93 mm 가 모두 이런 착각)
         c = {"u": float(ce[i][0]), "v_top": float(top), "area": area, "width": width}
         c["score"] = abs(c["u"] - exp_u) + abs(c["v_top"] - exp_v) * 0.5
         if best is None or c["score"] < best["score"]:
@@ -184,25 +201,22 @@ def adjust(item: str, x: float, y: float, yaw: float, height_mm: float, logdir: 
                 if (df_ or dr_) and np.hypot(df_, dr_) > MAX_MOVE_MM:
                     continue
                 if df_ or dr_:
-                    print(f"  [hover 찾기 {si}] 못 찾음 → 근처로 옮겨 다시 찍음: ({x0 + sx:.1f}, {y0 + sy:.1f}) (처음 자리에서 앞쪽 {df_:+d}, 오른쪽 {dr_:+d} mm → 로봇 {sx:+.1f}, {sy:+.1f})")
+                    print(f"  [hover 재인식 {si + 1}/{len(SEARCH_STEPS)}] 못 찾음 → 근처로 옮겨 다시 찍음: ({x0 + sx:.1f}, {y0 + sy:.1f}) (처음 자리에서 앞쪽 {df_:+d}, 오른쪽 {dr_:+d} mm → 로봇 {sx:+.1f}, {sy:+.1f})")
                     P.run_tool(["nudge_tool", "to", f"--ax={x0 + sx:.1f}", f"--ay={y0 + sy:.1f}", f"--az={xyz[2]:.1f}", f"--arx={P.VERTICAL_RX}",
                                 "--ary=0", f"--arz={yaw:.2f}", "--min-z=0", f"--max-travel={MAX_MOVE_MM + 10:.0f}"], "hover 근처 찾기", True, "approach")
                 else:
-                    print(f"  [hover 찾기 {si}] 못 찾음 → 같은 자리에서 다시 찍음")
+                    print(f"  [hover 재인식 {si + 1}/{len(SEARCH_STEPS)}] 못 찾음 → 같은 자리에서 다시 찍음")
                 color, depth, xyz, rpy = P.capture(f"hover_search{k}_{si}", logdir, settle_s=1.0, frames=3)
-                seen = find_target(color, item, refs, height_mm, item)
-                if seen is not None and (abs(seen["u"] - tu) > SEARCH_MAX_DU or abs(seen["v_top"] - tv) > SEARCH_MAX_DV):
-                    print(f"  [hover 찾기 {si}] 덩어리가 있어야 할 자리에서 멉니다 (u {seen['u']:.0f}, v {seen['v_top']:.0f}) → 무시")
-                    seen = None
+                seen = find_target(color, item, refs, height_mm, item)   # 먼 덩어리는 find_target 이 이미 뺀다
                 if seen is not None:
                     x, y = x0 + sx, y0 + sy
-                    print(f"  [hover 찾기 {si}] 찾았습니다 → 이 자리({x:.1f}, {y:.1f}) 기준으로 맞춥니다")
+                    print(f"  [hover 재인식 {si + 1}/{len(SEARCH_STEPS)}] 찾았습니다 → 이 자리({x:.1f}, {y:.1f}) 기준으로 맞춥니다")
                     runlog.vision("hover", "search_found", detail={"item": item, "offset_mm": [round(sx, 1), round(sy, 1)], "forward_right_mm": [df_, dr_]})
                     break
         if seen is None:
             runlog.vision("hover", "not_found", cause_code="HOVER_NOT_FOUND", detail={"item": item, "xy": [round(x, 1), round(y, 1)],
                                                                                     "photo": str(logdir / f"hover_check{k}.npz")})
-            raise P.Stop(f"{item}: hover 화면에서 대상 재료가 안 보입니다 (이 자리 아래에 없거나 밀렸습니다). 내려가지 않습니다.",
+            raise P.Stop(f"{item}: hover 화면에서 대상 재료가 안 보입니다 (근처 {len(SEARCH_STEPS)}곳에서 다시 찍어도 못 찾음). 내려가지 않습니다.",
                          "HOVER_NOT_FOUND")
         mv = needed_move(he, xyz, rpy, (seen["u"], seen["v_top"]), height_mm, item)
         dist = float(np.linalg.norm(mv))

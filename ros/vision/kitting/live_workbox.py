@@ -279,6 +279,9 @@ def main() -> None:
     ap.add_argument("--no-yolo", action="store_true", help="키트박스 모드에서 팀 YOLO(runs/fruit10_v2)를 쓰지 않는다 (색 판정만)")
     ap.add_argument("--names-only", action="store_true",
                     help="재료 이름만 표시하고 로봇 좌표(x, y)는 숨긴다. 좌표는 팔이 --pose 자세에 있을 때만 맞으니, 팔을 움직이는 동안 쓰기 좋다")
+    ap.add_argument("--no-arm-watch", action="store_true",
+                    help="키트박스 모드에서 실제 팔 위치를 읽지 않는다 (예전처럼 팔이 늘 그 자세에 있다고 가정). 기본은 상주 서버(fr5_server)가 "
+                         "켜져 있으면 0.5 초마다 TCP 를 읽어, 팔이 그 자세에 멈춰 있을 때만 칸을 맞춘다 (kitting/arm_watch.py)")
     ap.add_argument("--publish", metavar="TOPIC", help="이 화면(인식 결과를 그린 영상)을 sensor_msgs/CompressedImage(JPEG)로 이 토픽에 내보낸다. 대시보드용. 예: /kitting/workbox_view/compressed")
     ap.add_argument("--publish-width", type=int, default=960, help="내보내는 영상의 가로 크기 [px] (비율 유지)")
     ap.add_argument("--publish-hz", type=float, default=10.0, help="내보내는 초당 최대 장수")
@@ -337,6 +340,25 @@ def main() -> None:
     mode_gen = 0                                                 # 모드를 바꿀 때마다 1 씩 커진다. 이전 모드의 인식 결과를 걸러낸다
     yolo_tried = kitbox
     kv_used = kitbox
+    watch = None                                                 # 실제 팔 위치 (상주 서버로 읽음, kitting/arm_watch.py). 키트박스 모드에서만 목표를 준다
+    if not a.no_arm_watch:
+        import arm_watch
+        watch = arm_watch.ArmWatch()
+        watch.start()
+
+    def watch_target(on: bool, tp, ps) -> None:
+        """감시할 자세: 키트박스 모드이면 칸을 계산하는 자세(--tcp 값 또는 저장된 자세 이름), 아니면 보지 않는다."""
+        if watch is None:
+            return
+        target = None
+        if on:
+            try:
+                from taught_poses import TaughtPoses
+                target = tuple(tp) if tp is not None else TaughtPoses(settings.pose_file).tcp(ps)
+            except (KeyError, OSError) as e:
+                print(f"[팔 위치] 감시할 자세를 모름 ({e}) → 예전처럼 가정한 자세로 맞춥니다")
+        watch.set_target(target)
+
     MODES = {ord("1"): ("1 작업박스", False, None, work_pose), ord("2"): ("2 키트박스", True, tcp2, "scan_kitbox_r"),
              ord("3"): ("3 팀원 키트박스", True, tcp3, "scan_kitbox_r")}
 
@@ -356,6 +378,8 @@ def main() -> None:
             if src is None or src is seen["src"]:     # 같은 카메라 프레임은 다시 인식하지 않는다 (6 fps)
                 return None
             seen["src"] = src
+            if watch is not None and watch.state in ("moving", "away"):     # 팔이 칸을 계산하는 자세에 멈춰 있지 않다: 맞추지 않는다
+                return gen, ([], {}, watch.note(ps), None, src)
             color = src.copy()
             try:
                 import kitbox_view as KV
@@ -384,8 +408,11 @@ def main() -> None:
             s.spin_once(0.1)
         rec = Recognizer(work, every)
         rec.start()
+        watch_target(kitbox and not det3, tcp, pose)
+        arm_changes = watch.changes if watch is not None else 0
         tracker = Tracker()
         kl = None
+        remembered = None
         if kitbox:
             import kitbox_view as KV2
             kl = KV2.KitboxLive(Tracker)               # 칸·빨간 선·YOLO 검출을 영상 흐름으로 따라간다 (TCP 에 의존하지 않는다)
@@ -393,6 +420,19 @@ def main() -> None:
         disp = []
         while True:
             s.spin_once(0.03)
+            if watch is not None and kl is not None and watch.changes != arm_changes:
+                arm_changes = watch.changes          # 팔이 그 자세를 떠났거나 돌아왔다: 따라가던 칸·맞춤 캐시를 버리고 처음부터 맞춘다
+                import kitbox_view as KV4
+                KV4.reset_fit_cache()
+                remembered = kl.good or remembered   # 그 자세에서 마지막으로 잘 맞은 박스 (재료가 들어가면 새 맞춤이 기준을 못 넘는다)
+                kl = KV4.KitboxLive(Tracker)
+                if watch.state == "at" and remembered is not None:
+                    kl.restore(remembered)
+                mode_gen += 1
+                seen["src"] = None
+                print(f"[팔 위치] {'자세에 도착: 칸을 새로 맞춥니다' if watch.state == 'at' else watch.note(pose)}")
+            if kl is not None:
+                kl.arm_at = watch is not None and watch.state == "at"
             color = s.color
             new_frame = color is not None and color is not last_color
             if new_frame:
@@ -475,7 +515,12 @@ def main() -> None:
                         yolo_tried = True
                         yolo, why = KV3.load_yolo()
                         print("YOLO 켜짐" if yolo is not None else f"YOLO 못 켬 ({why}) → 색 판정만 합니다")
+                    KV3.reset_fit_cache()                 # 2026-12-03: 캐시에 남은 엉뚱한 맞춤을 새 추적이 처음 박스로 받던 것
                     kl = KV3.KitboxLive(Tracker)
+                remembered = None                         # 모드를 바꾸면 기억한 박스도 버린다 (손으로 처음부터 다시 맞추는 방법)
+                watch_target(kitbox and not det3, tcp, pose)
+                if watch is not None:
+                    arm_changes = watch.changes
                 state["entries"], state["corr"], state["note"], state["outline"] = [], {}, "", []
                 disp, head, overlay, last_ok = [], "", None, 0.0
                 shown = cv2.resize(color, (1152, 648), interpolation=cv2.INTER_AREA) if color is not None else shown
@@ -504,6 +549,8 @@ def main() -> None:
             rec.stop()
         except NameError:
             pass
+        if watch is not None:
+            watch.stop()
         if "det" in locals():
             det.close()
         if kv_used:

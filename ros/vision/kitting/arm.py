@@ -74,10 +74,13 @@ def run_tool(args: list[str], what: str, step: str | None = None, slot: int | No
         errors = [ln.strip() for ln in out.splitlines() if "[오류]" in ln or "[실패]" in ln][-5:]
         # 이동 도구는 움직이기 전에 역운동학을 확인하고 닿지 않으면 움직이지 않고 거절한다 → UNREACHABLE.
         # (그래서 미리 reachable 로 확인하지 않는다. 확인 한 번이 FR5 접속 약 4 초. 2026-11-29)
-        code = "UNREACHABLE" if ik_refused(out) else "MOTION_STOPPED" if motion_stopped(out) else "TOOL_FAILED"
+        code = ("UNREACHABLE" if ik_refused(out) else "MOTION_STOPPED" if motion_stopped(out)
+                else "CONNECT_FAIL" if "FR5_SERVER_DOWN" in out          # 서버를 못 켜서 실행하지 않음 (2026-12-03)
+                else "FR5_BUSY" if "FR5_BUSY" in out                     # 서버가 접속을 다른 도구(skewer_tool 등)에 빌려준 중
+                else "TOOL_FAILED")
         runlog.event(step or "move", result="fail", cause_code=code, slot=slot,
                      detail={"cmd": " ".join(args), "what": what, "exit_code": r.returncode, "errors": errors,
-                             "moved": code != "UNREACHABLE"})
+                             "moved": code not in ("UNREACHABLE", "CONNECT_FAIL", "FR5_BUSY")})
         raise Stop(f"{what} 실패 (종료 코드 {r.returncode})" + (": 닿지 않음 (움직이지 않음)" if code == "UNREACHABLE" else ""),
                    code)
     return out

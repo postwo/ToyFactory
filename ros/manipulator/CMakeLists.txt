@@ -48,7 +48,8 @@ add_library(fr5_core STATIC
   src/gripper_controller.cpp
   src/skewer_plan.cpp
   src/skewer_recipe.cpp
-  src/run_logger.cpp)
+  src/run_logger.cpp
+  src/server_link.cpp)
 target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
 target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options yaml-cpp pthread)

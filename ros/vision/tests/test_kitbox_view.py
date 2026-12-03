@@ -358,3 +358,50 @@ def test_overlapping_boxes_of_different_names_leave_only_the_most_confident_labe
     kept = V.dedupe_boxes(boxes)
     assert [b.name for b in kept] == ["스타프루트", "딸기"] or sorted(b.name for b in kept) == ["딸기", "스타프루트"]
     assert len(kept) == 2
+
+
+# ---- 2026-12-03: 칸에 재료가 들어가 새 맞춤이 기준(6 px)을 못 넘어도, 같은 자세로 돌아오면 기억한 박스를 다시 그린다
+def test_remembered_box_is_drawn_again_after_the_arm_returns():
+    kl, _ = live_box()
+    good = kl.good
+    assert good is not None and not kl.restored
+    kl2 = V.KitboxLive(L.Tracker)                                     # 팔이 떠났다 돌아왔다: 새 추적
+    kl2.restore(good)
+    f = textured(0, 0)
+    kl2.add_frame(f, L.Tracker.gray_of(f))
+    assert len(kl2.box.slots()) == 5 and kl2.restored
+    assert "(이전 맞춤)" in kl2.header("x", True, kl2.entries(f))
+    kl2.on_result(([], {"geom": geom_at(2, src=f, score=9.4)}, "", None, f))     # 재료가 들어가 점수 9.4: 받지 않는다
+    assert kl2.restored and len(kl2.box.slots()) == 5
+
+
+def test_good_new_fit_replaces_the_remembered_box():
+    kl, _ = live_box()
+    kl2 = V.KitboxLive(L.Tracker)
+    kl2.restore(kl.good)
+    f = textured(0, 0)
+    kl2.add_frame(f, L.Tracker.gray_of(f))
+    kl2.on_result(([], {"geom": geom_at(2, dx=4.0, src=f)}, "", None, f))        # 겹치는 잘 맞은 맞춤: 바로 받는다
+    assert not kl2.restored
+
+
+def test_box_moved_far_replaces_the_remembered_box_after_a_few_good_fits():
+    kl, _ = live_box()
+    kl2 = V.KitboxLive(L.Tracker)
+    kl2.restore(kl.good)
+    f = textured(0, 0)
+    kl2.add_frame(f, L.Tracker.gray_of(f))
+    for i in range(V.RESTORED_REPLACE_AFTER):                         # LIMO 가 옮겨졌다: 잘 맞은 새 맞춤이 계속 다른 자리
+        assert kl2.restored
+        kl2.on_result(([], {"geom": geom_at(10 + i, dy=-150.0, src=f)}, "", None, f))
+    assert not kl2.restored and abs(kl2.box.slots()[0]["px"][1] - 550.0) < 5
+
+
+def test_fit_up_to_10px_is_taken_only_when_the_arm_is_confirmed_at_the_pose():
+    for arm_at, want in ((False, 0), (True, 5)):
+        kl = V.KitboxLive(L.Tracker)
+        kl.arm_at = arm_at
+        f = textured(0, 0)
+        kl.add_frame(f, L.Tracker.gray_of(f))
+        kl.on_result(([], {"geom": geom_at(1, src=f, score=9.35)}, "", None, f))
+        assert len(kl.box.slots()) == want

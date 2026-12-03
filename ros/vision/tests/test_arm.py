@@ -142,3 +142,13 @@ def test_run_log_start_failure_stops_with_hint(monkeypatch, capsys):
         R.fr5_run("start", "kitting")
     assert e.value.code == "RUN_LOG_FAILED" and "fr5_run end fail" in str(e.value)
     R.fr5_run_safe("end", "fail")                                  # 정리 중에는 예외를 내지 않는다
+
+
+def test_server_down_and_busy_are_named_and_not_retried(monkeypatch):
+    """서버를 못 켬(CONNECT_FAIL)·다른 도구가 접속을 빌려 감(FR5_BUSY)은 이름을 붙여 멈추고, 연결 재시도를 하지 않는다."""
+    for out, code in (("[오류] FR5 서버를 켜지 못해 실행하지 않습니다 (FR5_SERVER_DOWN): x", "CONNECT_FAIL"),
+                      ("[오류] FR5 접속을 skewer_tool (pid 9) 가 쓰는 중이라 nudge_tool 를 실행하지 않습니다 (FR5_BUSY).", "FR5_BUSY")):
+        calls = fake_tool(monkeypatch, [(1, out), (0, "도착")])
+        with pytest.raises(arm.Stop) as e:
+            arm.run_tool(["nudge_tool", "to"], "이동", "move")
+        assert e.value.code == code and len(calls) == 1

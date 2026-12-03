@@ -80,16 +80,11 @@ class SubprocessTools:
 
     def run(self, args: list, what: str, code: str) -> None:
         print(f"\n[실행] {what}: {' '.join(args[1:])}", flush=True)
-        # 꼬치 동안에도 키팅처럼 FR5 접속을 하나로 유지한다 (도구마다 접속하면 한 번에 약 4 초). 키팅은 자기 서버를 스스로 켠다.
-        server = None
-        if Path(args[0]).name == "skewer_run.py":
-            server = fr5_client.Server(VISION / "results" / "kitting" / "fr5_server_skewer.log")
-            server.start()                  # 못 켜면 도구를 따로 실행한다
-        try:
-            code_ = subprocess.run([sys.executable, *args], cwd=VISION).returncode
-        finally:
-            if server is not None:
-                server.stop()
+        # 꼬치 동안에도 키팅처럼 FR5 접속을 하나로 유지한다 (도구마다 접속하면 한 번에 약 4 초).
+        # 2026-12-03: 서버는 끝나도 끄지 않는다 (접속 유지). 켜지 못하면 도구마다 따로 접속하지 않고 움직이기 전에 멈춘다.
+        if Path(args[0]).name == "skewer_run.py" and not fr5_client.Server().start():
+            raise Stop(f"FR5 서버를 켜지 못해 {what} 을(를) 시작하지 않습니다 (기록 {fr5_client.log_path()}).", "CONNECT_FAIL")
+        code_ = subprocess.run([sys.executable, *args], cwd=VISION).returncode
         if code_ != 0:
             raise Stop(f"{what} 이(가) 멈췄습니다. 위 출력을 보세요.", code)
 

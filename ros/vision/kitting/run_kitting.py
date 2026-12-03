@@ -125,7 +125,12 @@ BOX_SCORE_MAX = 10.0           # 박스 모델 맞춤 점수 [px] (11-28 실측 
 # y: 사용자는 가로만 맞췄다. 긴 방향은 실제로 잘 들어간 포도(1번 -712.5)·레몬(2번 -678.6)·블루베리(3번 -631.8) 자리와 오늘 칸 찾기의 차이 평균 -12.5 를 전 칸에 쓴다
 #    (칸 찾기 보정 -9.8 / -15.9 / -12.1). 4번은 -12.5 로 넣어서 잘 앉았다.
 #    5번 (12-02 사용자): 파인애플이 -12.5 로 넣었더니 박스 끝 벽 쪽으로 약 8 mm 붙어 앉아, 칸 위 (540.6,-545.8)에서 +y 8 mm 이동한 자리를 5번 칸 중심으로 승인 → y -4.5.
-PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-10.0, -12.5), 5: (-10.0, -4.5)}
+# 2026-12-03 (초록 선 기준 칸 찾기로 바뀐 뒤): 빈 박스 칸 찾기(14:26, 방향 89.4°, 점수 4.34, 4번 560.0,-565.5 / 5번 560.5,-522.0)와
+#   사용자가 칸 위 z 150 에서 눈으로 맞춘 자리의 차이.
+#   5번: (541.5, -534.6) "맞아" → (-19.0, -12.6). 12-03 오전 (-10, -4.5) 로 넣은 파인애플이 빨간 끝 모서리에 걸릴 뻔했다.
+#   4번: (541.0, -578.0) 에 넣은 스타푸르트를 보고 "-y, +x 로 3 mm" → (544.0, -581.0) → (-16.0, -15.5).
+#   1~3번은 아직 새 칸 찾기로 확인하지 않았다 (12-02 값 그대로).
+PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-16.0, -15.5), 5: (-19.0, -12.6)}
 # (이전 값, 11-30 새 scan_kitbox_r 에서 눈으로 맞춘 것: {1: (-7.2, -13.8), 2: (-10.2, -20.0), 3: (-13.2, -16.2), 4: (-12.2, -16.2), 5: (-12.2, -16.2)})
 EDGE_RETRIES = 2              # 앞 테두리가 허용을 넘을 때 그리퍼를 고쳐 돌려 다시 확인하는 최대 횟수 (이전 1)
 EDGE_TOL_DEG = 5.0             # 납작한 재료: 앞 테두리와 손가락 닫힘 방향 차이 허용 (사용자 규칙 5°)
@@ -479,9 +484,13 @@ def fit_once(logdir: Path, quiet: bool = False):
                                  "refit": {"theta": round(fit2.theta_deg, 1), "score": round(fit2.score, 2)}, "prior": list(prior)})
             if not bad2:
                 fit, bad = fit2, False
+    if fit.tape_uv is None and not quiet:
+        # 2026-12-03: 초록 선(1번 칸 시작) 없이 맞추면 경계선 점수는 한 칸 밀린 자리가 더 좋을 수 있다 (스타푸르트가 3번으로 보였다)
+        print("  [주의] 초록 선(1번 칸 시작)이 안 보여 칸 번호가 한 칸 밀렸을 수 있습니다")
     if not bad:
         save_fit_prior(fit)
     cv2.imwrite(str(logdir / f"{tag}_slots.jpg"), K.draw(color, cam, fit))
+    _LAST_SHOT.update(photo=logdir / f"{tag}.npz", tape_uv=fit.tape_uv)
     full = [k + 1 for k, occ in enumerate(fit.occupied) if occ]
     if not quiet:
         print(f"  박스: ({fit.x:.1f}, {fit.y:.1f}) 방향 {fit.theta_deg:.1f}°, 테두리 z {fit.rim_z:.0f}, 맞춤 점수 {fit.score:.2f} px")
@@ -490,8 +499,60 @@ def fit_once(logdir: Path, quiet: bool = False):
     return fit, bad, full, tag
 
 
+TRUSTED_FIT_FILE = "kitbox_trusted.json"   # results/kitting/ 아래. 마지막으로 믿을 만하게 찾은 칸 자리와 그때 초록 선의 화면 위치
+TRUSTED_TAPE_PX = 8.0                      # 같은 자세(scan_kitbox_r)에서 초록 선이 이 안이면 박스가 움직이지 않은 것
+TRUSTED_MAX_AGE_S = 3 * 3600
+_LAST_SHOT: dict = {}                       # fit_once 가 마지막으로 찍은 사진과 맞춤의 초록 선
+
+
+def save_trusted(slots, tape_uv) -> None:
+    if tape_uv is None:
+        return
+    (P.F.results_dir() / TRUSTED_FIT_FILE).write_text(json.dumps(
+        {"slots": [[round(x, 1), round(y, 1)] for x, y in slots], "tape_uv": [round(float(v), 1) for v in tape_uv],
+         "time": time.time(), "at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False, indent=1))
+
+
+def trusted_slots(photo: Path):
+    """박스가 그대로인데(초록 선이 같은 화면 자리) 칸 찾기만 흔들렸으면, 마지막으로 믿을 만했던 칸 자리. 아니면 None."""
+    f = P.F.results_dir() / TRUSTED_FIT_FILE
+    if not f.exists() or not Path(photo).exists():
+        return None
+    data = json.loads(f.read_text())
+    if time.time() - data["time"] > TRUSTED_MAX_AGE_S:
+        return None
+    tu = np.array(data["tape_uv"], float)
+    cands = K.green_tape_candidates(np.load(photo)["color"])
+    d = min((float(np.linalg.norm(np.array(c, float) - tu)) for c in cands), default=None)
+    if d is None or d > TRUSTED_TAPE_PX:
+        return None
+    return [tuple(xy) for xy in data["slots"]], d, data["at"]
+
+
 def find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
-    """빈손, scan_kitbox_r 에서 찍어 다섯 칸 위치. 시작할 때 박스는 비어 있다고 본다."""
+    """빈손, scan_kitbox_r 에서 찍어 다섯 칸 위치.
+    2026-12-03 사용자 결정 (B): 재료가 들어간 박스는 맞춤이 흔들린다 (스타푸르트를 넣은 뒤 방향 80°, 옆으로 40 mm → KITBOX_MOVED).
+    박스가 그대로면(초록 선이 같은 화면 자리) 처음 믿을 만하게 찾은 칸 자리를 그대로 쓴다. 초록 선이 옮겨졌으면 지금처럼 멈춘다."""
+    try:
+        slots = _find_slots(logdir, confirm)
+    except Stop as e:
+        if e.code not in ("KITBOX_MOVED", "KITBOX_FIT_BAD") or not _LAST_SHOT:
+            raise
+        got = trusted_slots(_LAST_SHOT["photo"])
+        if got is None:
+            raise
+        slots, d, at = got
+        print(f"  [칸 찾기] 이번 맞춤은 믿을 수 없지만 ({e.code}) 초록 선이 그대로({d:.1f} px)라 박스는 움직이지 않았습니다 "
+              f"→ {at} 에 찾은 칸 자리를 씁니다")
+        if confirm:
+            runlog.event("kitbox", result="info", cause_code="KITBOX_TRUST_FIRST",
+                         detail={"refused": e.code, "tape_px": round(d, 1), "trusted_at": at})
+        return slots
+    save_trusted(slots, _LAST_SHOT.get("tape_uv"))
+    return slots
+
+
+def _find_slots(logdir: Path, confirm: bool) -> list[tuple[float, float]]:
     t0 = time.monotonic()
     fit, bad, full, tag = fit_once(logdir)
     if confirm:
@@ -545,11 +606,20 @@ def orient(item: str, x: float, y: float, rz: float | None) -> tuple[float, floa
     """orient_check 실행 → (잡을 rz, 앞 테두리 차이 deg 또는 None, 확인 사진 경로)."""
     cmd = [sys.executable, str(HERE / "orient_check.py"), item, f"{x:.1f}", f"{y:.1f}", "--confirm-motion"]
     if rz is not None:
-        cmd.insert(-1, f"--rz={rz:.2f}")
+        # 2026-12-03: 166.9 + 19.7 = 186.6 을 그대로 넘겨 역운동학 해 없음 → 반대 각도(6.6)로 손목을 160° 돌리다 고장 1/19.
+        # -180~180 으로 접어 넘긴다 (186.6 → -173.4).
+        cmd.insert(-1, f"--rz={wrap(rz):.2f}")
     code, out = stream(cmd, f"{item} 방향 확인", HERE.parent)
     r = child_result(code, out, f"{item} 방향 확인", "ORIENT_FAILED")
     off = r.get("edge_off")
     return float(r["rz"]), (None if off is None else float(off)), str(r["photo"])
+
+
+def _aspect_pick(item: str, photo_a: str, photo_b: str) -> int | None:
+    """두 사진의 가로/세로 판단이 한쪽 민무늬, 한쪽 무늬면 민무늬 쪽 (0 또는 1). 아니면 None."""
+    fa, fb = FC.classify(photo_a, item)[1], FC.classify(photo_b, item)[1]
+    pair = (fa.get("by_aspect"), fb.get("by_aspect"))
+    return {("plain", "pattern"): 0, ("pattern", "plain"): 1}.get(pair)
 
 
 def face(item: str, photo: str, rz: float) -> str:
@@ -558,6 +628,19 @@ def face(item: str, photo: str, rz: float) -> str:
     runlog.vision("face", verdict, cause_code=None if verdict != "unknown" else "FACE_UNKNOWN",
                   detail={"grip_rz": round(rz, 2), "photo": photo, **feat})
     return verdict
+
+
+# 2026-12-03 사용자 결정: 딸기를 1번 칸에 넣을 때만 칸 위 기다리는 높이를 z 110 부터 시도한다.
+# scan_kitbox_r → 1번 칸 위 z 150 직선 이동이 컨트롤러 고장 1/33 (MoveL 185)으로 멈췄고, 같은 자리 z 110 은 바로 됐다.
+# (12-01 에도 1번 칸 운반 중 같은 고장. LIMO 가 밀려 1번 칸이 팔에서 멀어진 상태였다)
+HOVER_Z_FIRST = {("strawberry", 1): 110.0}
+
+
+def hover_z_candidates(item: str, slot: int) -> tuple:
+    first = HOVER_Z_FIRST.get((item, slot))
+    if first is None:
+        return PL.HOVER_Z_CANDIDATES
+    return tuple(z for z in PL.HOVER_Z_CANDIDATES if z <= first)
 
 
 SKIP_CROSS_CHECK = True   # 규칙 재료: 첫 자세가 plain 이면 rz±90 교차 확인을 건너뛴다
@@ -595,6 +678,7 @@ def pick_flat(item: str) -> None:
     # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
     #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
     rz_a, off_a, photo_a = orient(item, cx, cy, None)
+    photo_b = None
     if item not in FC.RULE_ITEMS:
         # 정면 판단 기준이 아직 없는 재료 (납작한 재료는 2026-12-01 모두 기준이 생겼다): orient_check 첫 판단을 따른다.
         # 2026-11-29 사용자: 일단 해 보고 틀리면 그 재료의 확인 사진을 모아 기준을 만든다.
@@ -603,7 +687,7 @@ def pick_flat(item: str) -> None:
         v_a, v_b, rz_b, off_b = "plain", "pattern", None, None
     else:
         v_a = face(item, photo_a, rz_a)
-        v_b, rz_b, off_b = None, None, None
+        v_b, rz_b, off_b, photo_b = None, None, None, None
         if v_a == "plain" and SKIP_CROSS_CHECK:
             # 규칙이 있는 재료는 face_check 가 두 특징이 같은 답일 때만 plain 을 낸다. 첫 자세가 plain 이면 90° 확인을 생략한다
             # (2026-12-01 사용자 요청: 첫 판단이 맞았는데 매번 돌아 약 20초·불필요한 이동). 틀린 판단을 걸러 주던 교차 확인은 사라진다.
@@ -636,6 +720,28 @@ def pick_flat(item: str) -> None:
     elif (v_a, v_b) == ("plain", "unknown"):
         print(f"  {item}: rz {rz_b:.1f} 는 불확실, rz {rz_a:.1f} 는 민무늬로 확실 → {rz_a:.1f} 를 씁니다")
         rz, off = rz_a, off_a
+    elif {v_a, v_b} == {"pattern", "unknown"} and item != "starfruit":
+        # 2026-12-03: 파인애플 rz -83.9 무늬(두 기준 모두), -173.9 불확실(가로/세로는 민무늬, 테두리는 무늬) → 실제로 -173.9 가 민무늬였다.
+        # 90° 차이 두 방향 중 하나는 민무늬이므로, 한쪽이 두 기준 모두 무늬면 다른 쪽을 쓴다. (스타푸르트는 무늬 판단이 틀린 적이 있어 빼고 아래 규칙으로)
+        rz, off = (rz_b, off_b) if v_a == "pattern" else (rz_a, off_a)
+        print(f"  {item}: 한쪽이 무늬로 확실하고 다른 쪽(rz {rz:.1f})이 불확실 → 그쪽을 씁니다")
+    elif (v_a, v_b) == ("unknown", "unknown") and item != "starfruit" and photo_b is not None \
+            and _aspect_pick(item, photo_a, photo_b) is not None:
+        # 2026-12-03: 파인애플 rz -107.3 (가로세로 무늬 / 테두리 민무늬), 162.7 (가로세로 민무늬 / 테두리 무늬) → 실제 162.7 이 민무늬.
+        # 오늘 납작한 재료 판단 15번에서 가로/세로 기준은 한 번도 틀리지 않았고, 엇갈릴 때 틀린 쪽은 늘 테두리 기준이었다.
+        # 두 쪽의 가로/세로 판단이 서로 반대(한쪽 민무늬, 한쪽 무늬)일 때만 그것을 따른다.
+        pick = _aspect_pick(item, photo_a, photo_b)
+        rz, off = (rz_a, off_a) if pick == 0 else (rz_b, off_b)
+        print(f"  {item}: 두 쪽 다 불확실이지만 가로/세로 기준으로 rz {rz:.1f} 쪽이 민무늬 → 그쪽을 씁니다")
+        runlog.vision("face", "aspect_pick", detail={"grip_rz": round(rz, 2)})
+    elif "plain" not in (v_a, v_b) and item == "starfruit" and photo_b is not None \
+            and FC.star_pick_plain(photo_a, photo_b) is not None:
+        # 2026-12-03: 90° 차이 두 방향 중 하나는 민무늬다. 한쪽 기준으로는 못 정해도 두 사진을 비교하면 정해진다
+        # (별 모서리가 한쪽에만 보이거나, 앞 테두리 점이 한쪽이 확실히 많다). 대시보드 실행에서 세 번 이렇게 멈췄다.
+        pick = FC.star_pick_plain(photo_a, photo_b)
+        rz, off = (rz_a, off_a) if pick == 0 else (rz_b, off_b)
+        print(f"  {item}: 판단이 ({v_a}, {v_b}) 지만 두 사진을 비교하면 rz {rz:.1f} 쪽이 민무늬 → 그쪽을 씁니다")
+        runlog.vision("face", "star_corner", detail={"grip_rz": round(rz, 2)})
     else:
         raise Stop(f"{item}: 두 방향의 정면 판단이 ({v_a}, {v_b}) 라 어느 쪽이 민무늬인지 정할 수 없습니다.", "FACE_UNDECIDED")
     print(f"  잡을 방향: rz {rz:.1f} (정면 민무늬)")
@@ -705,7 +811,7 @@ def place(item: str, slot: int, xy: tuple[float, float]) -> None:
     # 칸 위 기다릴 높이: 높은 것부터 바로 가 본다. 닿지 않으면 nudge_tool 이 움직이지 않고 거절하므로 다음 높이로.
     # (미리 높이마다 확인하면 FR5 접속 약 4 초씩. 2026-11-29 1번 칸은 150 이 안 닿아 110)
     hz = None
-    for cand in PL.HOVER_Z_CANDIDATES:
+    for cand in hover_z_candidates(item, slot):
         print(f"  {slot}번 칸 ({x:.1f}, {y:.1f}): z {cand:.0f} → z {z:.1f} 에서 놓기")
         try:
             move_to(x, y, cand, PL.PLACE_RZ, f"{slot}번 칸 위 z {cand:.0f}", "place", slot, min_z=PLACE_MIN_Z, max_travel=500)
@@ -906,7 +1012,7 @@ def start_estop_watch(motion: ES.MotionFile) -> ES.EstopWatch | None:
 
 def estop_stop() -> Stop:
     """대시보드 비상정지로 끝날 때의 멈춤 (시작 전이면 걸려 있어서 시작하지 않은 것)."""
-    return Stop("대시보드 비상정지로 멈췄습니다 (메인 서버에서 리셋한 뒤 다시 시작)", ESTOP_CODE)
+    return Stop("대시보드 비상정지로 멈췄습니다", ESTOP_CODE)
 
 
 def operator_gate() -> OperatorGate:
@@ -1027,7 +1133,7 @@ def main() -> None:
                     help="--card: 이번 꼬치에서 앞의 N개만 넣고 끝낸다 (처음 시험할 때. 0 = 전부). 나중 꼬치는 하지 않는다")
     ap.add_argument("--no-wait", action="store_true", help="--card: 이번 꼬치만 하고 끝낸다")
     ap.add_argument("--wait-timeout", type=float, default=1800.0, help="--card: LIMO 를 기다리는 최대 시간 [s]")
-    ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구를 매번 따로 실행한다 (느림)")
+    ap.add_argument("--no-server", action="store_true", help="FR5 상주 서버 없이 도구가 매번 직접 접속한다 (시험·고장 찾기용, 느림)")
     ap.add_argument("--confirm-motion", action="store_true", help="로봇을 실제로 움직인다 (없으면 계획만)")
     ap.add_argument("--wait-start", action="store_true", help="대시보드의 시작 버튼을 받은 뒤에 움직인다")
     ap.add_argument("--start-timeout", type=float, default=600.0, help="--wait-start: 기다리는 최대 시간 [s]")
@@ -1076,12 +1182,16 @@ def main() -> None:
     # 실행기(kitting_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
     result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "run_kitting 이 결과 없이 끝났습니다"}
     switch = None
-    # FR5 상주 서버: 접속 한 번으로 이 실행 내내 도구를 부른다 (LIMO 기다리는 동안도 켜 둔다. 2026-11-29 사용자 결정).
-    # 켜지 못하면 도구를 따로 실행한다 (느리지만 같은 동작). --no-server 로 끌 수 있다.
+    # FR5 상주 서버: 접속 한 번으로 도구를 부른다 (2026-11-29). 2026-12-03 사용자 결정: 접속은 무조건 서버로 하고,
+    # 실행이 끝나도 끄지 않는다 (끊는 것은 fr5_client.py stop). 켜지 못하면 도구마다 따로 접속하지 않고 움직이기 전에 멈춘다.
+    # --no-server 는 시험·고장 찾기용 (FR5_NO_SERVER=1: 도구가 직접 접속).
+    if a.no_server:
+        os.environ["FR5_NO_SERVER"] = "1"
     server = None if a.no_server else FR.Server(logdir / "fr5_server.log")
+    server_ok = True
     if server:
-        print("FR5 서버 켜는 중")
-        server.start()
+        print("FR5 서버 확인 중")
+        server_ok = server.start()
 
     # Unity 로 키팅 진행을 알리는 토픽 (실제로 움직일 때만. 이어서 할 때 앞 칸은 이미 찬 것으로 센다). 실패해도 키팅은 계속한다.
     topics = KT.KittingTopics(enabled=confirm, prefilled=[] if (a.card or a.cycle2) else ([n for n in range(1, 6) if n not in SLOT_OVERRIDE] if SLOT_OVERRIDE else list(range(1, first))))
@@ -1111,6 +1221,8 @@ def main() -> None:
             topics.placed(kw["item"], kw["slot"], kw.get("title", ""))
 
     try:
+        if not server_ok:
+            raise Stop(f"FR5 서버를 켜지 못해 움직이지 않습니다 (FR5 접속 실패일 수 있음. 기록 {FR.log_path()}).", "CONNECT_FAIL")
         at_kit, at_work, recovery = start_position()
         if not (at_kit or at_work or recovery):
             raise Stop(NOT_AT_START, "ARM_NOT_AT_START")
@@ -1172,6 +1284,7 @@ def main() -> None:
         motion = ES.MotionFile((logdir / "pause").resolve())
         motion.prepare()
         os.environ["FR5_PAUSE_FILE"] = str(motion.path)
+        os.environ["FR5_PAUSE_OWNER"] = str(os.getpid())   # 이 프로세스가 죽으면 도구가 pause 에 묶이지 않고 멈춘다 (fr5_server 상주)
         watch = start_estop_watch(motion)
         gate = operator_gate()
         if a.wait_start:
@@ -1252,9 +1365,10 @@ def main() -> None:
             if switch:              # 멈춰 있던 동작이 이어지지 않게 stop 을 쓴 뒤에 알림과 서버를 닫는다
                 switch.close()
             os.environ.pop("FR5_PAUSE_FILE", None)
+            os.environ.pop("FR5_PAUSE_OWNER", None)
             SE.stop()
             if server:
-                server.stop()
+                server.stop()       # 접속은 유지한다 (서버를 끄지 않음)
             topics.close()
             step(stage="end", result=log["result"])
         finally:

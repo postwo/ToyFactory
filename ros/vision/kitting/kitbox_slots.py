@@ -116,11 +116,17 @@ CAPS = end_cap_points()
 # 바닥의 긴 초록 테이프(넓이 수천 px)·LIMO 의 둥근 초록 LED(채도 200 이상)와 모양으로 가른다.
 # 박스가 비슷한 가로선이 있는 LIMO 판에 잘못 맞던 문제(2026-11-28)를 막는 기준점이다.
 TAPE_AREA_PX = (400, 1400)
-TAPE_MIN_ASPECT = 2.5
+# 2026-12-03: 박스 초록 선은 색상 H 89~92 (11-27~12-03 사진 18장). 바닥 매트 79~83, 칸에 넣은 스타푸르트 36~40, 파란 LIMO 부품 97~100.
+#   예전 범위(40~95)는 스타푸르트를 띠로 골라 박스를 한 칸 밀어 맞췄다 (경계선만으로는 한 칸 밀린 자리가 점수가 더 좋다: 3.55 vs 4.78 px).
+#   비스듬히 보인 띠는 길쭉함이 2.3~2.5 라 예전 기준(2.5)에서 떨어졌다.
+TAPE_HUE = (85, 95)
+TAPE_MIN_ASPECT = 2.0
 TAPE_MAX_SAT = 190
 TAPE_S_MM = (-15.0, 0.0)        # 띠가 놓인 끝벽 윗면의 s 범위 (끝벽 두께 약 15 mm)
-TAPE_T_MAX_MM = 40.0            # 끝벽 가운데에서 가로로 이 안 (띠가 한쪽으로 치우쳐 붙어 있다)
+TAPE_T_MAX_MM = 25.0            # 끝벽 가운데에서 가로로 이 안 (띠가 한쪽으로 치우쳐 붙어 있다. 실측 t -18 ~ +3 mm)
+                                # 2026-12-03: 40 이었을 때 1번 칸에 블루베리를 넣은 뒤 박스를 가로로 40 mm 밀어 맞췄다 (띠가 t +40 으로 벌점 0)
 TAPE_WEIGHT = 2.0
+TAPE_MAX_TRIES = 3              # 띠 후보를 이만큼까지 하나씩 맞춰 본다 (맞춤 한 번 약 1.5 초)
 TAPE_ACCEPT_MM = 40.0            # 경계선·흰색으로 맞춘 박스의 초록 끝벽 자리에서 이 안에 있는 초록 덩어리만 띠로 본다
 
 
@@ -128,7 +134,7 @@ def green_tape_candidates(color: np.ndarray) -> List[Tuple[float, float]]:
     """초록 띠로 볼 수 있는 덩어리들의 중심 픽셀 (가장 길쭉한 것부터). 어느 것이 박스 띠인지는 박스를 맞춘 뒤에 정한다
     (2026-11-30: 바닥 매트의 초록 띠가 더 길쭉해서 그것을 박스 띠로 잘못 고르고 점수에 벌점 24 px 을 줬다)."""
     hsv = cv2.cvtColor(color, cv2.COLOR_BGR2HSV)
-    m = ((hsv[..., 0] >= 40) & (hsv[..., 0] <= 95) & (hsv[..., 1] >= 70) & (hsv[..., 1] <= TAPE_MAX_SAT)
+    m = ((hsv[..., 0] >= TAPE_HUE[0]) & (hsv[..., 0] <= TAPE_HUE[1]) & (hsv[..., 1] >= 70) & (hsv[..., 1] <= TAPE_MAX_SAT)
          & (hsv[..., 2] >= 50)).astype(np.uint8)
     n, _, st, cen = cv2.connectedComponentsWithStats(m)
     found = []
@@ -294,10 +300,17 @@ def fit_box(color: np.ndarray, cam, rim_z: float = RIM_Z_DEFAULT, coarse_mm: flo
                 best = (float(r.fun), r.x)
         return best
 
-    tape = cands[0] if cands else None
-    sc, p = solve(tape)
-    if tape is not None and _tape_off(cam, p[0], p[1], p[2], rim_z, tape) > TAPE_ACCEPT_MM:
-        sc, p = solve(None)                     # 박스 띠가 아닌 초록: 띠 없이 경계선·흰색으로만 맞춘다
+    # 후보마다 맞춰 보고, 띠가 맞춘 박스의 초록 끝벽 위에 놓인 것 중 점수가 가장 좋은 것을 쓴다.
+    # (2026-12-03: 가장 길쭉한 후보 하나로만 맞추면, 바닥 매트 조각이 더 길쭉할 때 박스가 틀어졌다. 12-02 00:23 사진)
+    tried = []
+    for uv in cands[:TAPE_MAX_TRIES]:
+        sc_t, p_t = solve(uv)
+        if _tape_off(cam, p_t[0], p_t[1], p_t[2], rim_z, uv) <= TAPE_ACCEPT_MM:
+            tried.append((sc_t, p_t, uv))
+    if tried:
+        sc, p, tape = min(tried, key=lambda t: t[0])
+    else:
+        sc, p = solve(None)                     # 박스 띠인 초록이 없다: 띠 없이 경계선·흰색으로만 맞춘다 (칸 번호가 밀릴 수 있다)
         near = [(_tape_off(cam, p[0], p[1], p[2], rim_z, uv), uv) for uv in cands]
         near = [c for c in near if c[0] <= TAPE_ACCEPT_MM]
         tape = None
