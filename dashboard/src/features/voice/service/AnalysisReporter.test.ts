@@ -42,6 +42,11 @@ describe('AnalysisReporter', () => {
     expect(started).toEqual([]);
   });
 
+  it('요약을 청하면 평가와 첫 확인 항목만 전한다', async () => {
+    const { text } = await setup([run()]).reporter.report(true);
+    expect(text).toBe('요약하면, FR5 꼬치에서 삽입 중 막대에 걸려 멈췄습니다. 먼저 이것부터 확인해 보세요. 손-눈 보정을 확인하세요.');
+  });
+
   it('분석 전이면 시작하고, 끝나면 알린다', async () => {
     let current = unanalyzed;
     const { reporter, started, said, tick } = setup([unanalyzed], () => current);
@@ -67,6 +72,24 @@ describe('AnalysisReporter', () => {
     await slow.tick();
     expect(slow.said[0]).toContain('오래 걸리고');
     expect(slow.timers.pending).toEqual([]);
+  });
+
+  it('성공한 실행은 건너뛰고 가장 최근에 멈춘 실행을 전한다', async () => {
+    const ok = run({ name: '20261203_233928_coc_kitting', task: 'kitting', outcome: 'done' });
+    const bad = run({ name: '20261203_232937_coc_kitting', task: 'kitting', outcome: 'fail', analyzed_at: null, state: 'pending', analysis: null });
+    let current: StoredRunDetail = bad;
+    const asked: string[] = [];
+    const timers = new FakeTimers();
+    const said: string[] = [];
+    const reporter = new AnalysisReporter(
+      { listRuns: async () => [ok, bad], getRun: async (name) => (asked.push(name), current), analyzeRun: async (name) => void asked.push(name) },
+      timers, { pollSeconds: 5, timeoutSeconds: 10 }, (text) => said.push(text));
+    await reporter.report();
+    current = run({ name: bad.name, task: 'kitting', outcome: 'fail' });
+    timers.pending.shift()?.task();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(asked).toEqual([bad.name, bad.name]);
+    expect(said[0]).toContain('가장 최근에 멈춘 건 12월 3일 23시 29분 FR5 키팅 실행이에요. 그 뒤에 한 실행은 멈추지 않았어요.');
   });
 
   it('기록이 없으면 없다고 한다', async () => {

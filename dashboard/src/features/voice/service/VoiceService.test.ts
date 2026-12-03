@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { KeyValueStorage } from '../../../shared/lib/SessionSaved';
+import { memoryStorage } from '../../../shared/lib/memoryStorage';
 import { FakeTimers } from '../../../shared/rosbridge/testDoubles';
 import type { MicrophoneEvents } from '../audio/Microphone';
 import type { Orders } from '../api/OrderClient';
@@ -8,18 +10,18 @@ import { order } from '../testOrder';
 import { VoiceService } from './VoiceService';
 
 const settings = { refreshMs: 1000, confirmSeconds: 3, maxChars: 200, activity: { minLevel: 0.01, noiseRatio: 3, minSpeechMs: 200, silenceMs: 900, maxMs: 8000 },
-  requireName: true, nameAliases: ['도톡'], stopNeedsName: false, motionNeedsName: true,
+  requireName: true, nameAliases: ['도톡'], bargeIn: false, hush: ['그만'], stopNeedsName: false, motionNeedsName: true,
   control: { enabled: true, estop: ['비상정지'], stopNow: ['멈춰'], notCommand: ['풀', '왜'], pause: ['정지'], start: ['시작해'], resume: ['재개'] }, followUpSeconds: 8, followUpAfterReply: false, historyTurns: 4, analysis: { pollSeconds: 5, timeoutSeconds: 10 }, idleStopSeconds: 120,
-  speech: { enabled: true, engine: 'browser' as const, lang: 'ko-KR', voiceName: '', rate: 1, tailMs: 400 }, yes: ['네'], no: ['아니'], examples: [] };
+  speech: { enabled: true, engine: 'browser' as const, lang: 'ko-KR', voiceName: '', rate: 1, tailMs: 400 }, yes: ['네'], no: ['아니'] };
 const heard = (patch: Partial<Interpretation>): Interpretation => ({ intent: 'order', fruit: null, position: null, elapsed_s: 1.2, ...patch });
 const reverse = heard({ intent: 'reorder', position: 'reverse' });
 
-const idle: RobotControl = { emergencyStop: async () => '', button: () => null, send: () => false, summary: () => '대기 중' };
+const idle: RobotControl = { emergencyStop: async () => '', button: () => null, send: () => false, summary: () => '대기 중', cardLine: () => null };
 const weather: WeatherReport = { found: true, place: '서울', day: 'today', condition: '맑음', now_c: 3, min_c: -1, max_c: 8, rain_percent: 60 };
 const schedule: DaySchedule = { day: 'tomorrow', configured: true, items: [{ time: '14:30', title: '회의' }] };
 const info = { weather: async () => weather, schedule: async () => schedule };
 
-function setup(said: Interpretation = reverse, patch: Partial<Orders> = {}, options: Partial<typeof settings> = {}) {
+function setup(said: Interpretation = reverse, patch: Partial<Orders> = {}, options: Partial<typeof settings> = {}, storage?: KeyValueStorage) {
   const asked: Array<{ text: string; history: unknown }> = [];
   const applied: unknown[] = [];
   const timers = new FakeTimers();
@@ -53,14 +55,16 @@ function setup(said: Interpretation = reverse, patch: Partial<Orders> = {}, opti
     estopFailure: '',
     sent: [] as string[],
     connected: true,
+    card: null as ReturnType<RobotControl['cardLine']>,
   };
   const control: RobotControl = {
     summary: () => '대기 중',
+    cardLine: () => robot.card,
     emergencyStop: async () => { robot.estops += 1; return robot.estopFailure; },
     button: () => robot.button,
     send: (command) => { if (robot.connected) robot.sent.push(command); return robot.connected; },
   };
-  const voice = new VoiceService(ai, orders, control, { ...settings, ...options }, timers, () => '10:00:00', microphone, speaker);
+  const voice = new VoiceService(ai, orders, control, { ...settings, ...options }, timers, () => '10:00:00', microphone, speaker, undefined, storage);
   /** 마이크에 한 마디 들어온 것처럼 */
   const hear = async (text: string) => {
     mic.text = text;
@@ -223,7 +227,7 @@ describe('VoiceService', () => {
 
       await voice.ask('순서 알려줘');
       await flush();
-      expect(read[0].text).toContain('순서로 꽂을게요');
+      expect(read[0].text).toContain('순서로 조립할게요');
       expect(mic.muted).toBe(true);
       read[0].done();
       await voice.spoken();
@@ -387,5 +391,83 @@ describe('VoiceService', () => {
     await voice.ask('없는곳 날씨');
     expect(asked).toEqual([['tomorrow', 'Nowhere', '없는곳']]);
     expect(voice.store.getSnapshot().messages.at(-1)?.text).toContain('못 찾았어요');
+  });
+});
+
+describe('읽는 중에 끼어들기', () => {
+  const reading = async () => {
+    const context = setup(heard({}), {}, { bargeIn: true });
+    await context.voice.toggleListening();
+    await context.voice.ask('순서 알려줘');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(context.state().talking).toBe(true);
+    return context;
+  };
+
+  it('마이크를 열어 두고, "그만"이면 읽기만 멈춘다', async () => {
+    const { hear, state, mic, robot } = await reading();
+    expect(mic.muted).toBe(false);
+    await hear('토톡 그만');
+    expect(state().talking).toBe(false);
+    expect(robot.estops).toBe(0);
+  });
+
+  it('"멈춰"는 비상 정지를 걸고 읽기를 멈춘다', async () => {
+    const { hear, robot } = await reading();
+    await hear('멈춰');
+    expect(robot.estops).toBe(1);
+  });
+
+  it('스피커 소리처럼 긴 말, 시작 명령은 버린다', async () => {
+    const { hear, state, robot, asked } = await reading();
+    const before = state().messages.length;
+    await hear('가장 최근에 멈춘 건 키팅이에요 비상정지를 확인하세요');
+    await hear('토톡 시작해');
+    expect(state().messages.length).toBe(before);
+    expect(state().talking).toBe(true);
+    expect(robot.estops).toBe(0);
+    expect(asked.length).toBe(1);
+  });
+});
+
+describe('카드의 꽂는 순서', () => {
+  const line = { card: 16, round: 1, fruits: ['strawberry', 'grape'] as const };
+  const last = (state: () => { messages: readonly { text: string }[] }) => state().messages.slice(-1)[0]!.text;
+
+  it('실물처럼 주문이 없으면 읽은 카드로 답한다', async () => {
+    const { voice, robot, state } = setup(heard({}), { list: async () => [] });
+    robot.card = line;
+    await voice.ask('순서 알려줘');
+    expect(last(state)).toBe('카드 16번이에요. 지금 1번 꼬챙이 조립 순서는 딸기, 포도 순이에요.');
+  });
+
+  it('메인 서버가 안 돼도 카드로 답한다', async () => {
+    const { voice, robot, state } = setup(heard({}), { list: () => Promise.reject(new Error('끊김')) });
+    robot.card = line;
+    await voice.ask('순서 알려줘');
+    expect(last(state)).toContain('카드 16번');
+  });
+
+  it('카드도 주문도 없으면 아직 읽지 않았다고 한다', async () => {
+    const { voice, state } = setup(heard({}), { list: async () => [] });
+    await voice.ask('순서 알려줘');
+    expect(last(state)).toContain('아직 읽은 카드가 없어요');
+  });
+});
+
+describe('새로고침 뒤의 대화', () => {
+  it('대화를 되살리고, 다시 읽거나 승인 대기를 되살리지 않는다', async () => {
+    const storage = memoryStorage();
+    const first = setup(reverse, {}, {}, storage);
+    await first.voice.ask('반대로 해줘');
+    expect(first.state().pending).not.toBeNull();
+
+    const next = setup(heard({}), {}, {}, storage);
+    expect(next.state().messages.map((m) => m.text)).toEqual(first.state().messages.map((m) => m.text));
+    expect(next.state().pending).toBeNull();
+    expect(next.read).toEqual([]);
+    await next.voice.ask('네');
+    expect(next.applied).toEqual([]);
+    expect(next.state().messages.map((m) => m.id)).toEqual(next.state().messages.map((_, i) => i + 1));
   });
 });

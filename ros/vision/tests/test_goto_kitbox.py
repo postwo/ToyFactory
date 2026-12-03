@@ -20,15 +20,19 @@ def names(steps):
 
 
 def test_plan_from_known_places():
-    assert G.plan(*KIT, WORK, KIT) == []
-    assert names(G.plan(*WORK, WORK, KIT)) == ["scan_kitbox_r"]
+    assert G.plan(*WORK, WORK, KIT) == []
+    assert names(G.plan(*KIT, WORK, KIT)) == ["scan_workbox_r"]
     low = G.plan([726.9, 75.3, 18.0], [-179.9, 0.0, -109.3], WORK, KIT)
-    assert names(low) == ["nudge_tool", "scan_workbox_r", "scan_kitbox_r"] and "--az=250.0" in low[0]
+    assert names(low) == ["nudge_tool", "scan_workbox_r"] and "--az=250.0" in low[0]
+    # 2026-12-04: scan_workbox_r 로 가다 비상정지로 멈춘 자리
+    assert names(G.plan([737.7, -142.3, 284.8], [-166.0, 3.7, -100.5], WORK, KIT)) == ["scan_workbox_r"]
 
 
 @pytest.mark.parametrize("xyz, rpy", [
     ([520.0, -600.0, 100.0], [-179.9, 0.0, -109.3]),     # 키트박스·벽 쪽
-    ([700.0, 0.0, 100.0], [-150.0, 10.0, -109.3]),       # 그리퍼가 수직이 아님
+    ([700.0, 0.0, 100.0], [-150.0, 10.0, -109.3]),       # 많이 기울었음
+    ([737.7, -142.3, 200.0], [-166.0, 3.7, -100.5]),     # 기울었는데 낮음
+    ([737.7, -142.3, 284.8], [-150.0, 3.7, -100.5]),     # scan_workbox_r 보다 더 기울었음
     ([700.0, 0.0, 500.0], [-179.9, 0.0, -109.3]),        # 아는 높이보다 위
 ])
 def test_plan_refuses_unknown_places(xyz, rpy):

@@ -35,9 +35,9 @@ describe('progress', () => {
 
 describe('answerQuery', () => {
   it('상태·남은 과일·순서를 대화하듯 답한다', () => {
-    expect(answerQuery('status', order()).text).toBe('두 번째 과일인 키위 차례이고, 지금은 과일을 집는 중이에요. 지금까지 네 개 중에 1개를 꽂았어요.');
+    expect(answerQuery('status', order()).text).toBe('두 번째 과일인 키위 차례이고, 지금은 과일을 집는 중이에요. 지금까지 네 개 중에 1개를 조립했어요.');
     expect(answerQuery('remaining', order()).text).toBe('이제 세 개 남았어요. 키위, 레몬, 포도가 남아 있어요.');
-    expect(answerQuery('order', order()).text).toBe('수박, 키위, 레몬, 포도 순서로 꽂을게요.');
+    expect(answerQuery('order', order()).text).toBe('수박, 키위, 레몬, 포도 순서로 조립할게요.');
   });
 
   it('멈춘 이유는 기록된 값만 말한다', () => {
@@ -68,7 +68,7 @@ describe('propose · 남은 과일만 바꾼다 (앞의 2개는 고정)', () => 
   });
 
   it.each([
-    [{ position: 'first', fruit: 'kiwi' }, '이미 꽂았거나'],
+    [{ position: 'first', fruit: 'kiwi' }, '이미 조립했거나'],
     [{ position: 'first', fruit: 'orange' }, '주문에 없어요'],
     [{ position: 'first', fruit: 'lemon' }, '이미 그 순서'],
     [{ position: 'first', fruit: null }, '이름을'],

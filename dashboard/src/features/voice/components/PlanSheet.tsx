@@ -23,11 +23,11 @@ export function PlanSheet() {
             <dd className="mono">{order.id}</dd>
             <dt>지금 단계</dt>
             <dd>{skillName(view.skill) || '—'}</dd>
-            <dt>꽂은 과일</dt>
+            <dt>조립한 과일</dt>
             <dd>{view.done} / {order.fruits.length}</dd>
             {order.pause_reason && <><dt>멈춘 이유</dt><dd>{order.pause_reason}</dd></>}
           </dl>
-          <p className="muted ai-sub">꽂는 순서 (1번 = 손잡이 쪽)</p>
+          <p className="muted ai-sub">조립 순서 (1번 = 손잡이 쪽)</p>
           <FruitRow fruits={order.fruits} mark={(i) => (i < view.done ? 'done' : i === view.current ? 'now' : undefined)} />
         </>
       )}

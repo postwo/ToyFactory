@@ -187,6 +187,10 @@ export interface VoiceConfig {
     readonly start: readonly string[];
     readonly resume: readonly string[];
   };
+  /** 답을 읽는 중에도 마이크를 열어 두고 멈추라는 말을 받을지 */
+  readonly bargeIn: boolean;
+  /** 읽는 중에 이 말이면 읽기만 멈춥니다 (말 전체가 같아야 함) */
+  readonly hush: readonly string[];
   /** 계속 들을 때 비상 정지·정지도 이름을 불러야 받을지 */
   readonly stopNeedsName: boolean;
   /** 시작·재개를 말로 승인할 때 이름까지 불러야 할지 */
@@ -194,7 +198,6 @@ export interface VoiceConfig {
   /** 확인을 기다릴 때 승인·취소로 인정하는 말 */
   readonly yes: readonly string[];
   readonly no: readonly string[];
-  readonly examples: readonly string[];
 }
 
 export interface AppConfig {
@@ -316,11 +319,12 @@ function loadVoice(env: EnvReader): VoiceConfig {
       start: env.optionalList('VITE_VOICE_START_WORDS', ['시작', '시작해', '시작해줘', '작업시작']),
       resume: env.optionalList('VITE_VOICE_RESUME_WORDS', ['재개', '재개해', '재개해줘', '다시시작', '다시시작해', '다시움직여']),
     },
+    bargeIn: env.optionalBoolean('VITE_VOICE_BARGE_IN', true),
+    hush: env.optionalList('VITE_VOICE_HUSH_WORDS', ['그만', '그만해', '그만해줘', '그만말해', '조용', '조용히해', '됐어']),
     stopNeedsName: env.optionalBoolean('VITE_VOICE_STOP_NEEDS_NAME', false),
     motionNeedsName: env.optionalBoolean('VITE_VOICE_MOTION_NEEDS_NAME', true),
     yes: env.optionalList('VITE_VOICE_YES_WORDS', ['네', '예', '응']),
     no: env.optionalList('VITE_VOICE_NO_WORDS', ['아니', '아니요', '취소']),
-    examples: env.optionalList('VITE_VOICE_EXAMPLES', ['지금 뭐 하고 있어?', '꽂는 순서 알려줘']),
   };
 }
 

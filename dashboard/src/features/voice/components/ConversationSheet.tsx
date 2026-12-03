@@ -28,7 +28,7 @@ export function ConversationSheet() {
   return (
     <Panel title={`${ASSISTANT_NAME}과 대화`} note="/voice/interpret" className="ai-chat" padded={false}>
       <ol className="ai-msgs" ref={thread}>
-        {messages.length === 0 && <li className="ai-msg sys">아래에 입력하거나 예시를 누르세요.</li>}
+        {messages.length === 0 && <li className="ai-msg sys">아래에 입력하거나 마이크를 눌러 말하세요.</li>}
         {messages.map((m) => (
           <li key={m.id} className={`ai-msg ${SIDE[m.kind]}`}>
             <span className="who"><b>{WHO[m.kind]}</b><time>{m.time}</time></span>
@@ -36,9 +36,6 @@ export function ConversationSheet() {
           </li>
         ))}
       </ol>
-      <div className="ai-quick">
-        {voice.settings.examples.map((e) => <button key={e} type="button" disabled={busy} onClick={() => void voice.ask(e)}>{e}</button>)}
-      </div>
       <form className="ai-composer" onSubmit={submit}>
         <button className={listening ? `ai-mic on${speaking ? ' speaking' : ''}` : 'ai-mic'} type="button" aria-pressed={listening}
           aria-label={listening ? '대화 끝내기' : '대화 시작'} onClick={() => void voice.toggleListening()}>
@@ -58,6 +55,7 @@ export function ConversationSheet() {
             {pending ? ` 지금은 "${voice.settings.yes[0]}" 또는 "${voice.settings.no[0]}"만 말해도 됩니다.` : ' 녹음은 저장하지 않습니다.'}
           </p>
         </div>
+        {talking && <button className="btn" type="button" title="Esc 키로도 멈춥니다" onClick={() => voice.hush()}>읽기 멈춤</button>}
         <label className="ai-voice">
           <input type="checkbox" checked={voiceOn} onChange={(e) => voice.setVoice(e.target.checked)} />
           답 읽어 주기

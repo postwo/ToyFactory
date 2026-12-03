@@ -19,6 +19,18 @@ export type VoiceCommand = 'estop' | 'pause' | 'start' | 'resume';
 
 const normalize = (text: string) => text.replace(/[\s.,!?~]/g, '');
 
+/**
+ * 답을 읽는 중에 끼어든 말. 스피커 소리가 마이크로 들어올 수 있어, 말 전체가 낱말 하나와 같을 때만 받습니다.
+ * hush: 읽기만 멈춤. stop: 비상 정지·정지 명령. 시작·재개·승인은 받지 않습니다.
+ */
+export function parseInterrupt(text: string, words: CommandWords, hush: readonly string[]): 'hush' | 'stop' | null {
+  const said = normalize(text);
+  const is = (list: readonly string[]) => list.some((w) => normalize(w) === said);
+  if (!said) return null;
+  if (is(hush)) return 'hush';
+  return words.enabled && (is(words.estop) || is(words.stopNow) || is(words.pause)) ? 'stop' : null;
+}
+
 export function parseCommand(text: string, words: CommandWords): VoiceCommand | null {
   const said = normalize(text);
   if (!words.enabled || !said) return null;

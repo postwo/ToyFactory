@@ -61,7 +61,7 @@ STATE_TOPIC = "/state_event"
 ESTOP_TOPIC = "/emergency_stop"   # 메인 서버가 발행 (래치). 받는 쪽 처리는 estop.py
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
 CYCLE1_ARGS = ["--card", "--no-wait"]
-GOTO_KITBOX = "GOTO_KITBOX"  # [임시] 대시보드 머리줄 버튼: 팔을 scan_kitbox_r 로 (goto_kitbox.py)
+GOTO_KITBOX = "GOTO_KITBOX"  # [임시] 대시보드 머리줄 버튼: 팔을 scan_workbox_r 로 (goto_kitbox.py)
 STOP_WAIT_S = 60.0            # 실행기를 끌 때 키팅이 정리를 마치기를 기다리는 최대 시간
 TAIL_POLL_S = 0.1
 PR_SET_PDEATHSIG = 1          # linux/prctl.h
@@ -152,7 +152,7 @@ class KittingLauncher:
             args = [sys.executable, str(HERE / "goto_kitbox.py"), *(["--confirm-motion"] if self._confirm else [])]
         else:
             args = self._pipeline_args() if self._with_skewer else self._kitting_args()
-        self._say(f"[실행기] {'시작' if text == 'START' else '키트박스 자세 이동'} 명령을 받았습니다 → {' '.join(args[1:])}")
+        self._say(f"[실행기] {'시작' if text == 'START' else '작업박스 자세 이동'} 명령을 받았습니다 → {' '.join(args[1:])}")
         self._child = self._spawn(args)
 
     def shutdown(self, wait_s: float = STOP_WAIT_S, sleep: Callable[[float], None] = time.sleep,

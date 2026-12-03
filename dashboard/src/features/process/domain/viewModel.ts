@@ -162,7 +162,7 @@ function matchFail(state: ProcessState): ProcessView {
   const item = state.missingFruit ? `${state.missingFruit} 물품` : no === undefined ? '물품' : `${no}번 물품`;
   return {
     banner: {
-      kind: 'fail', title: `${stepName(9)} — ${item}을 찾지 못함`, code: 'MATCH_FAIL · 꼬챙이 꽂기 보류',
+      kind: 'fail', title: `${stepName(9)} — ${item}을 찾지 못함`, code: 'MATCH_FAIL · 조립 보류',
       next: `${item}이 보이게 놓이면 다시 인식합니다.`, voice: '물품 하나가 인식되지 않습니다',
     },
     task: task(`${item}을 확인해 주세요`, '박스 안에서 다른 물품에 가려졌는지 보고, 없으면 보충해 주세요',

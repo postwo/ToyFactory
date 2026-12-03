@@ -21,7 +21,7 @@ export const STEPS: readonly ProcessStep[] = [
   { no: 7, title: '도착 정지', ownerLabel: 'LIMO', owner: 'limo' },
   { no: 8, title: '뚜껑 열기', ownerLabel: 'FR5', owner: 'fr5' },
   { no: 9, title: '물품 인식', ownerLabel: 'FR5', owner: 'fr5' },
-  { no: 10, title: '꼬챙이 꽂기', ownerLabel: 'FR5', owner: 'fr5' },
+  { no: 10, title: '조립', ownerLabel: 'FR5', owner: 'fr5' },
   { no: 11, title: '반납·복귀', ownerLabel: 'FR5→LIMO', owner: 'limo' },
   { no: 12, title: '2라운드·완료', ownerLabel: '시스템', owner: 'system' },
 ];

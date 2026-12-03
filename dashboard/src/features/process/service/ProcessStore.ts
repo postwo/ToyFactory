@@ -1,4 +1,5 @@
 import { systemClock, type Clock } from '../../../shared/lib/clock';
+import type { SessionSaved } from '../../../shared/lib/SessionSaved';
 import { Store } from '../../../shared/lib/Store';
 import type { TopicSource } from '../../../shared/rosbridge';
 import type { EventCode, ProcessEvent } from '../domain/events';
@@ -14,12 +15,17 @@ export interface ProcessSnapshot {
 
 export type EventListener = (event: ProcessEvent) => void;
 
+const isSnapshot = (value: unknown) => {
+  const v = value as Partial<ProcessSnapshot> | null;
+  return typeof v?.process?.mode === 'string' && Array.isArray(v.history);
+};
+
 /** /state_event 를 구독해 지금 공정 상태를 보관합니다. */
 export class ProcessStore {
   static readonly HISTORY_LIMIT = 100;
   static readonly MESSAGE_TYPE = 'std_msgs/String';
 
-  readonly snapshot = new Store<ProcessSnapshot>({ process: INITIAL_STATE, history: [] });
+  readonly snapshot: Store<ProcessSnapshot>;
 
   private readonly listeners = new Set<EventListener>();
   private unsubscribe: (() => void) | null = null;
@@ -28,7 +34,14 @@ export class ProcessStore {
     private readonly source: TopicSource,
     private readonly topic: string,
     private readonly clock: Clock = systemClock,
-  ) {}
+    /** 있으면 새로고침 전의 단계 진행·키트박스·사건 목록을 이어 보여 줍니다. */
+    saved?: SessionSaved<ProcessSnapshot>,
+  ) {
+    const before = saved?.load(isSnapshot);
+    this.snapshot = new Store<ProcessSnapshot>(
+      before ? { process: { ...INITIAL_STATE, ...before.process }, history: before.history } : { process: INITIAL_STATE, history: [] });
+    if (saved) this.snapshot.subscribe(() => saved.save(this.snapshot.getSnapshot()));
+  }
 
   start(): void {
     if (this.unsubscribe) return;

@@ -21,6 +21,14 @@ export function VoiceView({ hidden }: { readonly hidden: boolean }) {
     return () => window.clearInterval(timer);
   }, [hidden, voice]);
 
+  // Esc: 읽던 답만 멈춥니다. 스피커 소리에 말이 묻힐 때 쓰는 확실한 방법입니다.
+  useEffect(() => {
+    if (hidden) return undefined;
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && voice.hush();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hidden, voice]);
+
   return (
     <main hidden={hidden} className="ai-page">
       <div className="ai-main">

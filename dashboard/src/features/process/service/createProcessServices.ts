@@ -1,5 +1,6 @@
 import type { ProcessConfig } from '../../../config/env';
 import { systemClock, type Clock } from '../../../shared/lib/clock';
+import { SessionSaved, type KeyValueStorage } from '../../../shared/lib/SessionSaved';
 import {
   latencyReading, lineReading, parseHealth, parseLineError, type HealthSample, type LineSample,
 } from '../domain/metrics';
@@ -54,11 +55,13 @@ export interface ProcessDependencies {
   readonly timers?: Timers;
   /** 녹화를 다시 보여 주는 묶음이면 true. 새 기록을 만들거나 서버에 묻지 않습니다. */
   readonly replay?: boolean;
+  /** 새로고침해도 이어 보여 줄 값을 두는 곳. 재현·데모에서는 쓰지 않습니다. */
+  readonly storage?: KeyValueStorage;
 }
 
 /** 공정 관제에 필요한 객체를 한곳에서 조립합니다. */
 export function createProcessServices({
-  config, rosbridge, search, server, clock: baseClock = systemClock, timers = browserTimers, replay = false,
+  config, rosbridge, search, server, clock: baseClock = systemClock, timers = browserTimers, replay = false, storage,
 }: ProcessDependencies): ProcessServices {
   const demo = demoName(search);
   // 데모는 지난 사건에 지난 시각을 찍어야 타임라인이 보입니다.
@@ -68,7 +71,9 @@ export function createProcessServices({
   const transport = robot ?? rosbridge;
   const realServer = server ?? new MainServerClient(config.mainServerPath, config.requestTimeoutMs);
 
-  const store = new ProcessStore(transport, config.stateTopic, clock);
+  const keep = <T,>(name: string) => (storage && !replay && demo === null ? new SessionSaved<T>(storage, name) : undefined);
+
+  const store = new ProcessStore(transport, config.stateTopic, clock, keep('process'));
   // 재현에서는 녹화에 이미 있는 패킹 사건을 다시 만들지 않습니다.
   const packing = replay ? null : new PackingReportMonitor(transport, config.packingReportTopic, store, clock);
   const commander = new OperatorCommander(transport, config.commandTopic, store, config.commandTimeoutMs, timers);
@@ -76,7 +81,7 @@ export function createProcessServices({
   // 정지 확인은 데모에서도 실제 로봇의 값을 봅니다.
   const motion = new MotionMonitor(rosbridge, { odometry: config.odometryTopic, joints: config.jointStatesTopic }, clock, timers);
 
-  const card = new CardStore(transport, config.cardTopic, store);
+  const card = new CardStore(transport, config.cardTopic, store, keep('card'));
   // 재현에서는 녹화에 이미 있는 동기화 사건을 다시 만들면 두 번 남습니다.
   const twinLog = replay ? { record: () => undefined } : store;
   const twin = new TwinMonitor(transport, config.twinTopic, twinLog, clock, timers);
@@ -85,7 +90,7 @@ export function createProcessServices({
     lineError: config.lineErrorTopic,
   });
   const reception = new ReceptionMonitor(transport, topics, clock, timers);
-  const timeline = new TimelineRecorder(store);
+  const timeline = new TimelineRecorder(store, keep('timeline'));
   const cameraRate = new FrameRateMonitor(transport, config.cameraFrameTopic, clock, timers);
   const lineError = new MetricMonitor(
     transport, { topic: config.lineErrorTopic, type: 'limo_msgs/LineError', throttleMs: 100 },

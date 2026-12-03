@@ -2,6 +2,7 @@ import { loadConfig, type AppConfig, type VideoConfig } from '../config/env';
 import { CameraControl, CompressedImageParser, VideoFeed, ViewModeControl, type RobotCamera } from '../features/live';
 import { AiServerClient, LlmService } from '../features/llm';
 import { BrowserMicrophone, createSpeaker, OrderClient, ProcessRobotControl, VoiceAiClient, VoiceService } from '../features/voice';
+import { tabStorage } from '../shared/lib/SessionSaved';
 import { browserTimers } from '../shared/rosbridge';
 import { createProcessServices, MainServerClient, type ProcessServices } from '../features/process';
 import { RosbridgeClient, WebSocketChannel } from '../shared/rosbridge';
@@ -32,7 +33,7 @@ export class AppServices {
     this.unityCamera = new CameraControl(config.unityCamera, this.rosbridge);
     // 화면 위에서부터의 순서
     this.robotCameras = CAMERAS.map(({ id, title, config: key }) => this.createCamera(id, title, config[key]));
-    this.process = createProcessServices({ config: config.process, rosbridge: this.rosbridge, search });
+    this.process = createProcessServices({ config: config.process, rosbridge: this.rosbridge, search, storage: tabStorage() });
     this.replay = createReplayServices(config, this.process, this.rosbridge);
     // 첫 사건부터 녹화하려면 공정보다 먼저 시작합니다.
     this.replay.recorder.start();
@@ -50,6 +51,7 @@ export class AppServices {
       new BrowserMicrophone(config.voice.activity),
       createSpeaker(config.voice.speech, voiceAi),
       new AiServerClient(() => config.aiServer.host, config.aiServer, config.analysis.probeTimeoutMs),
+      tabStorage(),
     );
     // 상단 바 연결 요약: AI 서버 주소는 LLM 분석 탭에서 바꾼 값을 따릅니다.
     const mainServer = new MainServerClient(config.process.mainServerPath, config.process.requestTimeoutMs);

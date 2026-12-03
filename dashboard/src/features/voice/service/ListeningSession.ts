@@ -5,6 +5,7 @@ import type { Timers } from '../../../shared/rosbridge';
 import { HttpClient } from '../../llm/api/HttpClient';
 import type { Interpreter } from '../api/VoiceAiClient';
 import type { Microphone, MicrophoneSession } from '../audio/Microphone';
+import { parseInterrupt } from '../domain/command';
 import { confirmation } from '../domain/confirm';
 import { ASSISTANT_NAME } from '../domain/labels';
 import { addressed } from '../domain/wake';
@@ -16,6 +17,8 @@ const MAX_TRANSCRIBING = 3;
 export class ListeningSession {
   private mic: MicrophoneSession | null = null;
   private muted = false;
+  /** 답을 읽는 중 (끼어들기를 켠 경우: 마이크는 열어 두고 멈추라는 말만 받습니다) */
+  private reading = false;
   private opening = false;
   private queue: Promise<void> = Promise.resolve();
   private transcribing = 0;
@@ -34,6 +37,8 @@ export class ListeningSession {
     private readonly ask: (text: string) => Promise<void>,
     /** 비상 정지·정지면 바로 처리하고 true */
     private readonly urgent: (text: string) => Promise<boolean>,
+    /** 읽던 답만 멈춥니다. */
+    private readonly hush: () => void,
   ) {}
 
   async start(): Promise<void> {
@@ -63,10 +68,17 @@ export class ListeningSession {
     this.store.update((s) => ({ ...s, listening: false, speaking: false }));
   }
 
-  /** 답을 읽는 동안에는 듣지 않습니다. */
+  /** 답을 읽는 동안에는 듣지 않거나(끼어들기 끔), 멈추라는 말만 받습니다. */
   setMuted(muted: boolean): void {
-    this.muted = muted;
-    this.mic?.setMuted(muted);
+    if (this.settings.bargeIn) {
+      this.reading = muted;
+      // 읽기 시작·끝에 걸친 녹음은 스피커 소리가 섞여 있어 버립니다.
+      this.mic?.setMuted(true);
+      this.mic?.setMuted(false);
+    } else {
+      this.muted = muted;
+      this.mic?.setMuted(muted);
+    }
     if (muted || !this.mic) return;
     this.armIdle();
     if (this.replied) this.openFollowUp();
@@ -81,8 +93,13 @@ export class ListeningSession {
   private enqueue(audio: Blob): void {
     if (!this.mic || this.transcribing >= MAX_TRANSCRIBING) return;
     this.transcribing += 1;
+    const interrupting = this.reading;
     const heard = this.transcribe(audio).then(async (text) => {
       if (!text || !this.mic) return null;
+      if (interrupting) {
+        await this.interrupt(text);
+        return null;
+      }
       this.armIdle();
       return (await this.mayStop(text)) ? null : text;
     }).finally(() => {
@@ -112,6 +129,13 @@ export class ListeningSession {
     return this.urgent(text);
   }
 
+  /** 읽는 중에 들린 말. 멈추라는 말이 아니면 (대부분 스피커 소리라) 기록 없이 버립니다. */
+  private async interrupt(text: string): Promise<void> {
+    const kind = parseInterrupt(this.address(text).rest, this.settings.control, this.settings.hush);
+    if (kind === 'hush') this.hush();
+    else if (kind === 'stop') await this.mayStop(text);
+  }
+
   private address(text: string) {
     return addressed(text, [ASSISTANT_NAME, ...this.settings.nameAliases]);
   }
@@ -138,7 +162,7 @@ export class ListeningSession {
     if (!this.settings.followUpAfterReply) return;
     // 읽는 중이면 다 읽은 뒤(마이크를 다시 열 때)부터 셉니다.
     this.replied = true;
-    if (!this.muted) this.openFollowUp();
+    if (!this.muted && !this.reading) this.openFollowUp();
   }
 
   /** 잠시 동안은 이름을 부르지 않아도 받습니다. */

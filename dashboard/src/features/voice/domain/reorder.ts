@@ -47,7 +47,7 @@ export function propose(order: OrderView | null, said: Pick<Interpretation, 'fru
     case 'last': {
       if (!fruit) return no('어떤 과일인지 이름을 말씀해 주세요.');
       const at = tail.indexOf(fruit);
-      if (at < 0) return no(head.includes(fruit) ? `${josa(FRUIT_NAMES[fruit], '은', '는')} 이미 꽂았거나 작업 중이에요.` : `${josa(FRUIT_NAMES[fruit], '은', '는')} 이번 주문에 없어요.`);
+      if (at < 0) return no(head.includes(fruit) ? `${josa(FRUIT_NAMES[fruit], '은', '는')} 이미 조립했거나 작업 중이에요.` : `${josa(FRUIT_NAMES[fruit], '은', '는')} 이번 주문에 없어요.`);
       const others = tail.filter((_, i) => i !== at);
       next = position === 'first' ? [fruit, ...others] : [...others, fruit];
       break;

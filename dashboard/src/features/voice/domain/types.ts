@@ -54,6 +54,13 @@ export interface Transcript {
   readonly elapsed_s: number;
 }
 
+/** 읽은 카드에서 지금 꼬챙이(round)에 꽂을 순서 */
+export interface CardLine {
+  readonly card: number;
+  readonly round: number;
+  readonly fruits: readonly FruitId[];
+}
+
 export type OrderState = 'CREATED' | 'RUNNING' | 'PAUSED' | 'DONE' | 'FAILED' | 'ABORTED';
 
 /** 메인 서버 GET /orders 의 한 건 */

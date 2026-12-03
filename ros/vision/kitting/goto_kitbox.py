@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""[임시] 팔을 scan_kitbox_r 로 옮긴다 (로봇이 움직인다!). 대시보드 머리줄의 임시 버튼이 실행기를 거쳐 부른다.
+"""[임시] 팔을 scan_workbox_r 로 옮긴다 (로봇이 움직인다!). 대시보드 머리줄의 임시 버튼이 실행기를 거쳐 부른다.
+(2026-12-04: 목적지를 scan_kitbox_r 에서 scan_workbox_r 로 바꿨다. 파일·명령 이름 GOTO_KITBOX 는 그대로 둔다.)
 
-아무 자세에서나 가지 않는다. 벽·거치대에 걸리지 않는 것을 아는 아래 세 곳에서만 시작한다.
-  - 이미 scan_kitbox_r: 아무것도 하지 않는다.
-  - scan_workbox_r: 키팅이 늘 다니는 길로 scan_kitbox_r.
-  - 작업박스 위에서 그리퍼가 수직인 자세 (집기가 중간에 멈춘 자리): 수직으로 z 250 까지 올라간 뒤 scan_workbox_r → scan_kitbox_r.
+아무 자세에서나 가지 않는다. 벽·거치대에 걸리지 않는 것을 아는 아래 곳에서만 시작한다.
+  - 이미 scan_workbox_r: 아무것도 하지 않는다.
+  - scan_kitbox_r: 키팅이 늘 다니는 길로 scan_workbox_r.
+  - 작업박스 위에서 그리퍼가 수직인 자세 (집기가 중간에 멈춘 자리): 수직으로 z 250 까지 올라간 뒤 scan_workbox_r.
+  - 작업박스 위 z 250 이상에서 기울기가 scan_workbox_r 이하인 자세 (scan_workbox_r 로 가다 멈춘 자리): 바로 scan_workbox_r.
 그 밖의 자세면 움직이지 않고 멈춘다.
 
   PYTHONNOUSERSITE=1 python3 kitting/goto_kitbox.py                    # 계획만
@@ -44,22 +46,25 @@ def near(xyz, rpy, pose) -> bool:
 
 def plan(xyz, rpy, work, kit) -> list[list[str]]:
     """지금 TCP 에서 갈 순서 (도구 인자 목록). 시작할 수 없는 자세면 arm.Stop."""
-    if near(xyz, rpy, kit):
-        return []
-    goto_kit = ["pose_tool", "goto", KIT, "--auto-mode"]
     if near(xyz, rpy, work):
-        return [goto_kit]
-    vertical = angle_diff(rpy[0], 180.0) <= VERTICAL_TOL_DEG and angle_diff(rpy[1], 0.0) <= VERTICAL_TOL_DEG
+        return []
+    goto_work = ["pose_tool", "goto", WORK, "--auto-mode"]
+    if near(xyz, rpy, kit):
+        return [goto_work]
     over = OVER_X[0] <= xyz[0] <= OVER_X[1] and OVER_Y[0] <= xyz[1] <= OVER_Y[1] and xyz[2] <= work[0][2] + AT_MM
-    if not (vertical and over):
-        raise arm.Stop(f"팔이 시작할 수 있는 자세가 아니라 움직이지 않습니다 (TCP x {xyz[0]:.0f}, y {xyz[1]:.0f}, z {xyz[2]:.0f}). "
-                       f"{WORK} 로 먼저 옮긴 뒤 다시 하세요.", "ARM_NOT_AT_START")
-    steps = []
-    if xyz[2] < LIFT_Z:
-        steps.append(["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={LIFT_Z:.1f}",
-                      f"--arx={rpy[0]:.2f}", f"--ary={rpy[1]:.2f}", f"--arz={rpy[2]:.2f}", "--min-z=0",
-                      f"--max-travel={LIFT_Z - xyz[2] + 20:.0f}"])
-    return steps + [["pose_tool", "goto", WORK, "--auto-mode"], goto_kit]
+    tilt = (angle_diff(rpy[0], 180.0), angle_diff(rpy[1], 0.0))
+    if over and all(t <= VERTICAL_TOL_DEG for t in tilt):
+        if xyz[2] >= LIFT_Z:
+            return [goto_work]
+        lift = ["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={LIFT_Z:.1f}",
+                f"--arx={rpy[0]:.2f}", f"--ary={rpy[1]:.2f}", f"--arz={rpy[2]:.2f}", "--min-z=0",
+                f"--max-travel={LIFT_Z - xyz[2] + 20:.0f}"]
+        return [lift, goto_work]
+    most = (angle_diff(work[1][0], 180.0), angle_diff(work[1][1], 0.0))
+    if over and xyz[2] >= LIFT_Z and all(t <= m + VERTICAL_TOL_DEG for t, m in zip(tilt, most)):
+        return [goto_work]
+    raise arm.Stop(f"팔이 시작할 수 있는 자세가 아니라 움직이지 않습니다 (TCP x {xyz[0]:.0f}, y {xyz[1]:.0f}, z {xyz[2]:.0f}). "
+                   "티치 펜던트로 작업박스 위로 옮긴 뒤 다시 하세요.", "ARM_NOT_AT_START")
 
 
 def main() -> int:
@@ -79,7 +84,7 @@ def main() -> int:
         for s in steps:
             print("  계획:", " ".join(s))
         if not steps:
-            print(f"이미 {KIT} 에 있습니다.")
+            print(f"이미 {WORK} 에 있습니다.")
         if a.confirm_motion and steps:
             logdir = settings.results_dir / "kitting"
             logdir.mkdir(parents=True, exist_ok=True)
@@ -98,12 +103,12 @@ def main() -> int:
             if watch.triggered.is_set():
                 raise arm.Stop("대시보드 비상정지가 걸려 있어 움직이지 않습니다.", "ESTOP_ACTIVE")
             for s in steps:
-                arm.run_tool(s, f"{KIT} 로 이동", "goto_kitbox")
-            print(f"{KIT} 에 도착했습니다.")
+                arm.run_tool(s, f"{WORK} 로 이동", "goto_kitbox")
+            print(f"{WORK} 에 도착했습니다.")
         RR.emit({"ok": True})
         return 0
     except KeyboardInterrupt:
-        RR.emit({"ok": False, "code": "INTERRUPTED", "reason": f"{KIT} 로 이동을 중단했습니다"})
+        RR.emit({"ok": False, "code": "INTERRUPTED", "reason": f"{WORK} 로 이동을 중단했습니다"})
         return 130
     except arm.Stop as e:
         print(f"[멈춤] {e}")
