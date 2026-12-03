@@ -67,10 +67,14 @@ def find_fruit_hole(bgr: np.ndarray, tip, low, half_width: int = 90, near=None, 
     return None if best is None else best[1]
 
 
-def find_white_hole(img: np.ndarray, near):
+WHITE_HALF = (45, 35)          # 흰 구멍을 찾는 창의 반폭 (u, v) [px]
+WHITE_HALF_WIDE = (68, 58)     # 좁은 창에서 못 찾을 때. 사진 맞춤 이동 한도 12 mm 어긋남까지 구멍 전체가 들어온다
+
+
+def find_white_hole(img: np.ndarray, near, half=WHITE_HALF):
     """흰 과일(용과)의 어두운 둥근 구멍 (u, v). 기준 위치 둘레 좁은 창에서만 찾는다. 12-03: 183 까지 보이고 180 아래는 막대에 가린다."""
-    u0, v0 = int(near[0]) - 45, int(near[1]) - 35
-    g = cv2.cvtColor(img[v0:v0 + 70, u0:u0 + 90], cv2.COLOR_BGR2GRAY)
+    u0, v0 = int(near[0]) - half[0], int(near[1]) - half[1]
+    g = cv2.cvtColor(img[v0:v0 + 2 * half[1], u0:u0 + 2 * half[0]], cv2.COLOR_BGR2GRAY)
     m = cv2.morphologyEx((g < 150).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     best = None
     for c in cv2.findContours(m, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
@@ -111,9 +115,9 @@ class Webcam:
             time.sleep(0.05)
         raise RuntimeError("웹캠 영상이 멈췄습니다. FR5_WEBCAM_MARKS=side python3 webcam_view.py 를 확인하세요")
 
-    def hole_offset(self, count: int = 5, near=None, white: bool = False):
+    def hole_offset(self, count: int = 5, near=None, white: bool = False, wide: bool = False):
         """(du, 구멍 u, 구멍 v) 의 중앙값. 절반 넘게 못 찾으면 None."""
-        find = (lambda f: find_white_hole(f, near)) if white else (lambda f: find_fruit_hole(f, self.tip, self.low, near=near))
+        find = (lambda f: find_white_hole(f, near, WHITE_HALF_WIDE if wide else WHITE_HALF)) if white else (lambda f: find_fruit_hole(f, self.tip, self.low, near=near))
         found = [h for h in (find(self.frame()) for _ in range(count)) if h]
         if len(found) <= count // 2:
             return None

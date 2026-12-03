@@ -275,7 +275,7 @@ class SkewerRun:
         du, dv = offset[0] - good["du_px"], offset[2] - self.webcam.tip[1] - good["dv_px"]
         print(f"  정답 화면과 차이: 좌우 {du:+.0f} px, 상하 {dv:+.0f} px (약 3 px = 1 mm)")
 
-    def _find_hole(self, target, ref: dict):
+    def _find_hole(self, target, ref: dict, wide_ok: bool = False):
         """밑구멍 (du, u, v). 검출이 깜빡일 수 있어 프레임을 늘려 가며 다시 본다 (12-03 레몬 186)."""
         white = ref.get("white", False)
         offset = self.webcam.hole_offset(near=target, white=white)
@@ -284,6 +284,10 @@ class SkewerRun:
                 break
             time.sleep(1.0)
             offset = self.webcam.hole_offset(count=count, near=target, white=white)
+        if offset is None and white and wide_ok:    # 좁은 창에서 다 실패한 흰 과일만, 막대에 닿기 전 높이에서 넓게 한 번 (12-03 용과 10 mm)
+            offset = self.webcam.hole_offset(count=15, near=target, white=True, wide=True)
+            if offset is not None:
+                print("  좁은 창에서 못 찾아 넓은 창에서 찾았습니다")
         return offset
 
     def _look_from_above(self, z: float, x: float, y: float, ref: dict, start, reference):
@@ -319,11 +323,12 @@ class SkewerRun:
         z_up, rpy, vel = self.insert["lift_to_shift_z"], self._rpy, self.speed["approach"]
         looked_above = False
         for left in (2, 1, 0):
-            offset = self._find_hole(target, ref)
+            wide_ok = z >= self.insert["measure_z"] - 0.5
+            offset = self._find_hole(target, ref, wide_ok)
             if offset is None and z > self.insert["photo_verify_z"] and not looked_above:
                 looked_above = True
                 x, y = self._look_from_above(z, x, y, ref, start, reference)
-                offset = self._find_hole(target, ref)
+                offset = self._find_hole(target, ref, wide_ok)
             if offset is None:
                 if z > self.insert["photo_verify_z"]:
                     raise DetectStop(f"{z} 에서 웹캠이 밑구멍을 못 찾았습니다. 사진 맞춤을 할 수 없어 멈춥니다")
@@ -359,7 +364,8 @@ class SkewerRun:
             raise RobotStop(f"이어서 꽂기는 z {self.insert['photo_verify_z']}~{self.insert['measure_z']} 에서만 합니다 (지금 {z:.1f})")
         if np.hypot(x - start[0], y - start[1]) > self.insert["photo_shift_max_mm"]:
             raise RobotStop("막대 위가 아닙니다. 이어서 꽂지 않습니다")
-        steps = [step for step in self.insert["photo_steps_z"] if step <= z + 0.5]
+        # measure_z 에서 이어 갈 때는 처음처럼 거기서 먼저 맞춘다 (내려간 뒤에 크게 옮기지 않게)
+        steps = None if z >= self.insert["measure_z"] - 0.5 else [step for step in self.insert["photo_steps_z"] if step <= z + 0.5]
         self._insert_by_photo(x, y, ref, start, self.webcam.frame(), steps)
 
     def _insert_by_photo(self, x: float, y: float, ref: dict, start, reference, steps=None) -> None:
