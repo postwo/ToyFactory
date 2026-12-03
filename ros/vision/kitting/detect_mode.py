@@ -17,7 +17,7 @@ VISION = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(VISION))
 YOLO_PYTHON = Path.home() / "venvs/yolo/bin/python"
 # 이 화면의 인식 영역 (영상 비율). scan_limo 에서 키트박스 전체를 덮는다. 집기 코드가 쓰는 settings.box_roi 는 그대로다.
-BOX_ROI = "0.180,0.525;0.786,0.679;0.750,0.875;0.180,0.740"
+BOX_ROI = "0.252,0.567;0.723,0.686;0.723,0.883;0.231,0.772"
 # 이 화면의 모델과 신뢰도 하한. 포도를 다시 학습한 모델이고, 하한은 빈 칸 오검출(0.41~0.49)을 버린다. 집기 코드의 모델은 그대로다.
 WEIGHTS = VISION / "runs/fruit10_v3_grape/weights/best.pt"
 MIN_CONF = 0.6

@@ -165,7 +165,7 @@ class KittingSkewerPipeline:
         self.say(f"\n[9단계부터] 키팅·LIMO 이동을 건너뜁니다. 1번 꼬챙이 순서: {', '.join(fruits)}")
         self.notify.emit("OPERATOR_START")
         self.notify.emit("SKEWERING")                                      # 대시보드를 바로 10단계(꼬챙이 꽂기)로
-        if start_pose != "scan_limo":        # scan_limo 는 이미 조립 쪽이라 벽 돌아가는 길을 타지 않는다
+        if start_pose == "scan_kitbox_r":    # 벽 돌아가는 길은 키팅 쪽에서 출발할 때만. 조립 쪽(via_wall_assemble, scan_limo)에서는 바로 인식하러 간다
             self._move(self.c.leave_kitbox)
         self._skewer(fruits)
         self._move(self.c.retreat)
@@ -178,17 +178,25 @@ class KittingSkewerPipeline:
             pass
 
 
-def check_start_pose(tol_deg: float = 3.0) -> str:
-    """--from-recognition 은 키팅의 시작 자세 확인을 거치지 않으므로 여기서 본다: 비키는 길의 양 끝과 scan_limo 에서만 출발한다. 돌려주는 것: 지금 자세 이름."""
+def assembly_side_gap(joints: list, near: list, scan: list) -> float:
+    """관절 각도가 조립 쪽 구간(via_wall_assemble ~ scan_limo)에서 가장 가까운 점과 얼마나 다른지 [도, 관절 중 최대]."""
+    return min(max(abs(j - (a + (b - a) * k / 200)) for j, a, b in zip(joints, near, scan)) for k in range(201))
+
+
+def check_start_pose(tol_deg: float = 3.0, side_tol_deg: float = 20.0) -> str:
+    """--from-recognition 의 출발 자리. 키팅 쪽은 scan_kitbox_r 에서만 (벽 돌아가는 길을 탄다).
+    조립 쪽은 via_wall_assemble ~ scan_limo 구간에서 side_tol_deg 안이면 바로 scan_limo 로 간다 (2026-12-03 사용자 지시).
+    키팅 쪽 자세는 이 구간과 76 도 넘게 떨어져 있어 섞이지 않는다."""
     import csv
     import arm
     with open(VISION.parent / "manipulator" / "taught_poses.csv", encoding="utf-8") as f:
         poses = {r["name"]: [float(r[f"j{i}"]) for i in range(1, 7)] for r in csv.DictReader(f)}
     joints = arm.read_joints()
-    for name in ("scan_kitbox_r", "via_wall_assemble", "scan_limo"):
-        if max(abs(a - b) for a, b in zip(joints, poses[name])) <= tol_deg:
-            return name
-    raise Stop("팔이 scan_limo, scan_kitbox_r, via_wall_assemble 중 한 곳에 있어야 9단계부터 시작합니다. 움직이지 않았습니다.", "ARM_NOT_AT_START")
+    if max(abs(a - b) for a, b in zip(joints, poses["scan_kitbox_r"])) <= tol_deg:
+        return "scan_kitbox_r"
+    if assembly_side_gap(joints, poses["via_wall_assemble"], poses["scan_limo"]) <= side_tol_deg:
+        return "assembly_side"
+    raise Stop("팔이 조립 쪽(via_wall_assemble ~ scan_limo 근처)이나 scan_kitbox_r 에 있어야 시작합니다. 움직이지 않았습니다.", "ARM_NOT_AT_START")
 
 
 def build(config: SkewerConfig) -> tuple:

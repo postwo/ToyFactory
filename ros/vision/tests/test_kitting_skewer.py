@@ -115,3 +115,11 @@ def test_skewer_failure_tells_server_abort():
 
 def test_config_values_come_from_yaml():
     assert CONFIG.leave_kitbox[-1] == "via_wall_assemble" and CONFIG.topic_arm_clear == "/skewer/arm_clear"
+
+
+def test_assembly_side_gap_separates_the_two_sides_of_the_wall():
+    # 2026-12-03 가르친 값. 조립 구간 근처는 작고, 벽 너머 키팅 쪽은 크다
+    near, scan = [-129, -82, -101, -88, 86, 34], [-123, -140, -23, -100, 81, 55]
+    assert K.assembly_side_gap([-144, -81, -99, -88, 86, 34], near, scan) < 20
+    assert K.assembly_side_gap([-41, -76, -99, -88, 86, 34], near, scan) > 70     # via_wall_kitbox
+    assert K.assembly_side_gap([-47, -126, -39, -74, 85, 39], near, scan) > 70    # scan_kitbox_r

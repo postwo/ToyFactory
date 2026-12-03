@@ -22,8 +22,9 @@ def line_u(tip, low, v: float) -> float:
     return tip[0] + (v - tip[1]) * (low[0] - tip[0]) / (low[1] - tip[1])
 
 
-def find_fruit_hole(bgr: np.ndarray, tip, low, half_width: int = 90):
-    """막대 끝 위쪽에서 색 있는 과일 안의 어두운 둥근 구멍 중심 (u, v). 못 찾으면 None. 흰 과일은 못 찾는다."""
+def find_fruit_hole(bgr: np.ndarray, tip, low, half_width: int = 90, near=None, near_px: float = 50.0):
+    """막대 끝 위쪽에서 색 있는 과일 안의 어두운 둥근 구멍 중심 (u, v). 못 찾으면 None. 흰 과일은 못 찾는다.
+    near (기준 사진의 구멍 위치)를 주면 그 near_px 안에서 가장 가까운 후보를 고른다. 안 주면 막대선에 가까운 후보."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     height, width = gray.shape
@@ -55,12 +56,39 @@ def find_fruit_hole(bgr: np.ndarray, tip, low, half_width: int = 90):
         if area < 0.8 * cv2.contourArea(round_hull):
             continue
         (u, v), (a, b), _ = cv2.fitEllipse(round_hull)
-        if min(a, b) < 0.45 * max(a, b):
+        # 기준 위치 근처만 볼 때는 더 납작한 구멍도 받는다 (12-03 레몬 186: 0.447 이라 20장 중 1장만 잡힘)
+        if min(a, b) < (0.45 if near is None else 0.38) * max(a, b):
             continue
-        score = abs(u + x0 - line_u(tip, low, v))
+        score = abs(u + x0 - line_u(tip, low, v)) if near is None else float(np.hypot(u + x0 - near[0], v - near[1]))
+        if near is not None and score > near_px:    # 12-03: 200 에서 그리퍼 나사를 구멍으로 고른 프레임이 있었다
+            continue
         if best is None or score < best[0]:
             best = (score, (float(u + x0), float(v)))
     return None if best is None else best[1]
+
+
+def find_white_hole(img: np.ndarray, near):
+    """흰 과일(용과)의 어두운 둥근 구멍 (u, v). 기준 위치 둘레 좁은 창에서만 찾는다. 12-03: 183 까지 보이고 180 아래는 막대에 가린다."""
+    u0, v0 = int(near[0]) - 45, int(near[1]) - 35
+    g = cv2.cvtColor(img[v0:v0 + 70, u0:u0 + 90], cv2.COLOR_BGR2GRAY)
+    m = cv2.morphologyEx((g < 150).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    best = None
+    for c in cv2.findContours(m, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        area = cv2.contourArea(c)
+        if not 150 <= area <= 2000 or len(c) < 5 or area < 0.8 * cv2.contourArea(cv2.convexHull(c)):
+            continue
+        (u, v), (a, b), _ = cv2.fitEllipse(c)
+        x0, y0, w, h = cv2.boundingRect(c)
+        if min(a, b) < 0.45 * max(a, b) or x0 <= 0 or y0 <= 0 or x0 + w >= g.shape[1] or y0 + h >= g.shape[0]:
+            continue
+        around = g[max(y0 - 6, 0):y0 + h + 6, max(x0 - 6, 0):x0 + w + 6]
+        if np.percentile(around, 75) < 160:      # 둘레가 흰 면이어야 한다
+            continue
+        found = (float(u) + u0, float(v) + v0)
+        score = np.hypot(*(np.array(found) - near))
+        if best is None or score < best[0]:
+            best = (score, found)
+    return best[1] if best else None
 
 
 class Webcam:
@@ -83,9 +111,10 @@ class Webcam:
             time.sleep(0.05)
         raise RuntimeError("웹캠 영상이 멈췄습니다. FR5_WEBCAM_MARKS=side python3 webcam_view.py 를 확인하세요")
 
-    def hole_offset(self, count: int = 5):
+    def hole_offset(self, count: int = 5, near=None, white: bool = False):
         """(du, 구멍 u, 구멍 v) 의 중앙값. 절반 넘게 못 찾으면 None."""
-        found = [h for h in (find_fruit_hole(self.frame(), self.tip, self.low) for _ in range(count)) if h]
+        find = (lambda f: find_white_hole(f, near)) if white else (lambda f: find_fruit_hole(f, self.tip, self.low, near=near))
+        found = [h for h in (find(self.frame()) for _ in range(count)) if h]
         if len(found) <= count // 2:
             return None
         u, v = np.median(np.array(found), axis=0)
