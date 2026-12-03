@@ -152,9 +152,15 @@ def classify(npz: str, name: str) -> tuple[str, dict]:
         aspect_split, edge_split = ASPECT_EDGE_RULES[name]
         aspect = blob_aspect(np.load(npz)["color"], name)
         feat["aspect"] = None if aspect is None else round(aspect, 2)
-        if aspect is None or not segs or aspect > ASPECT_SANE_MAX:
+        if aspect is None or aspect > ASPECT_SANE_MAX:
             return "unknown", feat
         by_aspect = "pattern" if aspect > aspect_split else "plain"
+        if not segs:
+            # 2026-12-04: 파인애플 rz -65.0 사진에서 앞 테두리를 못 찾아(조각 0개) 가로/세로 판단도 남기지 않았다 →
+            # 다른 쪽(rz -155.0, 가로/세로 무늬)과 비교하는 run_kitting._aspect_pick 을 못 써서 FACE_UNDECIDED 로 멈췄다.
+            # 한 장만으로는 여전히 unknown 이고, 가로/세로 판단만 근거로 남긴다 (두 사진이 반대일 때만 run_kitting 이 따른다).
+            feat["by_aspect"] = by_aspect
+            return "unknown", feat
         by_edge = "pattern" if (seg["len"] > edge_split or (name == "pineapple" and len(segs) >= 2)) else "plain"
         feat.update(by_aspect=by_aspect, by_edge=by_edge)
         return (by_aspect if by_aspect == by_edge else "unknown"), feat
