@@ -49,7 +49,8 @@ add_library(fr5_core STATIC
   src/skewer_plan.cpp
   src/skewer_recipe.cpp
   src/run_logger.cpp
-  src/server_link.cpp)
+  src/server_link.cpp
+  src/state_stream.cpp)
 target_include_directories(fr5_core PUBLIC "${FAIRINO_SDK_DIR}/include" src)
 target_compile_options(fr5_core PRIVATE -Wall -Wextra)
 target_link_libraries(fr5_core PUBLIC "${FAIRINO_LIB}" Boost::program_options yaml-cpp pthread)
@@ -71,6 +72,13 @@ else()
   target_link_libraries(packing_test PRIVATE packing_logic)
 endif()
 add_test(NAME packing_test COMMAND packing_test)
+
+# 상주 서버의 상태 발행(관절·그리퍼를 트윈 브리지로) 시험. 로봇·SDK 를 쓰지 않는다.
+add_executable(state_stream_test test/state_stream_test.cpp src/state_stream.cpp)
+target_include_directories(state_stream_test PRIVATE src)
+target_compile_options(state_stream_test PRIVATE -Wall -Wextra)
+target_link_libraries(state_stream_test PRIVATE pthread)
+add_test(NAME state_stream_test COMMAND state_stream_test)
 find_package(OpenCV QUIET COMPONENTS core imgproc imgcodecs videoio)
 if(OpenCV_FOUND)
   add_subdirectory(src/insert)

@@ -26,6 +26,11 @@
 //   특수 도구 이름: __ping (살아 있으면 0 과 상태 한 줄: connected / disconnected),
 //                   __lend <pid> <도구> (접속을 넘겨주고 끝남), __quit (접속을 닫고 끝냄)
 //
+// 상태 발행 (2026-12-03, 디지털 트윈): 접속해 있는 동안 <소켓>.state 로 실시간 상태(관절·TCP·그리퍼)를 한 줄 JSON 으로
+//     계속 보낸다 (기본 20 Hz, FR5_STATE_HZ). 명령 소켓과 따로 도는 스레드라 이동 명령 중에도 끊기지 않는다.
+//     받는 쪽: ros/fr5_bridge/fr5_joint_bridge.py → /fr5/joint_states, /fr5/gripper_position → Unity. 형식: src/state_stream.hpp.
+//     서버가 끝나면(빌려주기 포함) 연결이 닫히고, 받는 쪽은 새 서버가 켜질 때까지 기다렸다 다시 붙는다 (서버를 켜지는 않는다).
+//
 // 실행: ./build/fr5_server [--socket /tmp/fr5_server_<uid>.sock]   (ros/manipulator 에서, .env 를 불러온 셸)
 //       보통은 직접 켜지 않는다. 상태·끄기: python3 ros/vision/kitting/fr5_client.py status | stop
 #include <fcntl.h>
@@ -50,6 +55,7 @@
 #include "command_line.hpp"
 #include "robot_session.hpp"
 #include "run_logger.hpp"
+#include "state_stream.hpp"
 
 extern char** environ;
 
@@ -172,6 +178,33 @@ bool ComOk(fr5::RobotSession& session) {
   return session.robot().GetSDKComState(&com) == 0 && com == 0;
 }
 
+// 실시간 상태 한 번 읽기 (상태 발행 스레드에서 부른다). GetRobotRealTimeState 는 SDK 가 받아 둔 상태를 복사할 뿐이라
+// 명령 스레드의 이동 명령과 겹쳐도 된다 (실행 기록 Sampler 가 이동 중 같은 방식으로 읽어 왔다: src/run_logger.cpp).
+bool ReadState(FRRobot& robot, fr5::StateSample* s) {
+  int com = -1;
+  if (robot.GetSDKComState(&com) != 0 || com != 0) return false;   // 끊겼으면 오래된 값을 보내지 않는다
+  ROBOT_STATE_PKG pkg{};
+  if (robot.GetRobotRealTimeState(&pkg) != 0) return false;
+  s->t = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  for (int i = 0; i < 6; ++i) {
+    s->joints_deg[i] = double(pkg.jt_cur_pos[i]);
+    s->tcp[i] = double(pkg.tl_cur_pos[i]);
+  }
+  s->gripper_pos = int(pkg.gripper_position);
+  const int g = int(pkg.gripper_motiondone);   // Sampler 와 같은 해석: 1 도착, 2 물체 잡음, 그 밖은 0
+  s->gripper_state = (g == 1 || g == 2) ? g : 0;
+  s->main_code = int(pkg.main_code);
+  s->sub_code = int(pkg.sub_code);
+  s->robot_state = int(pkg.robot_state);
+  return true;
+}
+
+double StateRateHz() {
+  const char* v = std::getenv("FR5_STATE_HZ");
+  const double hz = v && *v ? std::atof(v) : 20.0;
+  return hz > 0 && hz <= 100 ? hz : 20.0;
+}
+
 bool PidAlive(pid_t pid) { return pid > 0 && (kill(pid, 0) == 0 || errno == EPERM); }
 
 std::string Now() {
@@ -265,6 +298,15 @@ int main(int argc, char** argv) {
   }
   // 여기부터 도구 함수들이 새로 접속하지 않고 이 접속을 쓴다.
   fr5::RobotSession::UseShared(&session.robot());
+
+  // 상태 발행: 못 열어도 서버(명령)는 계속한다 (트윈만 안 보인다).
+  FRRobot& robot = session.robot();
+  fr5::StateStream state(g_socket_path + ".state", StateRateHz(), [&robot](fr5::StateSample* s) { return ReadState(robot, s); });
+  std::string state_error;
+  if (state.Start(&state_error))
+    std::cout << Now() << " 상태 발행: " << state.socket_path() << " (" << StateRateHz() << " Hz)" << std::endl;
+  else
+    std::cerr << Now() << " [경고] 상태 발행을 켜지 못했습니다 (디지털 트윈이 안 보임): " << state_error << std::endl;
   std::cout << Now() << " 접속됨. 준비됨: " << g_socket_path << std::endl;
 
   std::string why_end = "끝냄";
@@ -310,6 +352,7 @@ int main(int argc, char** argv) {
     if (!quiet || code != 0) std::cout << (quiet ? Now() + " 명령(조용히): " + tool + "\n" : std::string()) << "  종료 코드 " << code << std::endl;
   }
 
+  state.Stop();   // 접속을 닫기 전에 상태 스레드를 멈춘다 (닫힌 접속을 읽지 않게)
   close(srv);
   unlink(g_socket_path.c_str());
   fr5::RobotSession::UseShared(nullptr);

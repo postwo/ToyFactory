@@ -57,3 +57,49 @@ class GripperReader:
         if not 0.0 <= position <= 100.0:
             raise ReadError(f"{call} 범위 밖: {position}")
         return position
+
+
+# ── fr5_server 의 상태 발행에서 읽기 (기본, server_source.py) ──
+# 2026-12-03: FR5 접속은 fr5_server 하나가 쥐므로 브리지는 서버가 흘려보내는 값을 받는다.
+
+STALE_S = 0.5   # 이보다 오래된 값은 보내지 않는다 (서버가 끝났거나 접속을 빌려 감 → Unity 는 마지막 자세에 멈추고 끊김 경고)
+
+
+def _fresh(source, stale_s, clock):
+    sample, received = source.latest()
+    if sample is None:
+        raise ReadError("fr5_server 상태를 아직 받지 못함 (서버가 꺼져 있거나 다른 도구가 접속을 빌려 감)")
+    age = clock() - received
+    if age > stale_s:
+        raise ReadError(f"fr5_server 상태가 {age:.1f} 초째 오지 않음 (서버가 끝났거나 다른 도구가 접속을 빌려 감)")
+    return sample
+
+
+class ServerJointReader:
+    """관절 6개의 각도를 라디안으로 읽는다."""
+
+    def __init__(self, source, stale_s=STALE_S, clock=None):
+        import time
+        self._source = source
+        self._stale_s = stale_s
+        self._clock = clock or time.monotonic
+
+    def read(self):
+        sample = _fresh(self._source, self._stale_s, self._clock)
+        return [math.radians(v) for v in sample["joints_deg"]]
+
+
+class ServerGripperReader:
+    """그리퍼 위치를 % 로 읽는다. 100 이 열림, 0 이 닫힘 (실시간 상태의 gripper_position)."""
+
+    def __init__(self, source, stale_s=STALE_S, clock=None):
+        import time
+        self._source = source
+        self._stale_s = stale_s
+        self._clock = clock or time.monotonic
+
+    def read(self):
+        position = _fresh(self._source, self._stale_s, self._clock)["gripper_pos"]
+        if not 0.0 <= position <= 100.0:
+            raise ReadError(f"gripper_position 범위 밖: {position}")
+        return position
