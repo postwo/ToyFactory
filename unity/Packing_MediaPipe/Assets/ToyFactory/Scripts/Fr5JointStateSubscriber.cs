@@ -139,15 +139,24 @@ namespace ToyFactory.Robot
                 ArticulationBody body = m_Joints[index];
                 if (body == null || Replaying)
                     continue;
-                ArticulationDrive drive = body.xDrive;
-                if (m_HasTarget[index] && body.jointPosition.dofCount > 0)
+                float target = deg * Sign(index) + Offset(index);
+                if (!m_HasTarget[index])
                 {
-                    applied.PreviousTargetDeg[index] = drive.target;
-                    applied.ActualDeg[index] = body.jointPosition[0] * Mathf.Rad2Deg;
+                    // 첫 실물 값은 돌려서 가지 않고 바로 옮긴다. 시작 자세에서 멀면 가는 길에 주변 물체에 걸린다.
+                    new ArticulationArmJoint(body).Snap(target);
                 }
-                drive.target = deg * Sign(index) + Offset(index);
-                body.xDrive = drive;
-                applied.NextTargetDeg[index] = drive.target;
+                else
+                {
+                    ArticulationDrive drive = body.xDrive;
+                    if (body.jointPosition.dofCount > 0)
+                    {
+                        applied.PreviousTargetDeg[index] = drive.target;
+                        applied.ActualDeg[index] = body.jointPosition[0] * Mathf.Rad2Deg;
+                    }
+                    drive.target = target;
+                    body.xDrive = drive;
+                }
+                applied.NextTargetDeg[index] = target;
                 m_HasTarget[index] = true;
             }
 
