@@ -629,6 +629,31 @@ def _aspect_pick(item: str, photo_a: str, photo_b: str) -> int | None:
     return {("plain", "pattern"): 0, ("pattern", "plain"): 1}.get(pair)
 
 
+FACE_REVIEW_DEG = 15.0   # 앞 테두리가 이만큼 넘게 틀어진 확인 사진은 정면 판단에 쓰지 않고, 그만큼 돌려 한 번 더 찍는다
+
+
+def look(item: str, x: float, y: float, rz: float | None) -> tuple[float, float | None, str, str]:
+    """확인 자세에서 찍고 정면 판단 → (rz, 앞 테두리 차이, 사진, 판단).
+    2026-12-04 사용자 결정: 스타푸르트 rz -19.3 은 민무늬 면이 앞인데 재료가 손가락과 29.7° 틀어져 별 모서리가 옆으로 보여
+    무늬로 판단되었고, 다른 쪽(무늬)과 함께 (pattern, pattern) 으로 멈췄다. 앞 테두리 차이가 FACE_REVIEW_DEG 를 넘으면
+    그만큼 돌린 자세에서 다시 찍어 그 사진으로 판단한다. 돌린 자세에 닿지 않으면 처음 사진의 판단을 그대로 쓴다."""
+    rz, off, photo = orient(item, x, y, rz)
+    verdict = face(item, photo, rz)
+    if off is not None and abs(off) > FACE_REVIEW_DEG:
+        print(f"  앞 테두리가 {off:+.1f}° 틀어져 정면 판단을 믿지 않습니다 → rz {wrap(rz + off):.1f} 에서 다시 확인")
+        try:
+            rz2, off2, photo2 = orient(item, x, y, rz + off)
+        except Stop as e:
+            if e.code != "UNREACHABLE":
+                raise
+            print(f"  rz {wrap(rz + off):.1f} 에 닿지 않음 → 처음 판단({verdict})을 씁니다")
+            return rz, off, photo, verdict
+        runlog.vision("face", "review", detail={"from_rz": round(rz, 2), "edge_off": round(off, 1), "to_rz": round(rz2, 2)})
+        rz, off, photo = rz2, off2, photo2
+        verdict = face(item, photo, rz)
+    return rz, off, photo, verdict
+
+
 def face(item: str, photo: str, rz: float) -> str:
     verdict, feat = FC.classify(photo, item)
     print(f"  정면 판단 (rz {rz:.1f}): {verdict}  {feat}")
@@ -684,16 +709,16 @@ def pick_flat(item: str) -> None:
     cx, cy = (float(v) for v in child_result(code, out, f"{item} 위치 찾기", "VISION_NOT_FOUND")["xy"])
     # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
     #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
-    rz_a, off_a, photo_a = orient(item, cx, cy, None)
     photo_b = None
     if item not in FC.RULE_ITEMS:
+        rz_a, off_a, photo_a = orient(item, cx, cy, None)
         # 정면 판단 기준이 아직 없는 재료 (납작한 재료는 2026-12-01 모두 기준이 생겼다): orient_check 첫 판단을 따른다.
         # 2026-11-29 사용자: 일단 해 보고 틀리면 그 재료의 확인 사진을 모아 기준을 만든다.
         print(f"  {item}: 정면 판단 기준이 아직 없어 orient_check 첫 판단(rz {rz_a:.1f})을 따릅니다")
         runlog.vision("face", "no_rule", cause_code="FACE_NO_RULE", detail={"grip_rz": round(rz_a, 2), "photo": photo_a})
         v_a, v_b, rz_b, off_b = "plain", "pattern", None, None
     else:
-        v_a = face(item, photo_a, rz_a)
+        rz_a, off_a, photo_a, v_a = look(item, cx, cy, None)
         v_b, rz_b, off_b, photo_b = None, None, None, None
         if v_a == "plain" and SKIP_CROSS_CHECK:
             # 규칙이 있는 재료는 face_check 가 두 특징이 같은 답일 때만 plain 을 낸다. 첫 자세가 plain 이면 90° 확인을 생략한다
@@ -703,7 +728,7 @@ def pick_flat(item: str) -> None:
             v_b = "pattern"
     for cand in ([] if v_b else sorted((wrap(rz_a + 90.0), wrap(rz_a - 90.0)), key=lambda r: abs(wrap(r - BASE_RZ)))):
         try:
-            rz_b, off_b, photo_b = orient(item, cx, cy, cand)
+            rz_b, off_b, photo_b, v_b = look(item, cx, cy, cand)
         except Stop as e:
             # 닿지 않아 움직이지 않았을 때만 반대쪽으로 간다. 비상정지(MOTION_STOPPED) 등은 그대로 멈춘다
             # (전에는 어떤 실패든 반대쪽으로 다시 움직이려 했고, 원인 코드도 ORIENT_FAILED 로 바뀌었다).
@@ -711,7 +736,6 @@ def pick_flat(item: str) -> None:
                 raise
             print(f"  rz {cand:.1f} 확인 자세에 닿지 않음 → 반대쪽 90° 로")
             continue
-        v_b = face(item, photo_b, rz_b)
         break
     if v_b is None:
         raise Stop(f"{item}: 90° 돌린 확인 자세에 갈 수 없습니다.", "ORIENT_FAILED")
