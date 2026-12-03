@@ -1,0 +1,6 @@
+.view-modes { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; overflow: hidden; }
+.view-modes button { font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; padding: 5px 12px; color: var(--ink-3); cursor: pointer; white-space: nowrap; }
+.view-modes button + button { border-left: 1px solid var(--rule); }
+.view-modes button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.view-modes button:disabled { opacity: .45; cursor: not-allowed; }
+.view-modes button:focus-visible { outline: 2px solid var(--manual); outline-offset: -2px; }

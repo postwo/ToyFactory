@@ -4,12 +4,18 @@
 @keyframes p-rot { to { transform: rotate(360deg); } }
 
 /* ===== 상단 바 ===== */
-.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 24px; padding: 10px 16px; }
+.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 24px; padding: 10px 16px; }
 .brand { min-width: 0; }
 .brand h1 { margin: 0; font-size: 21px; font-weight: 700; }
 .subtitle { font-size: 13px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-demo { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 3px; background: var(--strong-bg); color: var(--strong-fg); }
 .runinfo { display: flex; gap: 24px; }
+/* [임시] 키트박스 자세 버튼: 이름과 경과 시간 사이, 가운데 쯤 */
+.topbar-mid { margin-right: clamp(0px, 8vw, 220px); }
+.temp-kitbox { min-width: 220px; min-height: 58px; padding: 0 18px; border-radius: var(--radius); border: 2px solid var(--strong-bg); background: var(--sheet); color: var(--ink); font: inherit; font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+.temp-kitbox small { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
+.temp-kitbox:disabled { opacity: .45; cursor: not-allowed; }
+.temp-kitbox:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .ri { display: flex; flex-direction: column; line-height: 1.1; }
 .ri-l { font-size: 12px; color: var(--ink-3); }
 .ri-v { font-size: 26px; font-weight: 600; }
@@ -36,6 +42,7 @@
 }
 @media (max-width: 1100px) {
   .topbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .topbar-mid { margin-right: 0; }
 }
 
 /* ===== 알림 (요청 결과 · 정지 확인) ===== */
@@ -43,15 +50,15 @@
 .p-notices li { padding: 8px 14px; font-size: 14px; font-weight: 600; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); }
 .p-notices li.alert { border: 2px solid var(--danger); background: var(--danger-bg); color: var(--danger); }
 
-/* ===== 12단계 진행 ===== */
-.progress { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
-.pstep { border: 1px solid var(--rule); border-radius: var(--radius); padding: 8px 7px 6px; min-height: 62px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.pstep .n { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
-.pstep .nm { font-size: 14px; font-weight: 600; line-height: 1.2; }
-.pstep .ow { font-size: 11px; color: var(--ink-3); margin-top: auto; }
+/* ===== 단계 진행 ===== */
+.progress { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; }
+.pstep { border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 10px 8px; min-height: 76px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pstep .n { font-family: var(--mono); font-size: 14px; color: var(--ink-3); }
+.pstep .nm { font-size: 17px; font-weight: 600; line-height: 1.2; }
+.pstep .ow { font-size: 13px; color: var(--ink-3); margin-top: auto; }
 .pstep.done { opacity: .45; }
 .pstep.done .n::after { content: " ✓"; }
-.pstep.cur { border: 2px solid var(--accent); background: var(--accent-bg); padding: 7px 6px 5px; }
+.pstep.cur { border: 2px solid var(--accent); background: var(--accent-bg); padding: 9px 9px 7px; }
 .pstep.cur .nm { font-weight: 700; }
 .pstep.cur .n, .pstep.cur .ow { color: var(--accent); }
 .pstep.cur.run .n::after { content: " ▶"; }
@@ -61,8 +68,8 @@
 .pstep.cur.fail .n, .pstep.cur.fail .ow, .pstep.cur.alarm .n, .pstep.cur.alarm .ow { color: var(--danger); }
 .pstep.cur.fail .n::after { content: " !"; }
 .pstep.cur.alarm .n::after { content: " ■"; }
-@media (max-width: 1500px) { .pstep .nm { font-size: 12.5px; } }
-@media (max-width: 900px) { .progress { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1500px) { .pstep .nm { font-size: 15px; } }
+@media (max-width: 900px) { .progress { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 /* ===== 작업자 조치 알림 (필요할 때만 한 줄) ===== */
 .notice { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--rule); background: var(--sheet); }

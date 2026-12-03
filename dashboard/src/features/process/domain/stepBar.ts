@@ -1,5 +1,5 @@
 import type { ProcessState } from './processState';
-import { STEPS, type ProcessStep } from './steps';
+import { BAR_STEP_NOS, stepOf, type ProcessStep } from './steps';
 
 export type StepStatus = 'done' | 'current' | 'todo';
 
@@ -22,13 +22,15 @@ function currentTone(state: ProcessState): StepTone {
   return state.issue ? 'fail' : 'owner';
 }
 
-/** 진행 바 12칸. 대기 중이면 모두 남은 단계, 완료면 모두 끝난 단계입니다. */
+/** 진행 바 카드. 숨긴 단계를 하는 중이면 바로 앞 카드를 현재로 표시합니다. 대기 중이면 모두 남은 단계, 완료면 모두 끝난 단계입니다. */
 export function stepCells(state: ProcessState): StepCell[] {
   const tone = currentTone(state);
-  return STEPS.map((step) => {
+  const now = state.step;
+  const shown = now === null ? undefined : BAR_STEP_NOS.filter((no) => no <= now).at(-1);
+  return BAR_STEP_NOS.map(stepOf).map((step) => {
     const status: StepStatus = state.mode === 'DONE' ? 'done'
-      : state.step === null || step.no > state.step ? 'todo'
-        : step.no < state.step ? 'done' : 'current';
+      : shown === undefined || step.no > shown ? 'todo'
+        : step.no < shown ? 'done' : 'current';
     return { step, status, tone: status === 'current' ? tone : 'owner' };
   });
 }

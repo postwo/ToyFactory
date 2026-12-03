@@ -1,5 +1,5 @@
 import { loadConfig, type AppConfig, type VideoConfig } from '../config/env';
-import { CameraControl, CompressedImageParser, VideoFeed, type RobotCamera } from '../features/live';
+import { CameraControl, CompressedImageParser, VideoFeed, ViewModeControl, type RobotCamera } from '../features/live';
 import { AiServerClient, LlmService } from '../features/llm';
 import { BrowserMicrophone, createSpeaker, OrderClient, ProcessRobotControl, VoiceAiClient, VoiceService } from '../features/voice';
 import { browserTimers } from '../shared/rosbridge';
@@ -61,7 +61,8 @@ export class AppServices {
   private createCamera(id: string, title: string, settings: VideoConfig): RobotCamera {
     const feed = new VideoFeed(settings, this.rosbridge, new CompressedImageParser());
     feed.start();
-    return { id, title, feed };
+    // 모드 버튼은 인식 화면을 내보내는 FR5 칸에만 둡니다.
+    return id === 'fr5' && settings.enabled ? { id, title, feed, modes: new ViewModeControl(this.rosbridge) } : { id, title, feed };
   }
 
   dispose(): void {
@@ -71,7 +72,10 @@ export class AppServices {
     this.process.dispose();
     this.unityVideo.dispose();
     this.unityCamera.dispose();
-    this.robotCameras.forEach((camera) => camera.feed.dispose());
+    this.robotCameras.forEach((camera) => {
+      camera.modes?.dispose();
+      camera.feed.dispose();
+    });
     this.rosbridge.stop();
     this.palette.dispose();
   }

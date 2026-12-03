@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { LiveView } from '../features/live';
 import { LlmView } from '../features/llm';
-import { DiagnosticPanels, DriveMetrics, OrderSide, ProcessHeader, ProcessNotices, ProcessOverview } from '../features/process';
+import { DiagnosticPanels, /* DriveMetrics, */ OrderSide, ProcessHeader, ProcessNotices, ProcessOverview } from '../features/process';
 import { VoiceView } from '../features/voice';
 import { HashRoute, type Tab } from './HashRoute';
 import { ConnectionSummary } from './layout/ConnectionSummary';
@@ -25,7 +25,9 @@ export function App() {
       </header>
       <ProcessNotices />
       <LiveView
-        hidden={tab !== 'live'} top={<ProcessOverview />} side={<OrderSide />} beside={<DriveMetrics />}
+        hidden={tab !== 'live'} top={<ProcessOverview />} side={<OrderSide />}
+        // 주행·인식 지표는 추후 작업이라 뺐습니다. 되살리려면 아래 줄과 위의 import 주석을 풉니다.
+        // beside={<DriveMetrics />}
         details={<DiagnosticPanels />}
       />
       <VoiceView hidden={tab !== 'voice'} />

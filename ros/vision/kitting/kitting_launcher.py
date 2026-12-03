@@ -61,6 +61,7 @@ STATE_TOPIC = "/state_event"
 ESTOP_TOPIC = "/emergency_stop"   # 메인 서버가 발행 (래치). 받는 쪽 처리는 estop.py
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
 CYCLE1_ARGS = ["--card", "--no-wait"]
+GOTO_KITBOX = "GOTO_KITBOX"  # [임시] 대시보드 머리줄 버튼: 팔을 scan_kitbox_r 로 (goto_kitbox.py)
 STOP_WAIT_S = 60.0            # 실행기를 끌 때 키팅이 정리를 마치기를 기다리는 최대 시간
 TAIL_POLL_S = 0.1
 PR_SET_PDEATHSIG = 1          # linux/prctl.h
@@ -136,7 +137,8 @@ class KittingLauncher:
         return [sys.executable, str(HERE / "kitting_skewer.py"), *([] if self._confirm else ["--plan-only"]), *self._extra]
 
     def command(self, text: str) -> None:
-        if text.strip() != "START":
+        text = text.strip()
+        if text not in ("START", GOTO_KITBOX):
             return               # 정지·재개는 도는 중인 run_kitting.py 가 직접 받는다
         if self.busy:
             self._say("[실행기] 키팅이 이미 도는 중이라 시작 명령을 무시합니다.")
@@ -146,8 +148,11 @@ class KittingLauncher:
             self._notify({"code": "RUN_STOPPED", "reason": "비상정지가 걸려 있어 시작하지 않음 (리셋 후 다시 시작)",
                           "stop_code": "ESTOP_ACTIVE"})
             return
-        args = self._pipeline_args() if self._with_skewer else self._kitting_args()
-        self._say(f"[실행기] 시작 명령을 받았습니다 → {' '.join(args[1:])}")
+        if text == GOTO_KITBOX:
+            args = [sys.executable, str(HERE / "goto_kitbox.py"), *(["--confirm-motion"] if self._confirm else [])]
+        else:
+            args = self._pipeline_args() if self._with_skewer else self._kitting_args()
+        self._say(f"[실행기] {'시작' if text == 'START' else '키트박스 자세 이동'} 명령을 받았습니다 → {' '.join(args[1:])}")
         self._child = self._spawn(args)
 
     def shutdown(self, wait_s: float = STOP_WAIT_S, sleep: Callable[[float], None] = time.sleep,

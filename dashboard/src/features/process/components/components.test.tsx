@@ -44,12 +44,12 @@ describe('stepCells', () => {
     stepCells(stateAfter(...codes)).map((cell) => cell.status[0]).join('');
 
   it('대기는 모두 남은 단계, 완료는 모두 끝난 단계', () => {
-    expect(summary()).toBe('t'.repeat(12));
-    expect(summary('OPERATOR_START', 'DONE')).toBe('d'.repeat(12));
+    expect(summary()).toBe('t'.repeat(10));
+    expect(summary('OPERATOR_START', 'DONE')).toBe('d'.repeat(10));
   });
 
   it('현재 단계 앞은 끝난 단계', () => {
-    expect(summary('OPERATOR_START', 'DRIVING')).toBe('dddddc' + 't'.repeat(6));
+    expect(summary('OPERATOR_START', 'DRIVING')).toBe('ddddc' + 't'.repeat(5));
   });
 
   it.each([
@@ -132,10 +132,10 @@ describe('StateBanner · TaskCard · StepBar', () => {
     expect(renderToStaticMarkup(<TaskCard task={task} command={{ kind: 'idle' }} onCommand={noop} />)).not.toContain('<button');
   });
 
-  it('진행 바는 12칸이고 현재 단계를 표시한다', () => {
+  it('진행 바는 10칸이고 현재 단계를 표시한다', () => {
     const html = renderToStaticMarkup(<StepBar cells={stepCells(stateAfter('OPERATOR_START', 'DRIVING'))} />);
 
-    expect(html.match(/<li/g)).toHaveLength(12);
+    expect(html.match(/<li/g)).toHaveLength(10);
     expect(html.match(/aria-current="step"/g)).toHaveLength(1);
   });
 });
