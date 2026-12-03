@@ -86,8 +86,14 @@ class ServerStateSource:
             return self._latest, self._received
 
     def _say(self, level, text):
-        if self._log is not None:
-            getattr(self._log, level)(text)
+        if self._log is None:
+            return
+        # rclpy 로거는 같은 줄에서 심각도가 바뀌면 ValueError 를 낸다. 심각도마다 부르는 줄을 나눈다.
+        # (2026-12-04: "붙었습니다"(info) 뒤 "끊겼습니다"(warn) 에서 수신 스레드가 죽어 서버를 다시 켜도 트윈이 멈춰 있었다)
+        if level == "info":
+            self._log.info(text)
+        else:
+            self._log.warn(text)
 
     def _run(self):
         waiting_logged = False
