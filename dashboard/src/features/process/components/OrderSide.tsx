@@ -13,7 +13,7 @@ import { useProcessServices } from './ProcessContext';
 import { StepBar } from './StepBar';
 import './process.css';
 
-/** 실시간 관제 맨 위: 12단계 진행과 작업자 조치 알림 */
+/** 실시간 관제 맨 위: 단계 진행과 작업자 조치 알림 */
 export function ProcessOverview() {
   const { store, liveStore, commander } = useProcessServices();
   const { process } = useStore(store.snapshot);

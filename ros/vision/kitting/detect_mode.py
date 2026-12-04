@@ -49,8 +49,7 @@ class Detector:
 
 
 def draw(color: np.ndarray, found: list, header: str, font, size=(1152, 648)) -> np.ndarray:
-    """상자, 이름표, 키트박스 영역(흰 선)을 그려 size 로 줄인 BGR 화면."""
-    from box_roi import BoxRoi
+    """상자와 이름표를 그려 size 로 줄인 BGR 화면. 인식 영역(BOX_ROI)은 선으로 그리지 않는다."""
     from live_detect import draw_labeled_box
     img = Image.fromarray(cv2.cvtColor(color, cv2.COLOR_BGR2RGB))
     d = ImageDraw.Draw(img)
@@ -59,9 +58,6 @@ def draw(color: np.ndarray, found: list, header: str, font, size=(1152, 648)) ->
                          f"{f['fruit']} {f['conf']:.2f} [{f['status']}] 색:{f['color']}", font)
     d.text((20, 14), header, fill=(255, 255, 255), font=font, stroke_width=3, stroke_fill=(0, 0, 0))
     shown = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
-    h, w = shown.shape[:2]
-    roi = BoxRoi.parse(BOX_ROI)
-    cv2.polylines(shown, [roi.pixels(w, h).astype(np.int32)], True, (255, 255, 255), 2)
     return cv2.resize(shown, size, interpolation=cv2.INTER_AREA)
 
 

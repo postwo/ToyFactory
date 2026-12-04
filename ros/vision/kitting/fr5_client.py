@@ -97,9 +97,18 @@ def server_socket() -> str | None:
     return p if server_alive(p) and os.path.exists(p) else None
 
 
+def with_rotate_vel(args: list[str], env: dict) -> list[str]:
+    """저장 자세로 가는 관절 이동(pose_tool goto)에만 FR5_ROTATE_VEL [%] 을 쓴다. 비우면 FR5_MOTION_VEL 그대로."""
+    vel = str(env.get("FR5_ROTATE_VEL", "")).strip()
+    if not vel or list(args[:2]) != ["pose_tool", "goto"] or any(a.startswith("--vel=") for a in args):
+        return list(args)
+    return [*args, f"--vel={vel}"]
+
+
 def run(args: list[str], env: dict | None = None, timeout: float | None = None) -> Result:
     """도구 실행. args[0] = 도구 이름 (예: ["nudge_tool", "to", "--ax=..."]). env 는 subprocess 에 줄 환경 전체.
     서버에 있는 도구는 서버로 보낸다 (없으면 켠다. 켜지 못하면 실행하지 않고 실패). 그 밖의 도구는 따로 실행한다."""
+    args = with_rotate_vel(args, env if env is not None else dict(os.environ))
     if args[0] in SERVER_TOOLS and not disabled():
         for attempt in range(2):
             ok, why = ensure_server()

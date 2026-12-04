@@ -456,7 +456,7 @@ def main() -> None:
             print(f"hover 에서 멈춤. 이어서 잡으려면: tray_pick_tool grasp --x={xy[0]:.1f} --y={xy[1]:.1f} --grasp-z={gz} "
                   f"--yaw={grip_yaw:.2f} --confirm-motion")
             return
-        out = run_tool(["tray_pick_tool", "grasp", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--grasp-z={gz}"] + yaw_arg,
+        out = run_tool(["tray_pick_tool", "grasp", f"--x={xy[0]:.1f}", f"--y={xy[1]:.1f}", f"--grasp-z={gz}"] + yaw_arg + arm.work_vel_args(),
                        "집기", True, "grasp")
         log["steps"].append({"step": "grasp", "xy": xy.round(1).tolist(), "grasp_z": gz, "yaw": round(grip_yaw, 1)})
         log["result"] = "success" if "집기 성공" in out else "unknown"

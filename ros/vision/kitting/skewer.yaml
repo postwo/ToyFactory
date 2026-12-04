@@ -1,6 +1,6 @@
 # 키팅 -> LIMO -> 꼬치 -> 복귀 (kitting_skewer.py) 설정. 환경 변수: SKEWER_CONFIG(이 파일 대신 쓸 경로), GLR_STATE_DOMAIN(서버 도메인)
 domain: 1                        # 중앙서버·대시보드가 보는 ROS 도메인
-travel_vel: 20                   # 자세 사이 이동 속도 [%]
+travel_vel: 40                   # 자세 사이 이동 속도 [%]
 routes:                          # 가르친 자세 이름. 지나는 순서대로
   leave_kitbox: [via_wall_kitbox, via_wall_assemble]   # scan_kitbox_r 에서 조립 쪽으로 (run_kitting.WALL_ROUTE 의 반대, 실물 확인 전)
   retreat: [via_wall_assemble]                         # 꼬치 뒤 LIMO 길 밖으로

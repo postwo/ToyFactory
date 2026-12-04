@@ -15,13 +15,13 @@ export const STATE_NAMES: Readonly<Record<OrderState, string>> = {
 
 const SKILL_NAMES: Readonly<Record<string, string>> = {
   wait_arrival: 'LIMO 도착 대기', detect_box: '박스 찾기', open_lid: '뚜껑 열기', scan: '과일 찾기', pick: '과일 집기',
-  reinspect: '다시 확인', insert_skewer: '꼬챙이에 꽂기', close_lid: '뚜껑 닫기', release: 'LIMO 보내기',
+  reinspect: '다시 확인', insert_skewer: '조립', close_lid: '뚜껑 닫기', release: 'LIMO 보내기',
 };
 
 /** 말로 할 때의 표현 */
 const SKILL_DOING: Readonly<Record<string, string>> = {
   wait_arrival: 'LIMO가 오기를 기다리는', detect_box: '박스를 찾는', open_lid: '뚜껑을 여는', scan: '과일을 찾는', pick: '과일을 집는',
-  reinspect: '과일을 다시 확인하는', insert_skewer: '꼬챙이에 꽂는', close_lid: '뚜껑을 닫는', release: 'LIMO를 보내는',
+  reinspect: '과일을 다시 확인하는', insert_skewer: '조립하는', close_lid: '뚜껑을 닫는', release: 'LIMO를 보내는',
 };
 
 export const skillName = (skill: string | null): string => (skill ? SKILL_NAMES[skill] ?? skill : '');

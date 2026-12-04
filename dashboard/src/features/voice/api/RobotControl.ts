@@ -1,5 +1,6 @@
 /** 화면의 제어 버튼과 같은 길로 명령을 보냅니다. 음성 전용의 다른 길은 두지 않습니다. */
-import { describeProcess, type ProcessServices } from '../../process';
+import { CARD_CATALOG, describeProcess, findCard, type ProcessServices } from '../../process';
+import type { CardLine } from '../domain/types';
 
 export type MotionCommand = 'START' | 'PAUSE' | 'RESUME';
 
@@ -12,10 +13,12 @@ export interface RobotControl {
   send(command: MotionCommand): boolean;
   /** 화면 상태 띠에 보이는 공정 상태 */
   summary(): string;
+  /** 시작한 뒤 읽은 카드에서 지금 꼬챙이에 꽂을 순서. 아직 카드를 읽지 않았으면 null */
+  cardLine(): CardLine | null;
 }
 
 export class ProcessRobotControl implements RobotControl {
-  constructor(private readonly process: Pick<ProcessServices, 'safety' | 'commander' | 'store'>) {}
+  constructor(private readonly process: Pick<ProcessServices, 'safety' | 'commander' | 'store' | 'card'>) {}
 
   async emergencyStop(): Promise<string> {
     await this.process.safety.stop();
@@ -29,6 +32,14 @@ export class ProcessRobotControl implements RobotControl {
 
   summary(): string {
     return describeProcess(this.process.store.snapshot.getSnapshot().process).banner.title;
+  }
+
+  cardLine(): CardLine | null {
+    const id = this.process.card.cardId.getSnapshot();
+    const card = id === null ? null : findCard(CARD_CATALOG, id);
+    if (!card) return null;
+    const { round } = this.process.store.snapshot.getSnapshot().process;
+    return { card: card.number, round, fruits: card.lines[round - 1]!.fruits };
   }
 
   send(command: MotionCommand): boolean {

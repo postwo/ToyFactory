@@ -33,18 +33,19 @@ VOXEL = 0.0008    # 격자 간격 (0.8mm)
 TEX = 512         # 텍스처 한 변 픽셀
 
 # 이름: (사진 파일, 종류, 반두께 m, 사진 회전 각도(도) 또는 "auto")
-# 반두께 = 그리퍼가 집는 폭/2. 둥근 것(dome) 30mm, 그 외(flat) 25mm
+# 반두께 = 그리퍼가 집는 폭/2. 2026-12-04 실물 두께: 분홍딸기 34, 딸기 33, 블루베리 34, 용과(cracker) 26, 레몬 26,
+# 포도 31, 오렌지 26, 파인애플 26, 키위 26, 스타프루트 25 mm
 SPECS = {
     "starfruit":       ("starfruit.png",           "flat", 0.0125, 0),
-    "blueberry":       ("blueberry.png",      "dome", 0.0150, 0),
-    "pineapple":       ("pineapple.png",      "flat", 0.0125, 0),
-    "strawberry":      ("strawberry.png", "dome", 0.0150, 0),
-    "lemon":           ("lemon.png",          "flat", 0.0125, 0),
-    "grape":           ("grape.png",    "dome", 0.0150, 0),
-    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0150, 0),
-    "kiwi":            ("kiwi.png",           "flat", 0.0125, 0),
-    "cracker":         ("cracker.png",        "flat", 0.0125, 0),
-    "orange":          ("orange.png",         "flat", 0.0125, 0),
+    "blueberry":       ("blueberry.png",      "dome", 0.0170, 0),
+    "pineapple":       ("pineapple.png",      "flat", 0.0130, 0),
+    "strawberry":      ("strawberry.png", "dome", 0.0165, 0),
+    "lemon":           ("lemon.png",          "flat", 0.0130, 0),
+    "grape":           ("grape.png",    "dome", 0.0155, 0),
+    "pink_strawberry": ("pink_strawberry.png", "dome", 0.0170, 0),
+    "kiwi":            ("kiwi.png",           "flat", 0.0130, 0),
+    "cracker":         ("cracker.png",        "flat", 0.0130, 0),
+    "orange":          ("orange.png",         "flat", 0.0130, 0),
 }
 
 

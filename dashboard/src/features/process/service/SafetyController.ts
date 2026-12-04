@@ -56,7 +56,11 @@ export class SafetyController {
     const request = this.latest;
     try {
       const { estop } = await this.server.status();
-      if (estop && request === this.latest) this.process.record('ESTOP_BUTTON');
+      if (request !== this.latest) return;
+      const shown = this.process.snapshot.getSnapshot().process.mode === 'ESTOP';
+      if (estop && !shown) this.process.record('ESTOP_BUTTON');
+      // 새로고침으로 되살린 비상 정지 화면인데 그 사이 서버에서 풀렸으면 서버를 따릅니다.
+      else if (!estop && shown) this.process.reset();
     } catch (error) {
       if (request === this.latest) this.status.set({ kind: 'unreachable', reason: HttpClient.describe(error) });
     }

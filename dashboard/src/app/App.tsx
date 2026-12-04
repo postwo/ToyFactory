@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { LiveView } from '../features/live';
 import { LlmView } from '../features/llm';
-import { DiagnosticPanels, DriveMetrics, OrderSide, ProcessHeader, ProcessNotices, ProcessOverview } from '../features/process';
-import { VoiceView } from '../features/voice';
+import { DiagnosticPanels, /* DriveMetrics, */ OrderSide, ProcessHeader, ProcessNotices, ProcessOverview } from '../features/process';
+// import { VoiceView } from '../features/voice';
 import { HashRoute, type Tab } from './HashRoute';
 import { ConnectionSummary } from './layout/ConnectionSummary';
 import { TabBar } from './layout/TabBar';
@@ -25,10 +25,13 @@ export function App() {
       </header>
       <ProcessNotices />
       <LiveView
-        hidden={tab !== 'live'} top={<ProcessOverview />} side={<OrderSide />} beside={<DriveMetrics />}
+        hidden={tab !== 'live'} top={<ProcessOverview />} side={<OrderSide />}
+        // 주행·인식 지표는 추후 작업이라 뺐습니다. 되살리려면 아래 줄과 위의 import 주석을 풉니다.
+        // beside={<DriveMetrics />}
         details={<DiagnosticPanels />}
       />
-      <VoiceView hidden={tab !== 'voice'} />
+      {/* 토톡 탭은 숨겼습니다. 되살리려면 아래 줄과 위의 import 주석을 풉니다. */}
+      {/* <VoiceView hidden={tab !== 'voice'} /> */}
       <LlmView hidden={tab !== 'llm'} />
     </div>
   );

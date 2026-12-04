@@ -19,6 +19,8 @@ export class Announcer {
     private readonly tailMs: number,
     private readonly mute: (muted: boolean) => void,
   ) {
+    // 되살린 지난 대화는 다시 읽지 않습니다.
+    this.lastId = store.getSnapshot().messages.at(-1)?.id ?? 0;
     store.subscribe(() => this.pickUp());
   }
 

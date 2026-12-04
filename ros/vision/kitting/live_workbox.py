@@ -45,6 +45,14 @@ sys.path.insert(0, str(HERE.parent))
 import workbox_vision as W  # noqa: E402
 
 WINDOW = "작업박스 재료 (q 종료, s 저장, 1 작업박스 2 키트박스 3 팀원 키트박스)"
+MODE_TOPIC = "/kitting/workbox_view/mode"               # 대시보드 -> 여기: "1" "2" "3" (키보드 1·2·3 과 같다)
+MODE_STATE_TOPIC = "/kitting/workbox_view/mode_state"   # 여기 -> 대시보드: 지금 모드, 1 초에 한 번과 바뀔 때
+
+
+def parse_mode(text: str) -> int | None:
+    """토픽으로 받은 모드 글자를 키 코드로. 1·2·3 이 아니면 None (q·s 같은 다른 키는 받지 않는다)."""
+    t = text.strip()
+    return ord(t) if t in ("1", "2", "3") else None
 STATUS_RGB = {"ok": (0, 200, 0), "unsure": (255, 200, 0), "uncertain": (255, 0, 0)}
 FONT_CANDIDATES = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                    "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf")
@@ -321,6 +329,17 @@ def main() -> None:
             msg.format = "jpeg"
             msg.data = encode_for_dashboard(img, a.publish_width, a.publish_quality)
             pub.publish(msg)
+    asked: list[int] = []                                        # 토픽으로 받은 모드 (키 코드). 화면 루프에서 키보드처럼 처리한다
+    mode_pub = None
+    if a.publish:
+        from std_msgs.msg import String
+        mode_pub = s.create_publisher(String, MODE_STATE_TOPIC, 1)
+
+        def on_mode(msg) -> None:
+            k = parse_mode(msg.data)
+            if k is not None:
+                asked.append(k)
+        s.create_subscription(String, MODE_TOPIC, on_mode, 1)
     state = {"entries": [], "corr": {}, "note": "", "outline": []}
     kitbox = a.kitbox or "kitbox" in a.pose                      # 키트박스 모드: 박스와 다섯 칸, 칸 안 재료 이름 (kitbox_view.py)
     every = a.every if a.every is not None else (KITBOX_EVERY_S if kitbox else 1.0)
@@ -418,7 +437,11 @@ def main() -> None:
             kl = KV2.KitboxLive(Tracker)               # 칸·빨간 선·YOLO 검출을 영상 흐름으로 따라간다 (TCP 에 의존하지 않는다)
         last_color, last_ver, overlay, shown, last_print, head, last_ok = None, -1, None, None, 0.0, "", 0.0
         disp = []
+        mode_now, mode_sent = "2" if kitbox else "1", 0.0
         while True:
+            if mode_pub is not None and time.time() - mode_sent > 1.0:
+                mode_sent = time.time()
+                mode_pub.publish(String(data=mode_now))
             s.spin_once(0.03)
             if watch is not None and kl is not None and watch.changes != arm_changes:
                 arm_changes = watch.changes          # 팔이 그 자세를 떠났거나 돌아왔다: 따라가던 칸·맞춤 캐시를 버리고 처음부터 맞춘다
@@ -495,6 +518,11 @@ def main() -> None:
             key = cv2.waitKey(5) & 0xFF
             if key == ord("q"):
                 break
+            if key not in MODES and asked:                      # 대시보드 버튼: 마지막에 누른 것만
+                key = asked[-1]
+                asked.clear()
+            if key in MODES:
+                mode_now, mode_sent = chr(key), 0.0
             if key in MODES and not (MODES[key][1] == kitbox and MODES[key][2] == tcp and MODES[key][3] == pose and tag):
                 name, kitbox, tcp, pose = MODES[key]
                 det3 = key == ord("3")

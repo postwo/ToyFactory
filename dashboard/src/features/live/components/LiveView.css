@@ -17,6 +17,8 @@
 
 /* 카메라 2개 */
 .cams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* 전체 너비를 쓸 때는 영상 비율에 맞춰 높이도 키웁니다. */
+.cams.span2 .cam .vid { aspect-ratio: 16 / 9; }
 
 @media (max-width: 1200px) {
   .rt-grid { grid-template-columns: minmax(0, 1fr); }

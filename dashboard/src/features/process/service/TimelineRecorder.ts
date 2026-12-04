@@ -1,3 +1,4 @@
+import type { SessionSaved } from '../../../shared/lib/SessionSaved';
 import { Store } from '../../../shared/lib/Store';
 import { recordTimeline, type TimelineRecord } from '../domain/timeline';
 import type { ProcessStore } from './ProcessStore';
@@ -7,11 +8,15 @@ import type { ProcessStore } from './ProcessStore';
  * 상태 전이 로그는 개수 제한이 있어, 긴 실행의 앞부분이 사라지지 않게 따로 보관합니다.
  */
 export class TimelineRecorder {
-  readonly record = new Store<TimelineRecord | null>(null);
+  readonly record: Store<TimelineRecord | null>;
 
   private unsubscribe: (() => void) | null = null;
 
-  constructor(private readonly store: ProcessStore) {}
+  constructor(private readonly store: ProcessStore, saved?: SessionSaved<TimelineRecord | null>) {
+    const valid = (v: unknown) => Array.isArray((v as Partial<TimelineRecord> | null)?.segments);
+    this.record = new Store<TimelineRecord | null>(saved?.load(valid) ?? null);
+    if (saved) this.record.subscribe(() => saved.save(this.record.getSnapshot()));
+  }
 
   start(): void {
     if (this.unsubscribe) return;

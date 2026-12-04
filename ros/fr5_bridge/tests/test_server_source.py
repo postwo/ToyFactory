@@ -1,4 +1,5 @@
 """fr5_server 상태 소켓 받기 시험 (ROS·로봇 없이): python3 -m unittest discover -s tests"""
+import pytest
 import math
 import os
 import socket
@@ -181,3 +182,12 @@ class SourceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_rclpy_logger_accepts_both_levels():
+    """rclpy 로거는 같은 호출 줄에서 심각도가 바뀌면 예외를 낸다. 붙음(info) -> 끊김(warn) 이 모두 지나가야 한다."""
+    rclpy_logging = pytest.importorskip("rclpy.logging")
+    source = ServerStateSource(path="/nonexistent", log=rclpy_logging.get_logger("test_state_source"))
+    source._say("info", "붙었습니다")
+    source._say("warn", "끊겼습니다")
+    source._say("info", "다시 붙었습니다")

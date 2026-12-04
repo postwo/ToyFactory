@@ -44,6 +44,7 @@ import rods  # noqa: E402
 import state_event as SE  # noqa: E402  (대시보드 /state_event, 키팅과 같은 길)
 from robot import HOLDING, Robot, RobotStop  # noqa: E402
 from webcam_check import Webcam, shift_of  # noqa: E402
+import light_profile  # noqa: E402  (webcam_check 가 ros/vision 을 경로에 넣는다)
 
 YOLO_PYTHON = Path.home() / "venvs/yolo/bin/python"
 KEYS = {"a": (0.0, -1.0), "d": (0.0, 1.0), "w": (1.0, 0.0), "s": (-1.0, 0.0)}
@@ -138,11 +139,14 @@ def detect_fruit(name: str, tries: int = 5) -> dict:
 
 HOLE_TOP_REJECT_MM = 15.0    # 구멍 속 깊이를 잘못 읽으면 좌표가 100 mm 넘게 튄다 (12-03 포도). 그런 검출은 버리고 다시 찍는다
 
+HOLE_TOP_X_MAX_MM = 10.0     # 구멍 x 가 윗면 중심에서 이보다 멀면 오검출 (정상은 3~8 mm, 12-04 파인애플 오검출 13.4~13.7)
+
 
 def pick_detection(name: str, detections: list) -> dict:
     """그 이름이고 구멍 좌표가 있는 검출이 하나일 때만 준다 (화면과 같은 신뢰도 하한)."""
     mine = [r for r in detections if r["fruit"] == name and r["hole_xyz"] is not None and (r.get("yolo_conf") or 0.0) >= detect_mode.MIN_CONF
-            and ("xyz" not in r or math.dist(r["hole_xyz"][:2], r["xyz"][:2]) <= HOLE_TOP_REJECT_MM)]
+            and ("xyz" not in r or (math.dist(r["hole_xyz"][:2], r["xyz"][:2]) <= HOLE_TOP_REJECT_MM
+                                    and abs(r["hole_xyz"][0] - r["xyz"][0]) <= HOLE_TOP_X_MAX_MM))]
     if len(mine) != 1:
         raise RobotStop(f"{name} 을(를) 하나로 정하지 못했습니다 ({len(mine)}곳)")
     return mine[0]
@@ -275,7 +279,7 @@ class SkewerRun:
         du, dv = offset[0] - good["du_px"], offset[2] - self.webcam.tip[1] - good["dv_px"]
         print(f"  정답 화면과 차이: 좌우 {du:+.0f} px, 상하 {dv:+.0f} px (약 3 px = 1 mm)")
 
-    def _find_hole(self, target, ref: dict):
+    def _find_hole(self, target, ref: dict, wide_ok: bool = False):
         """밑구멍 (du, u, v). 검출이 깜빡일 수 있어 프레임을 늘려 가며 다시 본다 (12-03 레몬 186)."""
         white = ref.get("white", False)
         offset = self.webcam.hole_offset(near=target, white=white)
@@ -284,6 +288,10 @@ class SkewerRun:
                 break
             time.sleep(1.0)
             offset = self.webcam.hole_offset(count=count, near=target, white=white)
+        if offset is None and white and wide_ok:    # 좁은 창에서 다 실패한 흰 과일만, 막대에 닿기 전 높이에서 넓게 한 번 (12-03 용과 10 mm)
+            offset = self.webcam.hole_offset(count=15, near=target, white=True, wide=True)
+            if offset is not None:
+                print("  좁은 창에서 못 찾아 넓은 창에서 찾았습니다")
         return offset
 
     def _look_from_above(self, z: float, x: float, y: float, ref: dict, start, reference):
@@ -319,11 +327,12 @@ class SkewerRun:
         z_up, rpy, vel = self.insert["lift_to_shift_z"], self._rpy, self.speed["approach"]
         looked_above = False
         for left in (2, 1, 0):
-            offset = self._find_hole(target, ref)
+            wide_ok = z >= self.insert["measure_z"] - 0.5
+            offset = self._find_hole(target, ref, wide_ok)
             if offset is None and z > self.insert["photo_verify_z"] and not looked_above:
                 looked_above = True
                 x, y = self._look_from_above(z, x, y, ref, start, reference)
-                offset = self._find_hole(target, ref)
+                offset = self._find_hole(target, ref, wide_ok)
             if offset is None:
                 if z > self.insert["photo_verify_z"]:
                     raise DetectStop(f"{z} 에서 웹캠이 밑구멍을 못 찾았습니다. 사진 맞춤을 할 수 없어 멈춥니다")
@@ -359,7 +368,8 @@ class SkewerRun:
             raise RobotStop(f"이어서 꽂기는 z {self.insert['photo_verify_z']}~{self.insert['measure_z']} 에서만 합니다 (지금 {z:.1f})")
         if np.hypot(x - start[0], y - start[1]) > self.insert["photo_shift_max_mm"]:
             raise RobotStop("막대 위가 아닙니다. 이어서 꽂지 않습니다")
-        steps = [step for step in self.insert["photo_steps_z"] if step <= z + 0.5]
+        # measure_z 에서 이어 갈 때는 처음처럼 거기서 먼저 맞춘다 (내려간 뒤에 크게 옮기지 않게)
+        steps = None if z >= self.insert["measure_z"] - 0.5 else [step for step in self.insert["photo_steps_z"] if step <= z + 0.5]
         self._insert_by_photo(x, y, ref, start, self.webcam.frame(), steps)
 
     def _insert_by_photo(self, x: float, y: float, ref: dict, start, reference, steps=None) -> None:
@@ -382,6 +392,7 @@ class SkewerRun:
         if not verified:
             raise DetectStop(f"{self.insert['photo_verify_z']} 아래에서 구멍이 맞는지 확인하지 못했습니다 (과일은 잡고 있음)")
         x, y = self._refine(x, y, ref, reference)
+        x, y = self._light_shift(x, y, start, reference)
         confirm(f"z {self.target['release_z']} 까지 내려가 놓습니다")
         x, y = self._push_in(x, y, ref, reference)
         self._release(x, y)
@@ -401,6 +412,22 @@ class SkewerRun:
             return x, y
         self.robot.move(x, y, z_up, rpy, vel)
         x, y = float(x + step[0]), float(y + step[1])
+        self.robot.move(x, y, z_up, rpy, vel)
+        self._descend(x, y, z, reference)
+        return x, y
+
+    def _light_shift(self, x: float, y: float, start, reference):
+        """시간대(light_profile)별 과일 보정을 꽂기 직전에 더한다. 옆 이동은 막대 위 높이로 올라가서 한다."""
+        dx, dy = light_profile.get("insert_shift").get(self.fruit, (0.0, 0.0))
+        if not (dx or dy):
+            return x, y
+        if np.hypot(x + dx - start[0], y + dy - start[1]) > self.insert["photo_shift_max_mm"]:
+            print(f"  {light_profile.name()} 보정 x {dx:+.1f}, y {dy:+.1f} mm 는 이동 한도를 넘어 더하지 않습니다")
+            return x, y
+        z, z_up, rpy, vel = self.insert["photo_steps_z"][-1], self.insert["lift_to_shift_z"], self._rpy, self.speed["approach"]
+        print(f"  {light_profile.name()} 보정 x {dx:+.1f}, y {dy:+.1f} mm 를 더합니다")
+        self.robot.move(x, y, z_up, rpy, vel)
+        x, y = float(x + dx), float(y + dy)
         self.robot.move(x, y, z_up, rpy, vel)
         self._descend(x, y, z, reference)
         return x, y

@@ -1,7 +1,7 @@
 import { formatClock } from '../../../shared/lib/math';
 import type { OperatorCommand } from './events';
 import { elapsedSeconds, type ProcessState, type RunStop } from './processState';
-import { stepOf, type StepNo } from './steps';
+import { stepName, stepOf, type StepNo } from './steps';
 
 /* 공정 상태를 배너·할 일·제어 버튼의 문구로 바꿉니다. 문구는 목업을 따릅니다. */
 
@@ -50,11 +50,9 @@ const NO_TASK: TaskView = {
 const task = (title: string, detail: string, action: TaskAction | null = null): TaskView => ({ active: true, title, detail, action });
 
 const STEP_BANNERS: Partial<Readonly<Record<StepNo, { readonly title?: string; readonly voice: string }>>> = {
-  5: { title: '5. 패킹 — 뚜껑 덮고 틈·기울기 검사', voice: '박스를 포장하고 있습니다' },
+  5: { title: '패킹 — 뚜껑 덮고 틈·기울기 검사', voice: '박스를 포장하고 있습니다' },
   10: { voice: '꼬챙이에 꽂고 있습니다' },
 };
-
-const stepName = (step: StepNo): string => `${step}. ${stepOf(step).title}`;
 
 const gapText = (state: ProcessState): string => {
   const gap = state.measurements.gapMm;
@@ -135,7 +133,7 @@ function packRetry(state: ProcessState): ProcessView {
   const count = retry === undefined ? '' : ` · 재시도 ${retry}/${PACK_RETRY_LIMIT}`;
   return {
     banner: {
-      kind: 'warn', title: '5. 패킹 — 틈 기준 초과, 다시 덮는 중', code: `PACK_RETRY · ${gapText(state)}${count}`,
+      kind: 'warn', title: '패킹 — 틈 기준 초과, 다시 덮는 중', code: `PACK_RETRY · ${gapText(state)}${count}`,
       next: `자동으로 다시 덮고 재검사합니다. ${PACK_RETRY_LIMIT}번 실패하면 작업자 확인을 요청합니다.`, voice: '뚜껑을 다시 덮습니다',
     },
     task: {
@@ -164,7 +162,7 @@ function matchFail(state: ProcessState): ProcessView {
   const item = state.missingFruit ? `${state.missingFruit} 물품` : no === undefined ? '물품' : `${no}번 물품`;
   return {
     banner: {
-      kind: 'fail', title: `9. 물품 인식 — ${item}을 찾지 못함`, code: 'MATCH_FAIL · 꼬챙이 꽂기 보류',
+      kind: 'fail', title: `${stepName(9)} — ${item}을 찾지 못함`, code: 'MATCH_FAIL · 조립 보류',
       next: `${item}이 보이게 놓이면 다시 인식합니다.`, voice: '물품 하나가 인식되지 않습니다',
     },
     task: task(`${item}을 확인해 주세요`, '박스 안에서 다른 물품에 가려졌는지 보고, 없으면 보충해 주세요',

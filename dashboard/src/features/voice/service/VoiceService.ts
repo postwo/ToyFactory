@@ -1,4 +1,5 @@
 import type { VoiceConfig } from '../../../config/env';
+import { SessionSaved, type KeyValueStorage } from '../../../shared/lib/SessionSaved';
 import { Store } from '../../../shared/lib/Store';
 import { browserTimers, type Timers } from '../../../shared/rosbridge';
 import { HttpClient } from '../../llm/api/HttpClient';
@@ -8,8 +9,9 @@ import type { Information, Interpreter } from '../api/VoiceAiClient';
 import type { Orders } from '../api/OrderClient';
 import type { RobotControl } from '../api/RobotControl';
 import { parseCommand, type VoiceCommand } from '../domain/command';
-import { answerQuery, REFUSALS, refuse } from '../domain/answer';
+import { answerCard, answerQuery, NO_CARD, REFUSALS, refuse } from '../domain/answer';
 import { confirmation } from '../domain/confirm';
+import { wantsBrief } from '../domain/analysisReport';
 import { answerSchedule, answerWeather } from '../domain/daily';
 import { ASSISTANT_NAME, fruitList } from '../domain/labels';
 import { currentOrder } from '../domain/progress';
@@ -19,10 +21,12 @@ import { addressed } from '../domain/wake';
 import { AnalysisReporter, type RunSource } from './AnalysisReporter';
 import { Announcer } from './Announcer';
 import { ListeningSession } from './ListeningSession';
-import { VoiceLog, type Change, type VoiceState } from './VoiceState';
+import { VoiceLog, type Change, type Message, type VoiceState } from './VoiceState';
 
 const clock = () => new Date().toTimeString().slice(0, 8);
 const NO_RUNS: RunSource = { listRuns: async () => [], getRun: () => Promise.reject(new Error('없음')), analyzeRun: async () => undefined };
+/** 새로고침 뒤에 되살릴 말의 수 */
+const KEPT_MESSAGES = 200;
 const MOTION_NAMES = { START: '시작', RESUME: '재개' } as const;
 
 /** 말 한 마디의 처리 순서를 맡습니다: 정지 명령 → 바로 실행 / 그 밖 → 해석 → 답하거나 확인 요청 → 승인되면 적용. */
@@ -44,10 +48,24 @@ export class VoiceService {
     microphone: Microphone = new BrowserMicrophone(settings.activity),
     speaker: Speaker = new BrowserSpeaker(settings.speech),
     runs: RunSource = NO_RUNS,
+    /** 있으면 새로고침 전의 대화를 이어 보여 줍니다. 승인 대기는 안전을 위해 되살리지 않습니다. */
+    storage?: KeyValueStorage,
   ) {
     this.log = new VoiceLog(now);
-    this.store = new Store<VoiceState>({ ...this.log.initial, voiceOn: settings.speech.enabled });
-    this.listening = new ListeningSession(microphone, ai, this.store, this.log, settings, timers, (text) => this.ask(text), (text) => this.urgent(text));
+    const saved = storage ? new SessionSaved<readonly Message[]>(storage, 'talk') : null;
+    // 번호는 목록의 길이로 매기므로 되살릴 때 다시 매깁니다.
+    const before = (saved?.load(Array.isArray) ?? []).map((message, index) => ({ ...message, id: index + 1 }));
+    this.store = new Store<VoiceState>({ ...this.log.initial, messages: before, voiceOn: settings.speech.enabled });
+    if (saved) {
+      let written = this.store.getSnapshot().messages;
+      this.store.subscribe(() => {
+        const { messages } = this.store.getSnapshot();
+        if (messages === written) return;
+        written = messages;
+        saved.save(messages.slice(-KEPT_MESSAGES));
+      });
+    }
+    this.listening = new ListeningSession(microphone, ai, this.store, this.log, settings, timers, (text) => this.ask(text), (text) => this.urgent(text), () => this.hush());
     this.announcer = new Announcer(speaker, this.store, timers, settings.speech.tailMs, (muted) => this.listening.setMuted(muted));
     this.analysis = new AnalysisReporter(runs, timers, settings.analysis,
       (text) => this.store.update((state) => this.log.say(state, 'robot', text)));
@@ -136,6 +154,11 @@ export class VoiceService {
     this.announcer.cancel();
   }
 
+  /** 읽던 답만 멈춥니다. 마이크와 로봇은 그대로입니다. */
+  hush(): void {
+    this.announcer.cancel();
+  }
+
   /** 답을 소리 내어 읽기 켜기·끄기 */
   setVoice(on: boolean): void {
     if (!on) this.announcer.cancel();
@@ -161,7 +184,7 @@ export class VoiceService {
     this.store.update((s) => ({ ...s, phase: 'applying' }));
     try {
       const order = await this.orders.reorder(pending.proposal.orderId, pending.proposal.fruits, pending.proposal.base);
-      this.close('적용', 'robot', `네, 바꿔 드렸어요. 이제 ${fruitList(order.fruits)} 순서로 꽂을게요.`);
+      this.close('적용', 'robot', `네, 바꿔 드렸어요. 이제 ${fruitList(order.fruits)} 순서로 조립할게요.`);
       this.store.update((s) => ({ ...s, order }));
     } catch (error) {
       this.close('오류', 'error', `메인 서버: ${HttpClient.describe(error)}. 순서를 바꾸지 못했어요. 그 사이 작업이 진행됐을 수 있으니 다시 말씀해 주세요.`);
@@ -203,7 +226,7 @@ export class VoiceService {
       this.store.update((s) => ({ ...s, phase: 'answering' }));
       if (heard.intent === 'reorder') await this.requestReorder(heard, { said, intent, seconds });
       else if (heard.intent === 'chat' && heard.reply) this.reply({ text: heard.reply, answered: true }, { said, intent, seconds });
-      else this.reply(await this.answer(heard), { said, intent, seconds });
+      else this.reply(await this.answer(heard, said), { said, intent, seconds });
     } catch (error) {
       this.store.update((s) => this.log.record(this.log.say(s, 'error', `${server}: ${HttpClient.describe(error)}`), { said, intent, seconds, result: '오류' }));
     } finally {
@@ -221,17 +244,32 @@ export class VoiceService {
       .map((m) => ({ role: m.kind === 'worker' ? 'user' as const : 'assistant' as const, text: m.text }));
   }
 
-  private async answer({ intent, day = 'today', place, place_ko: label }: Interpretation): Promise<Answer> {
+  private async answer({ intent, day = 'today', place, place_ko: label }: Interpretation, said: string): Promise<Answer> {
     if (intent === 'weather') return answerWeather(await this.ai.weather(day, place, label));
     if (intent === 'schedule') return answerSchedule(await this.ai.schedule(day));
-    if (intent === 'analysis') return this.analysis.report();
+    if (intent === 'analysis') return this.analysis.report(wantsBrief(said));
     if (intent === 'forbidden' || intent === 'unknown') return REFUSALS[intent];
     if (intent === 'reorder' || intent === 'chat') return REFUSALS.unknown;
+    if (intent === 'order') return this.answerOrder();
     const order = await this.readOrder();
     const failure = intent === 'stop_reason' && order?.state === 'FAILED' ? await this.orders.failureReason(order.id) : '';
     const reply = answerQuery(intent, order, failure);
     // 진행 상태를 물으면 화면의 공정 상태도 함께 알려 줍니다.
     return intent === 'status' ? { ...reply, text: `공정 화면은 지금 ${this.robot.summary()} 상태예요. ${reply.text}` } : reply;
+  }
+
+  /**
+   * 꽂는 순서. 진행 중인 메인 서버 주문(mock)이 있으면 그 순서, 없으면 화면이 받은 카드의 순서입니다.
+   * 실물 공정은 주문을 만들지 않아 카드가 기준입니다.
+   */
+  private async answerOrder(): Promise<Answer> {
+    const line = this.robot.cardLine();
+    if (!line) {
+      const order = await this.readOrder();
+      return order ? answerQuery('order', order) : { text: NO_CARD, answered: true };
+    }
+    const order = await this.readOrder().catch(() => null);
+    return order?.state === 'RUNNING' || order?.state === 'PAUSED' ? answerQuery('order', order) : answerCard(line);
   }
 
   private async requestReorder(heard: Interpretation, entry: Entry): Promise<void> {

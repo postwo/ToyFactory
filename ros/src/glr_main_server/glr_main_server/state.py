@@ -80,7 +80,9 @@ class StatusStore:
         st = self.limo.station
         if st is None:
             return {'measured': False}
-        x_mm, yaw_deg = st['x'] * 1000.0, st['yaw'] * 57.29578
+        # station_node 의 yaw 는 마커를 정면으로 볼 때 ±180° 다 (LIMO 상태 머신의 docking_yaw_offset_rad 와 같다).
+        # 정면에서 틀어진 각(-180~180°)으로 바꿔서 알리고 판정한다.
+        x_mm, yaw_deg = st['x'] * 1000.0, (st['yaw'] * 57.29578) % 360.0 - 180.0
         return {'measured': True, 'marker_id': int(st['id']),
                 'x_mm': round(x_mm, 1), 'y_mm': round(st['y'] * 1000.0, 1),
                 'yaw_deg': round(yaw_deg, 2),

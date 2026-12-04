@@ -1,3 +1,4 @@
+import type { SessionSaved } from '../../../shared/lib/SessionSaved';
 import { Store } from '../../../shared/lib/Store';
 import type { TopicSource } from '../../../shared/rosbridge';
 import { parseCardMessage } from '../domain/cards';
@@ -12,7 +13,7 @@ import type { ProcessStore } from './ProcessStore';
 export class CardStore {
   static readonly MESSAGE_TYPE = 'glr_interfaces/CardOrder';
 
-  readonly cardId = new Store<string | null>(null);
+  readonly cardId: Store<string | null>;
 
   private cleanups: Array<() => void> = [];
   private previous: ProcessState;
@@ -21,7 +22,11 @@ export class CardStore {
     private readonly source: TopicSource,
     private readonly topic: string,
     private readonly process: ProcessStore,
+    /** 있으면 새로고침 전에 읽은 카드를 이어 보여 줍니다. */
+    saved?: SessionSaved<string | null>,
   ) {
+    this.cardId = new Store<string | null>(saved?.load((v) => typeof v === 'string') ?? null);
+    if (saved) this.cardId.subscribe(() => saved.save(this.cardId.getSnapshot()));
     this.previous = process.snapshot.getSnapshot().process;
   }
 

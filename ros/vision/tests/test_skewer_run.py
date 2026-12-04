@@ -249,6 +249,18 @@ def test_pick_detection_drops_hole_far_from_top():
         run.pick_detection("grape", [bad])
 
 
+def test_wrong_hole_x_is_retaken_then_estimated(monkeypatch):
+    # 12-04 파인애플: 구멍을 윗면에서 x 13.7 mm 옆으로 잡는다
+    bad = {"fruit": "pineapple", "hole_xyz": [-449.5, -560.0, 96.4], "xyz": [-463.2, -565.9, 106.7], "yolo_conf": 0.9}
+    good = {**bad, "hole_xyz": [-455.3, -566.0, 106.0]}
+    scans = iter([[bad], [good]])
+    monkeypatch.setattr(run, "scan_once", lambda: next(scans))
+    assert run.detect_fruit("pineapple") == good
+    monkeypatch.setattr(run, "scan_once", lambda: [bad])
+    found = run.detect_fruit("pineapple")
+    assert found["hole_from"] == "estimate" and found["hole_xyz"][:2] == [-457.7, -565.9]
+
+
 def test_rod2_goes_via_midpoint_and_releases(monkeypatch):
     program = photo_run(monkeypatch, fruit="strawberry")
     program.target, program.photo = SIDE_CONFIG["skewer_target"][2], SIDE_CONFIG["skewer_fruit_rod2"]
@@ -369,3 +381,16 @@ def test_hole_hidden_at_one_height_is_found_after_looking_from_above(monkeypatch
     program.insert_fruit([-681.5, -274.1])
     heights = [m[2] for m in program.robot.moves if isinstance(m, tuple)]
     assert 200.0 in heights[heights.index(190.0):] and program.robot.grips == [100]
+
+
+@pytest.mark.parametrize("profile, shift", [("morning", (0.5, 0.5)), ("night", (0.0, 0.0))])
+def test_light_profile_shifts_pineapple_before_the_final_descent(monkeypatch, profile, shift):
+    finals = {}
+    for name in ("night", profile):
+        monkeypatch.setenv("FR5_LIGHT_PROFILE", name)
+        program = photo_run(monkeypatch, fruit="pineapple")
+        program.insert_fruit([-681.5, -274.1])
+        released = [m for m in program.robot.moves if isinstance(m, tuple)][-2]
+        finals[name] = np.array(released[:2], float)
+        assert program.robot.grips == [100]
+    assert np.allclose(finals[profile] - finals["night"], shift, atol=0.05)

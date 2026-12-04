@@ -1,6 +1,6 @@
 import { useStore } from '../../../shared/hooks/useStore';
 import { Panel } from '../../../shared/ui';
-import { stepOf } from '../domain/steps';
+import { stepName } from '../domain/steps';
 import { AXIS_MIN_S, layoutTimeline, TICK_S, type TimelineBlock, type TimelineLayout } from '../domain/timeline';
 import { spacedTicks, timelineScale, type TimelineScale } from '../domain/timelineScale';
 import { useProcessServices } from './ProcessContext';
@@ -18,9 +18,8 @@ export function duration(seconds: number): string {
 const STATUS_TEXT = { done: '', current: ' · 진행 중', predicted: ' · 예상' } as const;
 
 function Block({ block, scale }: { readonly block: TimelineBlock; readonly scale: TimelineScale }) {
-  const step = stepOf(block.step);
   const seconds = block.endS - block.startS;
-  const title = `R${block.round} ${step.no}. ${step.title} ${duration(seconds)}${STATUS_TEXT[block.status]}`;
+  const title = `R${block.round} ${stepName(block.step)} ${duration(seconds)}${STATUS_TEXT[block.status]}`;
   return (
     <span
       className={`p-tl-block is-${block.status}`} title={title}
@@ -58,7 +57,7 @@ export function TimelineView({ layout: recorded, partial }: TimelineViewProps) {
       note={recorded === null ? '아직 기록 없음 · 작업을 시작하면 그려져요' : `숫자 = 걸린 초 · 굵은 테두리 = 지금 · 점선 = 아직 안 한 단계(1라운드 시간)${partial ? ' · 시작을 보지 못해 처음 받은 사건부터' : ''}`}
       aside={longest && (
         <span className="tl-longest">
-          가장 긴 단계 <b>{longest.step}. {stepOf(longest.step).title}</b>
+          가장 긴 단계 <b>{stepName(longest.step)}</b>
           {longest.roundSeconds.map((seconds, i) => seconds !== null && <span key={i} className="mono"> · R{i + 1} {duration(seconds)}</span>)}
         </span>
       )}
@@ -80,7 +79,7 @@ export function TimelineView({ layout: recorded, partial }: TimelineViewProps) {
           </div>
         ))}
         <div className="p-tl-row">
-          <span>사건</span>
+          <span>Event</span>
           <div className="p-tl-marks">
             {layout.round2AtS !== null && <small style={at(layout.round2AtS)}>2라운드 →</small>}
             {layout.marks.map((mark, i) => (

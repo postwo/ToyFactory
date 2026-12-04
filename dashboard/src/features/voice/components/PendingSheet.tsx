@@ -21,10 +21,10 @@ export function PendingSheet() {
         <div className="ai-change">
           {pending.type === 'reorder' ? (
             <>
-              <b className="q">꽂는 순서를 바꿀까요?</b>
+              <b className="q">조립 순서를 바꿀까요?</b>
               <FruitRow label="전" fruits={pending.proposal.base} />
               <FruitRow label="후" fruits={pending.proposal.fruits} mark={(i) => (pending.proposal.base[i] !== pending.proposal.fruits[i] ? 'changed' : undefined)} />
-              {pending.proposal.fixedCount > 0 && <p className="muted">앞의 {pending.proposal.fixedCount}개는 이미 꽂았거나 작업 중이라 그대로입니다.</p>}
+              {pending.proposal.fixedCount > 0 && <p className="muted">앞의 {pending.proposal.fixedCount}개는 이미 조립했거나 작업 중이라 그대로입니다.</p>}
             </>
           ) : (
             <>

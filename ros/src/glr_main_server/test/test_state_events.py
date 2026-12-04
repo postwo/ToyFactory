@@ -1,4 +1,5 @@
 """/state_event 발행 시험 (ROS 없이, 가짜 스킬·가짜 LIMO)."""
+import math
 import threading
 import time
 
@@ -41,7 +42,7 @@ def make(tmp_path, runner=None, on_event=None):
 
 
 def arrive(store):
-    store.on_station(4, 0.004, 0.07, 0.02)
+    store.on_station(4, 0.004, 0.07, math.pi + 0.02)
     store.on_limo_state('DOCKED')
 
 

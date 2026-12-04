@@ -75,6 +75,7 @@ import numpy as np  # noqa: E402
 import arm  # noqa: E402  (FR5 도구 호출 창구: 실행·재시도·멈춤 예외)
 import estop as ES  # noqa: E402  (대시보드 비상정지 → 동작 멈춤)
 import face_check as FC  # noqa: E402
+import light_profile  # noqa: E402
 import hover_check as HC  # noqa: E402
 import fr5_client as FR  # noqa: E402
 import kitbox_slots as K  # noqa: E402
@@ -130,7 +131,16 @@ BOX_SCORE_MAX = 10.0           # 박스 모델 맞춤 점수 [px] (11-28 실측 
 #   5번: (541.5, -534.6) "맞아" → (-19.0, -12.6). 12-03 오전 (-10, -4.5) 로 넣은 파인애플이 빨간 끝 모서리에 걸릴 뻔했다.
 #   4번: (541.0, -578.0) 에 넣은 스타푸르트를 보고 "-y, +x 로 3 mm" → (544.0, -581.0) → (-16.0, -15.5).
 #   1~3번은 아직 새 칸 찾기로 확인하지 않았다 (12-02 값 그대로).
-PLACE_OFFSETS = {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-16.0, -15.5), 5: (-19.0, -12.6)}
+PLACE_OFFSETS_MORNING = light_profile.PROFILES["morning"]["place_offsets"]   # 값은 ros/vision/light_profile.py
+# 2026-12-04 저녁 시간의 오프셋 (00:5x, 실내등만 켠 상태). 위 오전 값으로 넣은 딸기가 1번 칸 -x 쪽 모서리에 걸렸다.
+#   빈 박스 칸 찾기 (548.9, -707.7) 방향 90.7°, 점수 2.99 px 에서 칸마다 z 110 으로 가 사용자가
+#   "그리퍼의 x 표시(두 나사 가운데)와 키트박스 모서리의 x 표시가 맞는다"고 확인한 자리.
+#   1번 (547.6, -703.2) → x -1.0. 2~5번은 같은 규칙(칸 중심 x - 1.1)으로 간 자리를 사용자가 "맞아".
+#   y 는 오전 값 그대로 (이번에 확인하지 않음).
+PLACE_OFFSETS_EVENING = light_profile.PROFILES["night"]["place_offsets"]
+PLACE_OFFSETS = light_profile.get("place_offsets")     # 아침/밤은 light_profile.py 에서 고른다
+PLACE_SHIFT = light_profile.get("place_shift")         # 표에 더하는 공통 보정
+SLOT_SHIFT = light_profile.get("slot_shift")           # 칸별로 더 더하는 보정
 # (이전 값, 11-30 새 scan_kitbox_r 에서 눈으로 맞춘 것: {1: (-7.2, -13.8), 2: (-10.2, -20.0), 3: (-13.2, -16.2), 4: (-12.2, -16.2), 5: (-12.2, -16.2)})
 EDGE_RETRIES = 2              # 앞 테두리가 허용을 넘을 때 그리퍼를 고쳐 돌려 다시 확인하는 최대 횟수 (이전 1)
 EDGE_TOL_DEG = 5.0             # 납작한 재료: 앞 테두리와 손가락 닫힘 방향 차이 허용 (사용자 규칙 5°)
@@ -622,6 +632,31 @@ def _aspect_pick(item: str, photo_a: str, photo_b: str) -> int | None:
     return {("plain", "pattern"): 0, ("pattern", "plain"): 1}.get(pair)
 
 
+FACE_REVIEW_DEG = 15.0   # 앞 테두리가 이만큼 넘게 틀어진 확인 사진은 정면 판단에 쓰지 않고, 그만큼 돌려 한 번 더 찍는다
+
+
+def look(item: str, x: float, y: float, rz: float | None) -> tuple[float, float | None, str, str]:
+    """확인 자세에서 찍고 정면 판단 → (rz, 앞 테두리 차이, 사진, 판단).
+    2026-12-04 사용자 결정: 스타푸르트 rz -19.3 은 민무늬 면이 앞인데 재료가 손가락과 29.7° 틀어져 별 모서리가 옆으로 보여
+    무늬로 판단되었고, 다른 쪽(무늬)과 함께 (pattern, pattern) 으로 멈췄다. 앞 테두리 차이가 FACE_REVIEW_DEG 를 넘으면
+    그만큼 돌린 자세에서 다시 찍어 그 사진으로 판단한다. 돌린 자세에 닿지 않으면 처음 사진의 판단을 그대로 쓴다."""
+    rz, off, photo = orient(item, x, y, rz)
+    verdict = face(item, photo, rz)
+    if off is not None and abs(off) > FACE_REVIEW_DEG:
+        print(f"  앞 테두리가 {off:+.1f}° 틀어져 정면 판단을 믿지 않습니다 → rz {wrap(rz + off):.1f} 에서 다시 확인")
+        try:
+            rz2, off2, photo2 = orient(item, x, y, rz + off)
+        except Stop as e:
+            if e.code != "UNREACHABLE":
+                raise
+            print(f"  rz {wrap(rz + off):.1f} 에 닿지 않음 → 처음 판단({verdict})을 씁니다")
+            return rz, off, photo, verdict
+        runlog.vision("face", "review", detail={"from_rz": round(rz, 2), "edge_off": round(off, 1), "to_rz": round(rz2, 2)})
+        rz, off, photo = rz2, off2, photo2
+        verdict = face(item, photo, rz)
+    return rz, off, photo, verdict
+
+
 def face(item: str, photo: str, rz: float) -> str:
     verdict, feat = FC.classify(photo, item)
     print(f"  정면 판단 (rz {rz:.1f}): {verdict}  {feat}")
@@ -677,16 +712,16 @@ def pick_flat(item: str) -> None:
     cx, cy = (float(v) for v in child_result(code, out, f"{item} 위치 찾기", "VISION_NOT_FOUND")["xy"])
     # 2) 방향: 첫 판단 rz 에서 정면을 본다. 규칙 재료는 첫 자세가 plain 이면 바로 쓰고(SKIP_CROSS_CHECK), 아니면 90° 돌린 rz 와
     #    두 자세를 비교해 정확히 하나만 민무늬일 때 쓴다.
-    rz_a, off_a, photo_a = orient(item, cx, cy, None)
     photo_b = None
     if item not in FC.RULE_ITEMS:
+        rz_a, off_a, photo_a = orient(item, cx, cy, None)
         # 정면 판단 기준이 아직 없는 재료 (납작한 재료는 2026-12-01 모두 기준이 생겼다): orient_check 첫 판단을 따른다.
         # 2026-11-29 사용자: 일단 해 보고 틀리면 그 재료의 확인 사진을 모아 기준을 만든다.
         print(f"  {item}: 정면 판단 기준이 아직 없어 orient_check 첫 판단(rz {rz_a:.1f})을 따릅니다")
         runlog.vision("face", "no_rule", cause_code="FACE_NO_RULE", detail={"grip_rz": round(rz_a, 2), "photo": photo_a})
         v_a, v_b, rz_b, off_b = "plain", "pattern", None, None
     else:
-        v_a = face(item, photo_a, rz_a)
+        rz_a, off_a, photo_a, v_a = look(item, cx, cy, None)
         v_b, rz_b, off_b, photo_b = None, None, None, None
         if v_a == "plain" and SKIP_CROSS_CHECK:
             # 규칙이 있는 재료는 face_check 가 두 특징이 같은 답일 때만 plain 을 낸다. 첫 자세가 plain 이면 90° 확인을 생략한다
@@ -696,7 +731,7 @@ def pick_flat(item: str) -> None:
             v_b = "pattern"
     for cand in ([] if v_b else sorted((wrap(rz_a + 90.0), wrap(rz_a - 90.0)), key=lambda r: abs(wrap(r - BASE_RZ)))):
         try:
-            rz_b, off_b, photo_b = orient(item, cx, cy, cand)
+            rz_b, off_b, photo_b, v_b = look(item, cx, cy, cand)
         except Stop as e:
             # 닿지 않아 움직이지 않았을 때만 반대쪽으로 간다. 비상정지(MOTION_STOPPED) 등은 그대로 멈춘다
             # (전에는 어떤 실패든 반대쪽으로 다시 움직이려 했고, 원인 코드도 ORIENT_FAILED 로 바뀌었다).
@@ -704,7 +739,6 @@ def pick_flat(item: str) -> None:
                 raise
             print(f"  rz {cand:.1f} 확인 자세에 닿지 않음 → 반대쪽 90° 로")
             continue
-        v_b = face(item, photo_b, rz_b)
         break
     if v_b is None:
         raise Stop(f"{item}: 90° 돌린 확인 자세에 갈 수 없습니다.", "ORIENT_FAILED")
@@ -781,7 +815,9 @@ def place_offset(slot: int) -> tuple[float, float]:
     """slot 번 칸의 위치 보정 (dx, dy) [mm]. FR5_KITBOX_PLACE_OFFSET 이 있으면 모든 칸에 그 값."""
     raw = os.environ.get("FR5_KITBOX_PLACE_OFFSET")
     if not raw:
-        return PLACE_OFFSETS.get(slot, (0.0, 0.0))
+        dx, dy = PLACE_OFFSETS.get(slot, (0.0, 0.0))
+        ex, ey = SLOT_SHIFT.get(slot, (0.0, 0.0))
+        return round(dx + PLACE_SHIFT[0] + ex, 1), round(dy + PLACE_SHIFT[1] + ey, 1)
     try:
         dx, dy = (float(v) for v in raw.split(","))
     except ValueError:

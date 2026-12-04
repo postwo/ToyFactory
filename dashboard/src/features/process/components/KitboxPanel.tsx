@@ -3,7 +3,7 @@ import { Panel, Pill } from '../../../shared/ui';
 import { LINE_LENGTH } from '../domain/cards';
 import { fruitName } from '../domain/fruitNames';
 import type { DoneSummary, KitboxView } from '../domain/kitbox';
-import { stepOf, type StepNo } from '../domain/steps';
+import { stepName, type StepNo } from '../domain/steps';
 import { FruitIcon } from './FruitIcon';
 
 const clock = (seconds: number | null) => (seconds === null ? '—' : formatClock(seconds).replace(/\.\d$/, ''));
@@ -68,7 +68,7 @@ export function DonePanel({ summary, longest }: DonePanelProps) {
     `패킹 재시도 ${summary.retries}회`, `사람 감지 ${summary.personStops}회`, ...(summary.pauses ? [`작업자 정지 ${summary.pauses}회`] : []),
   ].join(' · ');
   const longestText = longest
-    ? `${longest.step}. ${stepOf(longest.step).title}${longest.roundSeconds.map((s, i) => (s === null ? '' : ` · R${i + 1} ${clock(s)}`)).join('')}`
+    ? `${stepName(longest.step)}${longest.roundSeconds.map((s, i) => (s === null ? '' : ` · R${i + 1} ${clock(s)}`)).join('')}`
     : '—';
   return (
     <Panel title="결과 요약" label="결과 요약" aside={<Pill kind="ok">✓ 완료</Pill>}>
