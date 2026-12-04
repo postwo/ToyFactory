@@ -4,7 +4,8 @@ import './TabBar.css';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string }> = [
   { id: 'live', label: '실시간 관제' },
-  { id: 'voice', label: 'AI 대화 · 토톡' },
+  // 토톡 탭은 숨겼습니다. 되살리려면 아래 줄과 App.tsx·HashRoute.ts 의 주석을 풉니다.
+  // { id: 'voice', label: 'AI 대화 · 토톡' },
   { id: 'llm', label: 'LLM 분석' },
 ];
 
