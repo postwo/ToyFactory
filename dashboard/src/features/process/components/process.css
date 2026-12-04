@@ -4,18 +4,12 @@
 @keyframes p-rot { to { transform: rotate(360deg); } }
 
 /* ===== 상단 바 ===== */
-.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 24px; padding: 10px 16px; }
+.topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 24px; padding: 10px 16px; }
 .brand { min-width: 0; }
 .brand h1 { margin: 0; font-size: 21px; font-weight: 700; }
 .subtitle { font-size: 13px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-demo { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 3px; background: var(--strong-bg); color: var(--strong-fg); }
 .runinfo { display: flex; gap: 24px; }
-/* [임시] 작업박스 자세 버튼: 이름과 경과 시간 사이, 가운데 쯤 */
-.topbar-mid { margin-right: clamp(0px, 8vw, 220px); }
-.temp-kitbox { min-width: 220px; min-height: 58px; padding: 0 18px; border-radius: var(--radius); border: 2px solid var(--strong-bg); background: var(--sheet); color: var(--ink); font: inherit; font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap; }
-.temp-kitbox small { font-size: 11px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 3px; padding: 0 5px; }
-.temp-kitbox:disabled { opacity: .45; cursor: not-allowed; }
-.temp-kitbox:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .ri { display: flex; flex-direction: column; line-height: 1.1; }
 .ri-l { font-size: 12px; color: var(--ink-3); }
 .ri-v { font-size: 26px; font-weight: 600; }
@@ -42,7 +36,6 @@
 }
 @media (max-width: 1100px) {
   .topbar { grid-template-columns: minmax(0, 1fr) auto; }
-  .topbar-mid { margin-right: 0; }
 }
 
 /* ===== 알림 (요청 결과 · 정지 확인) ===== */

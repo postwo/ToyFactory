@@ -4,7 +4,6 @@ import type { OperatorCommand } from '../domain/events';
 import { elapsedSeconds } from '../domain/processState';
 import type { ProcessMode } from '../domain/processState';
 import { ControlButtons } from './ControlButtons';
-import { TempKitboxButton } from './TempKitboxButton';
 import { NoticeList } from './NoticeList';
 import { noticesFor } from './notices';
 import { useProcessServices } from './ProcessContext';
@@ -31,7 +30,6 @@ export function ProcessHeader({ connection }: { readonly connection?: ReactNode 
     <TopBar
       elapsed={elapsedText(elapsedSeconds(process, now), process.mode === 'IDLE')}
       demo={demo}
-      middle={<TempKitboxButton />}
       connection={connection}
       controls={(
         <ControlButtons
