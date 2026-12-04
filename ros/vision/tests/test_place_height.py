@@ -33,9 +33,15 @@ def test_per_slot_place_offsets_from_2026_11_30_hover_check(monkeypatch):
     monkeypatch.delenv("FR5_KITBOX_PLACE_OFFSET", raising=False)
     # 2026-12-02: 사용자가 그리퍼 나사 중점을 박스 중심선에 맞춰 확인한 x, 실제로 잘 들어간 자리로 정한 y (5번은 파인애플이 끝 벽에 붙어 y +8 보정)
     # 2026-12-03: 4·5번은 초록 선 기준 빈 박스 칸 찾기와 사용자가 확인한 놓는 자리의 차이로 바꿨다
-    # 2026-12-04: 저녁 시간의 오프셋을 쓴다 (오전 값은 PLACE_OFFSETS_MORNING 으로 남김)
+    # 2026-12-04: 아침/밤 값은 light_profile.py. 어느 쪽을 골라 두었든 통과해야 한다
     assert R.PLACE_OFFSETS_MORNING == {1: (-14.0, -12.5), 2: (-10.0, -12.5), 3: (-10.0, -12.5), 4: (-16.0, -15.5), 5: (-19.0, -12.6)}
-    assert [R.place_offset(n) for n in (1, 2, 3, 4, 5)] == [(-1.0, -12.5), (-1.1, -12.5), (-1.1, -12.5), (-1.1, -15.5), (-1.1, -12.6)]
+    for table, shift, slot_shift, want in (
+            (R.PLACE_OFFSETS_MORNING, (3.0, 2.0), {1: (2.0, 0.0)}, [(-9.0, -10.5), (-7.0, -10.5), (-7.0, -10.5), (-13.0, -13.5), (-16.0, -10.6)]),
+            (R.PLACE_OFFSETS_EVENING, (0.0, 0.0), {}, [(-1.0, -12.5), (-1.1, -12.5), (-1.1, -12.5), (-1.1, -15.5), (-1.1, -12.6)])):
+        monkeypatch.setattr(R, "PLACE_OFFSETS", table)
+        monkeypatch.setattr(R, "PLACE_SHIFT", shift)
+        monkeypatch.setattr(R, "SLOT_SHIFT", slot_shift)
+        assert [R.place_offset(n) for n in (1, 2, 3, 4, 5)] == want
     monkeypatch.setenv("FR5_KITBOX_PLACE_OFFSET", "1,2")          # 환경 변수는 모든 칸을 덮어쓴다
     assert R.place_offset(3) == (1.0, 2.0)
 

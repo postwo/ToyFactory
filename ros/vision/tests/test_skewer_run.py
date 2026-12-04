@@ -381,3 +381,16 @@ def test_hole_hidden_at_one_height_is_found_after_looking_from_above(monkeypatch
     program.insert_fruit([-681.5, -274.1])
     heights = [m[2] for m in program.robot.moves if isinstance(m, tuple)]
     assert 200.0 in heights[heights.index(190.0):] and program.robot.grips == [100]
+
+
+@pytest.mark.parametrize("profile, shift", [("morning", (0.5, 0.5)), ("night", (0.0, 0.0))])
+def test_light_profile_shifts_pineapple_before_the_final_descent(monkeypatch, profile, shift):
+    finals = {}
+    for name in ("night", profile):
+        monkeypatch.setenv("FR5_LIGHT_PROFILE", name)
+        program = photo_run(monkeypatch, fruit="pineapple")
+        program.insert_fruit([-681.5, -274.1])
+        released = [m for m in program.robot.moves if isinstance(m, tuple)][-2]
+        finals[name] = np.array(released[:2], float)
+        assert program.robot.grips == [100]
+    assert np.allclose(finals[profile] - finals["night"], shift, atol=0.05)
