@@ -40,6 +40,12 @@ namespace ToyFactory.Robot
         [SerializeField, Range(0f, 50f)] float m_EmptyPercent = 3f;
         [SerializeField, Min(0f)] float m_EmptyHoldSec = 3f;
 
+        [Header("키트박스에서 집기 (꼬챙이)")]
+        [Tooltip("꼬챙이에 꽂으러 집는 것은 알려 주는 토픽이 없어, 칸의 과일 곁에서 그리퍼가 닫히면 들고 열리면 그 자리에 둔다")]
+        [SerializeField] bool m_TakeFromKitBox = true;
+        [Tooltip("파지점에서 옆으로 이 거리 [m] 안의 칸 과일만 집는다. LIMO 가 서는 자리의 오차를 담는다")]
+        [SerializeField, Min(0f)] float m_TakeSideM = 0.05f;
+
         [Header("ROS")]
         [SerializeField] string m_WorkboxTopic = RosTopics.WorkboxItems;
         [SerializeField] string m_PickedTopic = RosTopics.KittingPicked;
@@ -61,6 +67,8 @@ namespace ToyFactory.Robot
         // NonSerialized 가 없으면 스크립트를 다시 컴파일할 때 에디터가 null 을 빈 객체로 되살려, 늘 운반 중으로 본다.
         [System.NonSerialized] PickedMessage m_Carrying;
         bool m_SawClosed;
+        // 그리퍼가 열려 이미 칸에 내려놓은 것. 뒤이어 오는 놓았다는 알림은 다시 놓지 않는다.
+        (string Item, int Slot)? m_Released;
 
         // 그리퍼가 열린 것을 본 뒤의 닫힘만 새로 집는 것으로 친다.
         bool m_ReadyToGrab;
@@ -79,6 +87,7 @@ namespace ToyFactory.Robot
             // 씬 다시 불러오기를 끈 상태에서는 이전 Play 의 운반 상태가 남을 수 있다.
             m_Carrying = null;
             m_SawClosed = false;
+            m_Released = null;
             m_ReadyToGrab = false;
             m_EmptySince = null;
 
@@ -110,13 +119,33 @@ namespace ToyFactory.Robot
                 || !m_Placer.TryGetHeldBottom(m_Carrying.item, out Vector3 bottom)
                 || !m_KitBox.IsAtSlot(m_Carrying.target_slot, bottom, m_ReleaseSideM, m_ReleaseHeightM)) return;
 
+            var released = (m_Carrying.item, m_Carrying.target_slot);
             PutInSlot(m_Carrying.item, m_Carrying.target_slot);
+            m_Released = released;
         }
 
         void FollowGrab(float percent)
         {
             bool open = percent >= m_OpenPercent;
             if (open) m_ReadyToGrab = true;
+
+            if (m_Placer.HoldsTaken)
+            {
+                if (open)
+                {
+                    Debug.Log(m_Placer.LeaveTaken()
+                        ? "[ToyFactory] 그리퍼를 열어 과일을 꼬챙이에 꽂습니다"
+                        : "[ToyFactory] 그리퍼를 열었지만 꼬챙이 위가 아니라 과일을 그 자리에 둡니다", this);
+                }
+                return;
+            }
+
+            if (!open && m_ReadyToGrab && TakeFromKitBox())
+            {
+                m_ReadyToGrab = false;
+                Debug.Log($"[ToyFactory] 그리퍼가 닫혀({percent:F0} %) 키트박스의 과일을 듭니다", this);
+                return;
+            }
 
             if (m_Placer.HasUnconfirmedGrab)
             {
@@ -143,6 +172,21 @@ namespace ToyFactory.Robot
             m_ReadyToGrab = false;
             m_EmptySince = null;
             Debug.Log($"[ToyFactory] 그리퍼가 닫혀({percent:F0} %) {aimed} 을(를) 듭니다", this);
+        }
+
+        bool TakeFromKitBox()
+        {
+            if (!m_TakeFromKitBox || m_Placer.HasUnconfirmedGrab) return false;
+
+            if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
+            if (m_KitBox == null || !m_Placer.TryGetGripPoint(out Vector3 grip)
+                || !m_KitBox.TryTakeNear(grip, m_TakeSideM, m_GrabHeightM, out GameObject block)) return false;
+
+            if (m_Placer.TryTake(block)) return true;
+
+            Debug.LogWarning("[ToyFactory] 이미 다른 과일을 들고 있어 키트박스의 과일을 들 수 없습니다", this);
+            Destroy(block);
+            return false;
         }
 
         void OnDestroy()
@@ -217,6 +261,7 @@ namespace ToyFactory.Robot
 
             if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
             m_Carrying = message.target_slot > 0 ? message : null;
+            m_Released = null;
             m_SawClosed = false;
         }
 
@@ -228,6 +273,13 @@ namespace ToyFactory.Robot
                 return;
             }
 
+            // 다시 놓으면 그 사이 돌아간 손의 방향을 알 수 없어, 내려놓은 방향이 기본 방향으로 바뀐다.
+            if (m_Released is var (item, slot) && item == message.item && slot == message.slot)
+            {
+                m_Released = null;
+                return;
+            }
+
             PutInSlot(message.item, message.slot);
         }
 
@@ -235,6 +287,7 @@ namespace ToyFactory.Robot
         {
             m_Carrying = null;
             // 들고 있던 것을 내려놓는다. 집기 알림을 놓쳤으면 작업박스에 남은 것을 치운다.
+            Quaternion? turn = m_Placer.TryGetHeldTurn(item, out Quaternion held) ? held : (Quaternion?)null;
             m_Placer.Remove(item);
 
             if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
@@ -244,7 +297,7 @@ namespace ToyFactory.Robot
                 return;
             }
 
-            m_KitBox.Put(item, slot);
+            m_KitBox.Put(item, slot, turn);
         }
     }
 }

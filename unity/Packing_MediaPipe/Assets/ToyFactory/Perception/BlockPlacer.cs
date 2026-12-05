@@ -429,6 +429,75 @@ namespace ToyFactory.Perception
             return true;
         }
 
+        [Tooltip("가져와 든 과일을 놓을 때 꼬챙이 축에서 옆으로 이 거리 [m] 안이면 꼬챙이에 꽂는다")]
+        [SerializeField, Min(0f)] float m_SkewerSideM = 0.04f;
+
+        // 작업박스 밖에서 가져와 든 과일(키트박스)과, 그리퍼를 열어 그 자리에 두고 온 과일들(꼬챙이).
+        GameObject m_Taken;
+        readonly List<GameObject> m_Left = new List<GameObject>();
+
+        /// <summary>작업박스 밖의 과일을 들고 있는지</summary>
+        public bool HoldsTaken => m_Taken != null;
+
+        /// <summary>지금의 파지점(월드 좌표). 손 링크가 없으면 false.</summary>
+        public bool TryGetGripPoint(out Vector3 grip)
+        {
+            Transform hand = FindHand();
+            grip = hand == null ? default : hand.TransformPoint(m_HeldBottomInHand);
+            return hand != null;
+        }
+
+        /// <summary>씬에 이미 있는 과일을 두 손가락 가운데로 옮겨 든다 (높이와 방향은 그대로). 이미 든 것이 있으면 false.</summary>
+        public bool TryTake(GameObject block)
+        {
+            Transform hand = FindHand();
+            if (hand == null || block == null || m_Held != null || m_Taken != null) return false;
+
+            if (TryGetBounds(block, out Bounds bounds))
+            {
+                Vector3 grip = hand.TransformPoint(m_HeldBottomInHand);
+                block.transform.position += new Vector3(grip.x - bounds.center.x, 0f, grip.z - bounds.center.z);
+            }
+
+            block.transform.SetParent(hand, true);
+            m_Taken = block;
+            return true;
+        }
+
+        /// <summary>
+        /// 가져와 든 과일에서 손을 뗀다. 꼬챙이 위(옆으로 m_SkewerSideM 안)면 막대를 따라 떨어지고, 아니면 지금 자리에 둔다.
+        /// </summary>
+        /// <returns>꼬챙이에 꽂혔으면 true</returns>
+        public bool LeaveTaken()
+        {
+            if (m_Taken == null) return false;
+
+            m_Taken.transform.SetParent(transform, true);
+            bool onSkewer = SkewerFall.TryDrop(m_Taken, m_SkewerSideM);
+            m_Left.Add(m_Taken);
+            m_Taken = null;
+            return onSkewer;
+        }
+
+        /// <summary>두고 온 과일과 가져와 든 과일을 모두 없앤다. 새 키팅을 시작할 때 부른다.</summary>
+        public void ClearTaken()
+        {
+            LeaveTaken();
+            foreach (GameObject block in m_Left)
+                if (block != null) Discard(block);
+            m_Left.Clear();
+        }
+
+        /// <summary>든 과일이 className 이면 프리팹의 기본 방향에서 얼마나 돌아가 있는지 준다.</summary>
+        public bool TryGetHeldTurn(string className, out Quaternion turn)
+        {
+            turn = Quaternion.identity;
+            if (m_Held == null || m_HeldName != className) return false;
+
+            turn = m_Held.transform.rotation * Quaternion.Inverse(PrefabFor(className).transform.rotation);
+            return true;
+        }
+
         /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
         public void Remove(string className)
         {
@@ -484,10 +553,39 @@ namespace ToyFactory.Perception
                 return null;
             }
 
-            // 로봇 링크 아래에서 바로 만들면 물리를 끄기 전에 블록의 ArticulationBody 가 로봇에 엮일 수 있어, 끈 뒤에 옮긴다.
-            GameObject block = Spawn(prefab, parent.position, parent.rotation * prefab.transform.rotation, transform);
+            // 물리 부품을 꺼 두기만 하면 LIMO 처럼 움직이는 부모를 따라가지 않을 수 있어, 보이는 모양만 옮겨 담는다.
+            GameObject source = Spawn(prefab, parent.position, parent.rotation * prefab.transform.rotation, transform);
+            GameObject block = CopyVisuals(source);
+            Discard(source);
             block.transform.SetParent(parent, true);
             return block;
+        }
+
+        // 물리·충돌·스크립트 없이 메시만 가진 사본. 위치와 방향은 source 와 같다.
+        static GameObject CopyVisuals(GameObject source)
+        {
+            var root = new GameObject(source.name.Replace("(Clone)", ""));
+            root.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
+            foreach (MeshRenderer renderer in source.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (!renderer.enabled || !renderer.TryGetComponent(out MeshFilter filter)) continue;
+
+                var part = new GameObject(renderer.name);
+                part.transform.SetPositionAndRotation(renderer.transform.position, renderer.transform.rotation);
+                part.transform.localScale = renderer.transform.lossyScale;
+                part.transform.SetParent(root.transform, true);
+                part.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                part.AddComponent<MeshRenderer>().sharedMaterials = renderer.sharedMaterials;
+            }
+            return root;
+        }
+
+        static void Discard(GameObject block)
+        {
+            // Destroy 는 프레임 끝에야 없애므로, 그동안 보이거나 크기 계산에 섞이지 않게 먼저 끈다.
+            block.SetActive(false);
+            if (Application.isPlaying) Destroy(block);
+            else DestroyImmediate(block);
         }
 
         // 있는 블록은 옮기고 없으면 만든다. position 은 과일 윗면의 베이스 좌표다.
