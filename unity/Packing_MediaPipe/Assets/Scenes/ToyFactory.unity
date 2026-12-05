@@ -14725,10 +14725,12 @@ MonoBehaviour:
     marginPx: 80
     minDepthMm: 150
     maxDepthMm: 1200
+  m_ToolLengthExcessMm: 16.487
   m_ShowTcpMarker: 0
   m_TcpMarkerSize: 0.02
   m_HandName: tool_Link
   m_GripPointInHand: {x: 0.002932, y: 0.162487, z: -0.00068}
+  m_HoldPointInHand: {x: 0.002932, y: 0.144, z: -0.00068}
 --- !u!4 &559927651
 Transform:
   m_ObjectHideFlags: 0
@@ -16567,7 +16569,7 @@ Transform:
   m_GameObject: {fileID: 759848328}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.0130896, z: 0, w: 0.9999143}
-  m_LocalPosition: {x: 1.18725, y: 0, z: -0.11256}
+  m_LocalPosition: {x: 1.18725, y: 0.0065, z: -0.11256}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -25837,7 +25839,7 @@ Transform:
   m_GameObject: {fileID: 1594526851}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 1.444, y: 0.94, z: -0.612}
+  m_LocalPosition: {x: 1.457, y: 0.94, z: -0.612}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -26062,7 +26064,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3633099133513747177, guid: c5e9c589d3eee45478a581047197837a, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.025
+      value: 0.0315
       objectReference: {fileID: 0}
     - target: {fileID: 3633099133513747177, guid: c5e9c589d3eee45478a581047197837a, type: 3}
       propertyPath: m_LocalPosition.z
@@ -30078,7 +30080,7 @@ Transform:
   m_GameObject: {fileID: 1926328796}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 1.609, y: 0, z: 0}
+  m_LocalPosition: {x: 1.609, y: 0.0065, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:

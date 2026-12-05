@@ -136,6 +136,11 @@ namespace ToyFactory.Perception
         [SerializeField, Min(1)] int m_MissLimit = 3;
         [SerializeField] CameraSettings m_Camera = new CameraSettings();
 
+        [Header("실물 높이 보정")]
+        [Tooltip("컨트롤러 공구 좌표계 2번(162.487 mm)이 실측 손가락 끝(146 mm)보다 긴 만큼 [mm]. " +
+                 "바닥·재료 높이는 2번으로 잰 값이라 이만큼 낮으므로 화면에서만 올려 놓는다")]
+        [SerializeField] float m_ToolLengthExcessMm = 16.487f;
+
         [Header("확인용")]
         [Tooltip("디버그용. TCP 위치에 작은 공을 보인다. 실시간 값(FR5 TCP Marker Feed)이 있으면 따라가고, 없으면 촬영 자세에 둔다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다. Play 중에도 켜고 끌 수 있다.")]
         [SerializeField] bool m_ShowTcpMarker = false;
@@ -144,8 +149,10 @@ namespace ToyFactory.Perception
         [Header("로봇이 든 과일")]
         [Tooltip("Base Link 아래에서 이 이름의 링크에 든 과일을 붙인다")]
         [SerializeField] string m_HandName = "tool_Link";
-        [Tooltip("그 링크 기준의 잡는 지점. 기본값은 FR5 도구 2번의 TCP (-0.68, -2.932, 162.487 mm)")]
+        [Tooltip("그 링크 기준의 공구 좌표계 2번 TCP (-0.68, -2.932, 162.487 mm). 모델과 실물의 TCP 를 비교할 때 쓴다")]
         [SerializeField] Vector3 m_GripPointInHand = new Vector3(0.002932f, 0.162487f, -0.00068f);
+        [Tooltip("그 링크 기준으로 든 과일의 중심을 두는 곳. 손가락 끝(146 mm)보다 조금 안쪽이다")]
+        [SerializeField] Vector3 m_HoldPointInHand = new Vector3(0.002932f, 0.144f, -0.00068f);
 
         class PlacedBlock
         {
@@ -275,7 +282,7 @@ namespace ToyFactory.Perception
 
             m_HeldName = className;
             if (TryGetBounds(m_Held, out Bounds bounds))
-                m_Held.transform.position += hand.TransformPoint(m_GripPointInHand) - bounds.center;
+                m_Held.transform.position += hand.TransformPoint(m_HoldPointInHand) - bounds.center;
         }
 
         /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
@@ -347,7 +354,8 @@ namespace ToyFactory.Perception
                 return false;
             }
 
-            Vector3 top = ToWorld(position);
+            // 보이는 위치만 올린다. 카메라에 보이는지는 잰 좌표 그대로 따진다.
+            Vector3 top = ToWorld(position + new Vector3Mm(0, 0, m_ToolLengthExcessMm));
 
             // 밖에서 지운 블록은 다시 만든다.
             if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
