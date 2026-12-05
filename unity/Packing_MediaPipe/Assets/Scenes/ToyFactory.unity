@@ -3792,6 +3792,7 @@ MonoBehaviour:
   - 0
   - 0
   - 0
+  m_IgnoreGravity: 1
 --- !u!114 &237156003
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4774,7 +4775,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 293016120}
   serializedVersion: 2
-  m_LocalRotation: {x: -6.1184923e-08, y: 0.94719076, z: -1.645046e-08, w: 0.32067078}
+  m_LocalRotation: {x: -0.00000006118492, y: 0.94719076, z: -0.00000001645046, w: 0.32067078}
   m_LocalPosition: {x: 0.00000015553087, y: -0.000000009174172, z: -0.3950102}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -14655,6 +14656,7 @@ GameObject:
   - component: {fileID: 559927650}
   - component: {fileID: 559927652}
   - component: {fileID: 559927653}
+  - component: {fileID: 559927654}
   m_Layer: 0
   m_Name: BlockViewer
   m_TagString: Untagged
@@ -14723,8 +14725,10 @@ MonoBehaviour:
     marginPx: 80
     minDepthMm: 150
     maxDepthMm: 1200
-  m_ShowTcpMarker: 1
+  m_ShowTcpMarker: 0
   m_TcpMarkerSize: 0.02
+  m_HandName: tool_Link
+  m_GripPointInHand: {x: 0.002932, y: 0.162487, z: -0.00068}
 --- !u!4 &559927651
 Transform:
   m_ObjectHideFlags: 0
@@ -14770,9 +14774,35 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.Fr5WorkboxSubscriber
   m_Placer: {fileID: 559927650}
+  m_KitBox: {fileID: 0}
   m_WorkboxTopic: /perception/workbox_items
   m_PickedTopic: /kitting/picked_item
+  m_PlacedTopic: /kitting/placed_item
   m_TestJson: {fileID: 4900000, guid: e6bff69ba326457cb8347bb1011bec1c, type: 3}
+  m_TestKitting:
+  - blueberry
+  - strawberry
+  - orange
+  - grape
+  - starfruit
+  m_TestPick: grape
+--- !u!114 &559927654
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 559927649}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a5d5151192d146288bab860ba9e022fe, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.Fr5TcpMarkerFeed
+  m_Placer: {fileID: 559927650}
+  m_Joints: {fileID: 237156002}
+  m_ToolOffsetMm: {x: -0.68, y: -2.932, z: 162.487}
+  m_RecordPath: Logs/tcp_error.csv
+  m_MaxJointAgeSec: 1
 --- !u!1 &574258528
 GameObject:
   m_ObjectHideFlags: 0
@@ -16865,7 +16895,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 792396919}
   serializedVersion: 2
-  m_LocalRotation: {x: 5.5660608e-08, y: -0.96701484, z: 2.0542008e-08, w: 0.25472005}
+  m_LocalRotation: {x: 0.000000055660607, y: -0.96701485, z: 0.000000020542007, w: 0.25472006}
   m_LocalPosition: {x: -0.000000011175871, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -18708,7 +18738,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 917812920}
   serializedVersion: 2
-  m_LocalRotation: {x: 6.486826e-09, y: -0.81439924, z: 3.6683779e-08, w: 0.58030504}
+  m_LocalRotation: {x: 0.000000006486826, y: -0.81439924, z: 0.00000003668378, w: 0.58030504}
   m_LocalPosition: {x: -0.000000026076691, y: 0, z: -0.42500007}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -21040,8 +21070,8 @@ ArticulationBody:
   m_Enabled: 1
   serializedVersion: 6
   m_Mass: 0.1
-  m_ParentAnchorPosition: {x: 0.00000044384853, y: 0.09999996, z: 0.000000021226363}
-  m_ParentAnchorRotation: {x: 0, y: 0, z: 0.7071072, w: 0.7071072}
+  m_ParentAnchorPosition: {x: 0.00000019367505, y: 0.100000165, z: 0.00000013891795}
+  m_ParentAnchorRotation: {x: 0, y: 0, z: 0.707107, w: 0.707107}
   m_AnchorPosition: {x: 0, y: 0, z: 0}
   m_AnchorRotation: {x: 0, y: 0, z: 0.70710677, w: 0.70710677}
   m_MatchAnchors: 1
@@ -26814,7 +26844,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1666210751}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.21689981, y: 0.21689894, z: 0.67302032, w: 0.67301783}
+  m_LocalRotation: {x: -0.21689981, y: 0.21689893, z: 0.6730203, w: 0.67301786}
   m_LocalPosition: {x: 0.00000007945033, y: 0.10200031, z: 0.000000052453288}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -29138,7 +29168,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1861233692}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.49870336, y: 0.49870156, z: -0.50129523, w: 0.50129318}
+  m_LocalRotation: {x: 0.49870336, y: 0.49870157, z: -0.5012952, w: 0.5012932}
   m_LocalPosition: {x: 0.00000024607988, y: 0.102100074, z: 0.00000012916595}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -31877,7 +31907,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2045522360}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.3911433, y: 0.39114177, z: -0.58907458, w: 0.5890724}
+  m_LocalRotation: {x: 0.3911433, y: 0.39114177, z: -0.58907455, w: 0.5890724}
   m_LocalPosition: {x: -0.00000001759794, y: 0.15199995, z: 0.000000003557135}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
