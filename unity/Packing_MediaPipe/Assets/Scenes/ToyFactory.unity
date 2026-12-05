@@ -26074,6 +26074,10 @@ PrefabInstance:
     m_TransformParent: {fileID: 353510298}
     m_Modifications:
     - target: {fileID: 1779992758863459943, guid: c5e9c589d3eee45478a581047197837a, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1779992758863459943, guid: c5e9c589d3eee45478a581047197837a, type: 3}
       propertyPath: m_Name
       value: KitBoxLid
       objectReference: {fileID: 0}
@@ -33837,6 +33841,74 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 7428058980636486992, guid: 7b12c9f9e68c5414bbeafd7ed231de49, type: 3}
   m_PrefabInstance: {fileID: 1604271301}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1907350001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1907350002}
+  - component: {fileID: 1907350003}
+  - component: {fileID: 1907350004}
+  m_Layer: 0
+  m_Name: CardSpot
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1907350002
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907350001}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
+  m_LocalPosition: {x: 1.5015, y: 0.9418, z: -0.2049}
+  m_LocalScale: {x: 1.0377, y: 1, z: 1.0096}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 90, z: 0}
+--- !u!114 &1907350003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907350001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d870b7e6a48dd2f4f86cf08c47c18fe3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ToyFactory.Perception::ToyFactory.Perception.CardPlacer
+  m_Cards:
+  - number: 16
+    prefab: {fileID: 100001, guid: 876c868787004115a1a044418beaef8e, type: 3}
+  - number: 17
+    prefab: {fileID: 100001, guid: 311b8c80be8943718cc1adaea1fcc1a6, type: 3}
+  - number: 18
+    prefab: {fileID: 100001, guid: 2e1c19001b324b22982c1c8328dc1f20, type: 3}
+  m_UpSide: b
+--- !u!114 &1907350004
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907350001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: de4b96c64686407b93026323466ecf89, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.CardPageSubscriber
+  m_Cards: {fileID: 1907350003}
+  m_Topic: /perception/card_page
+  m_TestCardId: card_16_a
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -33853,3 +33925,4 @@ SceneRoots:
   - {fileID: 559927651}
   - {fileID: 253265347}
   - {fileID: 617769655}
+  - {fileID: 1907350002}
