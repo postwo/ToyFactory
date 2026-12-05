@@ -35,6 +35,10 @@ namespace ToyFactory.Robot
         [Tooltip("실물 각도에 더하는 값(도)")]
         [SerializeField] float[] m_OffsetsDeg = { 0, 0, 0, 0, 0, 0 };
 
+        [Header("물리")]
+        [Tooltip("모델의 팔에 중력을 주지 않는다. 중력이 있으면 드라이브가 버티는 만큼 처져 실물 자세와 어긋난다")]
+        [SerializeField] bool m_IgnoreGravity = true;
+
         readonly Dictionary<string, int> m_IndexByName = new Dictionary<string, int>();
         ArticulationBody[] m_Joints;
         ROSConnection m_Ros;
@@ -86,6 +90,9 @@ namespace ToyFactory.Robot
 
         void Start()
         {
+            if (m_IgnoreGravity)
+                foreach (ArticulationBody body in GetComponentsInChildren<ArticulationBody>(true)) body.useGravity = false;
+
             // 씬 다시 불러오기를 끈 상태에서는 이전 Play 의 값이 남아 새 값처럼 보일 수 있다.
             LastActualDeg = null;
             LastReceivedRealtime = null;
