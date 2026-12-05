@@ -137,8 +137,8 @@ namespace ToyFactory.Perception
         [SerializeField] CameraSettings m_Camera = new CameraSettings();
 
         [Header("확인용")]
-        [Tooltip("TCP 위치에 작은 공을 놓는다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다.")]
-        [SerializeField] bool m_ShowTcpMarker = true;
+        [Tooltip("디버그용. TCP 위치에 작은 공을 보인다. 실시간 값(FR5 TCP Marker Feed)이 있으면 따라가고, 없으면 촬영 자세에 둔다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다. Play 중에도 켜고 끌 수 있다.")]
+        [SerializeField] bool m_ShowTcpMarker = false;
         [SerializeField] float m_TcpMarkerSize = 0.02f;
 
         [Header("로봇이 든 과일")]
@@ -174,6 +174,8 @@ namespace ToyFactory.Perception
         // 과일은 종류마다 하나라서 종류 이름으로 블록을 찾는다.
         readonly Dictionary<string, PlacedBlock> m_Placed = new Dictionary<string, PlacedBlock>();
         GameObject m_Marker;
+        Vector3? m_MarkerPosition;
+        bool m_HasLiveTcp;
         GameObject m_Held;
         string m_HeldName;
         string m_PoseProblem;
@@ -426,11 +428,57 @@ namespace ToyFactory.Perception
             return block;
         }
 
+        /// <summary>디버그용 공을 지금의 TCP 위치(FR5 베이스 좌표)로 옮긴다. 한 번 부르면 촬영 자세는 더 이상 쓰지 않는다.</summary>
+        public void ShowLiveTcp(Vector3Mm basePosition)
+        {
+            if (m_BaseLink == null) return;
+
+            m_HasLiveTcp = true;
+            m_MarkerPosition = ToWorld(basePosition);
+            RefreshTcpMarker();
+        }
+
+        /// <summary>지금의 TCP 를 보일 수 없을 때 공을 치운다.</summary>
+        public void HideLiveTcp()
+        {
+            m_HasLiveTcp = true;
+            m_MarkerPosition = null;
+            RefreshTcpMarker();
+        }
+
+        /// <summary>화면의 로봇 모델에서 그리퍼가 잡는 지점(FR5 베이스 좌표). 그리퍼 링크를 찾지 못하면 false.</summary>
+        public bool TryGetModelTcp(out Vector3Mm basePosition)
+        {
+            Transform hand = FindHand();
+            if (hand == null)
+            {
+                basePosition = default;
+                return false;
+            }
+
+            basePosition = Vector3Mm.FromUnityLocal(m_BaseLink.InverseTransformPoint(hand.TransformPoint(m_GripPointInHand)));
+            return true;
+        }
+
+        // 촬영 자세의 TCP. 실시간 값이 없을 때(가짜 데이터 확인 등)만 쓴다.
+        // 숨겨 둔 동안에도 위치는 기억해, 나중에 켜면 다음 인식 결과를 기다리지 않고 바로 보이게 한다.
         void UpdateTcpMarker(Vector3 position)
         {
-            if (!m_ShowTcpMarker)
+            if (m_HasLiveTcp) return;
+
+            m_MarkerPosition = position;
+            RefreshTcpMarker();
+        }
+
+        // Play 중에 Inspector 에서 켜고 끈 것을 바로 반영한다.
+        void Update() => RefreshTcpMarker();
+
+        void RefreshTcpMarker()
+        {
+            if (!m_ShowTcpMarker || m_MarkerPosition == null)
             {
                 if (m_Marker != null) Destroy(m_Marker);
+                m_Marker = null;
                 return;
             }
 
@@ -442,7 +490,7 @@ namespace ToyFactory.Perception
                 m_Marker.transform.SetParent(transform, true);
             }
 
-            m_Marker.transform.position = position;
+            m_Marker.transform.position = m_MarkerPosition.Value;
             m_Marker.transform.localScale = Vector3.one * m_TcpMarkerSize;
         }
 
