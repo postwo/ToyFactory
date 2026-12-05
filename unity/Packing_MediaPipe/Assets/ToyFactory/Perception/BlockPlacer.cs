@@ -185,6 +185,10 @@ namespace ToyFactory.Perception
         bool m_HasLiveTcp;
         GameObject m_Held;
         string m_HeldName;
+        // 그리퍼가 닫히는 것만 보고 든 과일의 원래 자리. 집었다는 알림이 오면 비운다.
+        (PlacedBlock Record, Transform Parent, Vector3 Position, Quaternion Rotation)? m_Grab;
+        // 손가락이 내려오고 있어 그 사이로 옮겨 둔 작업박스 과일. Home 은 옮기기 전의 자리다.
+        (string Name, PlacedBlock Record, Vector3 Home, Quaternion Rotation, Bounds Bounds)? m_Aim;
         string m_PoseProblem;
         AbsenceTracker m_Absence;
 
@@ -262,8 +266,16 @@ namespace ToyFactory.Perception
                 return;
             }
 
-            // 같은 알림이 다시 와도 이미 든 것을 그대로 둔다.
-            if (m_Held != null && m_HeldName == className) return;
+            // 같은 알림이 다시 와도 이미 든 것을 그대로 둔다. 닫히는 것을 보고 먼저 든 것이면 이제 확정한다.
+            if (m_Held != null && m_HeldName == className)
+            {
+                m_Grab = null;
+                return;
+            }
+
+            // 닫히는 것을 보고 다른 과일을 들었으면 잘못 고른 것이라 제자리에 돌려놓는다.
+            ReturnAim();
+            ReturnGrab();
             DropHeld();
 
             if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
@@ -289,6 +301,108 @@ namespace ToyFactory.Perception
                 float half = Vector3.Dot(bounds.extents, new Vector3(Mathf.Abs(down.x), Mathf.Abs(down.y), Mathf.Abs(down.z)));
                 m_Held.transform.position += hand.TransformPoint(m_HeldBottomInHand) - down * half - bounds.center;
             }
+        }
+
+        /// <summary>닫히는 것을 보고 들었지만 아직 집었다는 알림이 없는 과일이 있는지</summary>
+        public bool HasUnconfirmedGrab => m_Grab != null;
+
+        /// <summary>지금 손가락 사이로 옮겨 둔 과일의 이름. 없으면 null</summary>
+        public string AimedName => m_Aim?.Name;
+
+        /// <summary>
+        /// 손가락이 작업박스의 과일로 내려오면 그 과일을 두 손가락 가운데로 옮긴다 (높이는 그대로). 실물 로봇은 가까이 가서
+        /// 위치를 다시 맞추는데 그 값은 오지 않아, 처음 인식한 자리에 두면 손가락이 과일을 뚫는다.
+        /// 처음 자리에서 옆으로 maxSide 안, 파지점이 과일 바닥에서 위로 maxHeight [m] 안일 때만이며 벗어나면 돌려놓는다.
+        /// </summary>
+        /// <param name="step">이번에 옮길 수 있는 최대 거리 [m]</param>
+        public void Aim(float maxSide, float maxHeight, float step)
+        {
+            Transform hand = FindHand();
+            if (hand == null || m_Held != null)
+            {
+                ReturnAim();
+                return;
+            }
+
+            Vector3 grip = hand.TransformPoint(m_HeldBottomInHand);
+            string nearest = null;
+            Bounds home = default;
+            float nearestSide = maxSide;
+            foreach (KeyValuePair<string, PlacedBlock> entry in m_Placed)
+            {
+                if (entry.Value.Block == null) continue;
+
+                // 이미 옮겨 둔 과일은 옮기기 전의 자리로 따진다.
+                Bounds bounds;
+                if (m_Aim is var (name, _, _, _, before) && name == entry.Key) bounds = before;
+                else if (!TryGetBounds(entry.Value.Block, out bounds)) continue;
+
+                float side = new Vector2(bounds.center.x - grip.x, bounds.center.z - grip.z).magnitude;
+                float height = grip.y - bounds.min.y;
+                if (side > nearestSide || height > maxHeight || height < -maxHeight) continue;
+
+                nearest = entry.Key;
+                nearestSide = side;
+                home = bounds;
+            }
+
+            if (m_Aim != null && m_Aim?.Name != nearest) ReturnAim();
+            if (nearest == null) return;
+
+            PlacedBlock record = m_Placed[nearest];
+            Transform block = record.Block.transform;
+            if (m_Aim == null) m_Aim = (nearest, record, block.position, block.rotation, home);
+
+            SquareWithHand(block, hand, PrefabFor(nearest));
+            if (!TryGetBounds(record.Block, out Bounds now)) return;
+
+            var target = new Vector3(grip.x, now.center.y, grip.z);
+            block.position += Vector3.MoveTowards(now.center, target, step) - now.center;
+        }
+
+        /// <summary>옮겨 둔 과일을 처음 자리로 돌려놓는다.</summary>
+        public void ReturnAim()
+        {
+            if (m_Aim is var (_, record, home, rotation, _) && record.Block != null)
+                record.Block.transform.SetPositionAndRotation(home, rotation);
+            m_Aim = null;
+        }
+
+        /// <summary>
+        /// 손가락 사이로 옮겨 둔 과일을 든다. PickUp 이 같은 과일로 확정하기 전까지는 ReturnGrab 으로 돌려놓을 수 있다.
+        /// 파지점이 과일 바닥에서 maxHeight [m] 안까지 내려오지 않았으면 false.
+        /// </summary>
+        public bool TryGrabAimed(float maxHeight)
+        {
+            Transform hand = FindHand();
+            if (hand == null || !(m_Aim is var (name, record, home, rotation, bounds))) return false;
+            if (Mathf.Abs(hand.TransformPoint(m_HeldBottomInHand).y - bounds.min.y) > maxHeight) return false;
+
+            var origin = (record, record.Block.transform.parent, home, rotation);
+            m_Aim = null;
+            PickUp(name);
+            m_Grab = origin;
+            return true;
+        }
+
+        /// <summary>확정되지 않은 채 든 과일을 작업박스의 원래 자리에 돌려놓는다.</summary>
+        public void ReturnGrab()
+        {
+            if (!(m_Grab is var (record, parent, position, rotation)) || m_Held == null) return;
+
+            // 그 사이 새 인식 결과가 같은 과일을 다시 놓았으면 든 것은 지운다.
+            if (m_Placed.ContainsKey(m_HeldName))
+            {
+                DropHeld();
+                return;
+            }
+
+            m_Held.transform.SetParent(parent, true);
+            m_Held.transform.SetPositionAndRotation(position, rotation);
+            m_Placed[m_HeldName] = record;
+            m_Held = null;
+            m_HeldName = null;
+            m_Grab = null;
         }
 
         // 실물은 손가락이 과일의 옆면에 맞춰 잡지만, 작업박스의 과일은 방향을 몰라 기본 방향으로 놓여 있다.
@@ -318,6 +432,7 @@ namespace ToyFactory.Perception
         /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
         public void Remove(string className)
         {
+            if (m_Aim?.Name == className) m_Aim = null;
             RemoveFromBox(className);
             if (m_HeldName == className) DropHeld();
         }
@@ -327,6 +442,7 @@ namespace ToyFactory.Perception
             if (m_Held != null) Destroy(m_Held);
             m_Held = null;
             m_HeldName = null;
+            m_Grab = null;
         }
 
         Transform FindHand()

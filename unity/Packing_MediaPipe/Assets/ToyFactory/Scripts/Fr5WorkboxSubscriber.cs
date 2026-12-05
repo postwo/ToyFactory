@@ -25,6 +25,21 @@ namespace ToyFactory.Robot
         [Tooltip("든 과일의 바닥이 목표 칸 바닥에서 위로 이 높이 [m] 안일 때만 내려놓는다")]
         [SerializeField, Min(0f)] float m_ReleaseHeightM = 0.025f;
 
+        [Header("작업박스에서 집기")]
+        [Tooltip("집었다는 알림은 로봇이 들어 올린 뒤에 온다. 손가락이 내려오면 과일을 그 사이로 옮기고, 그리퍼가 닫히면 바로 든다. 위의 Gripper 가 있어야 한다")]
+        [SerializeField] bool m_GrabOnClose = true;
+        [Tooltip("처음 인식한 자리에서 옆으로 이 거리 [m] 안에 손가락이 내려온 과일만 옮긴다")]
+        [SerializeField, Min(0f)] float m_AimSideM = 0.05f;
+        [Tooltip("파지점이 과일 바닥에서 이 높이 [m] 안으로 내려오면 옮기기 시작한다")]
+        [SerializeField, Min(0f)] float m_AimHeightM = 0.08f;
+        [Tooltip("과일을 손가락 사이로 옮기는 속도 [m/s]")]
+        [SerializeField, Min(0.01f)] float m_AimSpeedMps = 0.3f;
+        [Tooltip("파지점이 과일 바닥에서 이 높이 [m] 안일 때 닫히면 집는다")]
+        [SerializeField, Min(0f)] float m_GrabHeightM = 0.035f;
+        [Tooltip("이 % 이하가 아래 시간 동안 계속되면 빈손으로 본다")]
+        [SerializeField, Range(0f, 50f)] float m_EmptyPercent = 3f;
+        [SerializeField, Min(0f)] float m_EmptyHoldSec = 3f;
+
         [Header("ROS")]
         [SerializeField] string m_WorkboxTopic = RosTopics.WorkboxItems;
         [SerializeField] string m_PickedTopic = RosTopics.KittingPicked;
@@ -43,8 +58,13 @@ namespace ToyFactory.Robot
         bool m_Subscribed;
 
         // 지금 들고 가는 과일과 목표 칸. 집은 뒤 닫힌 것을 본 다음에 열려야 놓은 것이다.
-        PickedMessage m_Carrying;
+        // NonSerialized 가 없으면 스크립트를 다시 컴파일할 때 에디터가 null 을 빈 객체로 되살려, 늘 운반 중으로 본다.
+        [System.NonSerialized] PickedMessage m_Carrying;
         bool m_SawClosed;
+
+        // 그리퍼가 열린 것을 본 뒤의 닫힘만 새로 집는 것으로 친다.
+        bool m_ReadyToGrab;
+        float? m_EmptySince;
 
         void Reset() => m_Placer = GetComponent<BlockPlacer>();
 
@@ -56,6 +76,12 @@ namespace ToyFactory.Robot
                 return;
             }
 
+            // 씬 다시 불러오기를 끈 상태에서는 이전 Play 의 운반 상태가 남을 수 있다.
+            m_Carrying = null;
+            m_SawClosed = false;
+            m_ReadyToGrab = false;
+            m_EmptySince = null;
+
             m_Ros = ROSConnection.GetOrCreateInstance();
             m_Ros.Subscribe<StringMsg>(m_WorkboxTopic, OnWorkbox);
             m_Ros.Subscribe<StringMsg>(m_PickedTopic, OnPicked);
@@ -65,7 +91,13 @@ namespace ToyFactory.Robot
 
         void Update()
         {
-            if (m_Carrying == null || m_Gripper == null || !(m_Gripper.LivePercent is float percent)) return;
+            if (m_Gripper == null || m_Placer == null || !(m_Gripper.LivePercent is float percent)) return;
+
+            if (m_Carrying == null)
+            {
+                if (m_GrabOnClose) FollowGrab(percent);
+                return;
+            }
 
             if (percent < m_OpenPercent)
             {
@@ -79,6 +111,38 @@ namespace ToyFactory.Robot
                 || !m_KitBox.IsAtSlot(m_Carrying.target_slot, bottom, m_ReleaseSideM, m_ReleaseHeightM)) return;
 
             PutInSlot(m_Carrying.item, m_Carrying.target_slot);
+        }
+
+        void FollowGrab(float percent)
+        {
+            bool open = percent >= m_OpenPercent;
+            if (open) m_ReadyToGrab = true;
+
+            if (m_Placer.HasUnconfirmedGrab)
+            {
+                if (percent > m_EmptyPercent) m_EmptySince = null;
+                else m_EmptySince ??= Time.time;
+
+                // 다시 벌어졌거나 빈손으로 끝까지 닫힌 채면 집지 못한 것이다.
+                if (open || Time.time - m_EmptySince > m_EmptyHoldSec)
+                {
+                    Debug.Log($"[ToyFactory] 집기 알림 없이 그리퍼가 {percent:F0} % 라 과일을 작업박스에 돌려놓습니다", this);
+                    m_Placer.ReturnGrab();
+                }
+                return;
+            }
+
+            string before = m_Placer.AimedName;
+            m_Placer.Aim(m_AimSideM, m_AimHeightM, m_AimSpeedMps * Time.deltaTime);
+            string aimed = m_Placer.AimedName;
+            if (aimed != null && aimed != before)
+                Debug.Log($"[ToyFactory] {aimed} 을(를) 손가락 사이로 옮깁니다 (그리퍼 {percent:F0} %)", this);
+
+            if (open || !m_ReadyToGrab || !m_Placer.TryGrabAimed(m_GrabHeightM)) return;
+
+            m_ReadyToGrab = false;
+            m_EmptySince = null;
+            Debug.Log($"[ToyFactory] 그리퍼가 닫혀({percent:F0} %) {aimed} 을(를) 듭니다", this);
         }
 
         void OnDestroy()
