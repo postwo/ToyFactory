@@ -151,8 +151,8 @@ namespace ToyFactory.Perception
         [SerializeField] string m_HandName = "tool_Link";
         [Tooltip("그 링크 기준의 공구 좌표계 2번 TCP (-0.68, -2.932, 162.487 mm). 모델과 실물의 TCP 를 비교할 때 쓴다")]
         [SerializeField] Vector3 m_GripPointInHand = new Vector3(0.002932f, 0.162487f, -0.00068f);
-        [Tooltip("그 링크 기준으로 든 과일의 중심을 두는 곳. 손가락 끝(146 mm)보다 조금 안쪽이다")]
-        [SerializeField] Vector3 m_HoldPointInHand = new Vector3(0.002932f, 0.144f, -0.00068f);
+        [Tooltip("그 링크 기준으로 든 과일의 바닥을 두는 곳. 놓는 자세(TCP z 84)에서 실물이 칸 바닥보다 약 5 mm 떠 있는 것에 맞춘 값으로, 손가락 끝(146 mm)보다 8.5 mm 앞이다")]
+        [SerializeField] Vector3 m_HeldBottomInHand = new Vector3(0.002932f, 0.1545f, -0.00068f);
 
         class PlacedBlock
         {
@@ -281,8 +281,38 @@ namespace ToyFactory.Perception
             }
 
             m_HeldName = className;
+            SquareWithHand(m_Held.transform, hand, PrefabFor(className));
             if (TryGetBounds(m_Held, out Bounds bounds))
-                m_Held.transform.position += hand.TransformPoint(m_HoldPointInHand) - bounds.center;
+            {
+                // 과일마다 키가 달라 중심이 아니라 공구 방향의 끝면을 맞춘다. 그래야 키 큰 과일이 바닥을 뚫지 않는다.
+                Vector3 down = hand.up;
+                float half = Vector3.Dot(bounds.extents, new Vector3(Mathf.Abs(down.x), Mathf.Abs(down.y), Mathf.Abs(down.z)));
+                m_Held.transform.position += hand.TransformPoint(m_HeldBottomInHand) - down * half - bounds.center;
+            }
+        }
+
+        // 실물은 손가락이 과일의 옆면에 맞춰 잡지만, 작업박스의 과일은 방향을 몰라 기본 방향으로 놓여 있다.
+        // 그대로 들면 비스듬한 채 칸에 들어가 모서리가 칸막이를 뚫으므로, 가까운 쪽 옆면을 손에 맞춰 세워 돌린다.
+        static void SquareWithHand(Transform block, Transform hand, GameObject prefab)
+        {
+            Vector3 handAxis = Vector3.ProjectOnPlane(hand.right, Vector3.up);
+            Vector3 blockAxis = Vector3.ProjectOnPlane(
+                block.rotation * Quaternion.Inverse(prefab.transform.rotation) * Vector3.right, Vector3.up);
+            if (handAxis.sqrMagnitude < 0.01f || blockAxis.sqrMagnitude < 0.01f) return;
+
+            float turn = Vector3.SignedAngle(blockAxis, handAxis, Vector3.up);
+            turn -= 90f * Mathf.Round(turn / 90f);
+            block.rotation = Quaternion.AngleAxis(turn, Vector3.up) * block.rotation;
+        }
+
+        /// <summary>그리퍼에 든 과일이 className 이면 그 바닥 가운데의 월드 좌표를 준다.</summary>
+        public bool TryGetHeldBottom(string className, out Vector3 bottom)
+        {
+            bottom = default;
+            if (m_Held == null || m_HeldName != className || !TryGetBounds(m_Held, out Bounds bounds)) return false;
+
+            bottom = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            return true;
         }
 
         /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
@@ -466,6 +496,13 @@ namespace ToyFactory.Perception
 
             basePosition = Vector3Mm.FromUnityLocal(m_BaseLink.InverseTransformPoint(hand.TransformPoint(m_GripPointInHand)));
             return true;
+        }
+
+        /// <summary>FR5 베이스 좌표를 씬의 월드 좌표로 바꾼다. Base Link 가 없으면 false.</summary>
+        public bool TryBaseToWorld(Vector3Mm basePosition, out Vector3 world)
+        {
+            world = m_BaseLink == null ? default : ToWorld(basePosition);
+            return m_BaseLink != null;
         }
 
         // 촬영 자세의 TCP. 실시간 값이 없을 때(가짜 데이터 확인 등)만 쓴다.

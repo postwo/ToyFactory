@@ -14,6 +14,8 @@ namespace ToyFactory.EditorTools
         const float BoxDepth = 0.045f;
         const float BoxHeight = 0.045f;
         const float Board = 0.003f;
+        // 긴 벽과 칸막이의 바닥 윗면 위 높이. 실물은 바닥판까지 16 mm, 바닥판 5 mm 다. 더 높이면 놓으러 온 그리퍼가 뚫는다.
+        const float SideWallHeight = 0.011f;
         const int SlotCount = 5;
 
         // 제품 사진의 W × H는 구형 재료에, W × D는 단면형 재료에 적용한다.
@@ -124,7 +126,15 @@ namespace ToyFactory.EditorTools
             float wallY = Board + wallHeight * 0.5f;
             float insideDepth = BoxDepth - 2f * Board;
             Panel(root, "Bottom", new Vector3(BoxWidth, Board, BoxDepth), Vector3.up * (Board * 0.5f), material);
-            AddRim(root, BoxWidth, BoxDepth, wallHeight, wallY, material);
+            float sideY = Board + SideWallHeight * 0.5f;
+            float sideZ = (BoxDepth - Board) * 0.5f;
+            float endX = (BoxWidth - Board) * 0.5f;
+            var sideSize = new Vector3(BoxWidth, SideWallHeight, Board);
+            var endSize = new Vector3(Board, wallHeight, insideDepth);
+            Panel(root, "FrontWall", sideSize, new Vector3(0f, sideY, sideZ), material);
+            Panel(root, "BackWall", sideSize, new Vector3(0f, sideY, -sideZ), material);
+            Panel(root, "LeftWall", endSize, new Vector3(-endX, wallY, 0f), material);
+            Panel(root, "RightWall", endSize, new Vector3(endX, wallY, 0f), material);
 
             float slotWidth = (BoxWidth - (SlotCount + 1) * Board) / SlotCount;
             for (int i = 0; i < SlotCount; i++)
@@ -132,8 +142,8 @@ namespace ToyFactory.EditorTools
                 float left = -BoxWidth * 0.5f + Board + i * (slotWidth + Board);
                 Point(root, $"Slot_{i + 1:00}", new Vector3(left + slotWidth * 0.5f, Board, 0f));
                 if (i < SlotCount - 1)
-                    Panel(root, $"Divider_{i + 1:00}", new Vector3(Board, wallHeight, insideDepth),
-                        new Vector3(left + slotWidth + Board * 0.5f, wallY, 0f), material);
+                    Panel(root, $"Divider_{i + 1:00}", new Vector3(Board, SideWallHeight, insideDepth),
+                        new Vector3(left + slotWidth + Board * 0.5f, sideY, 0f), material);
             }
             Point(root, "LidSeat", Vector3.up * BoxHeight);
         }

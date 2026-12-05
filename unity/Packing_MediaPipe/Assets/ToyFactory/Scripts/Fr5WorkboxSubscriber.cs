@@ -15,6 +15,16 @@ namespace ToyFactory.Robot
         [Tooltip("비우면 같은 오브젝트에서 찾는다")]
         [SerializeField] KitBoxPlacer m_KitBox;
 
+        [Header("그리퍼를 열 때 내려놓기")]
+        [Tooltip("놓았다는 알림은 로봇이 촬영 자세로 돌아간 뒤에 온다. 그리퍼를 연결하면 칸에서 여는 순간 내려놓는다")]
+        [SerializeField] Fr5GripperSubscriber m_Gripper;
+        [Tooltip("그리퍼가 이 % 이상 열리면 놓은 것으로 본다 (run_kitting.py 의 GRIPPER_OPEN_MIN)")]
+        [SerializeField, Range(1f, 100f)] float m_OpenPercent = 90f;
+        [Tooltip("든 과일의 바닥이 목표 칸 바닥에서 옆으로 이 거리 [m] 안일 때만 내려놓는다")]
+        [SerializeField, Min(0f)] float m_ReleaseSideM = 0.03f;
+        [Tooltip("든 과일의 바닥이 목표 칸 바닥에서 위로 이 높이 [m] 안일 때만 내려놓는다")]
+        [SerializeField, Min(0f)] float m_ReleaseHeightM = 0.025f;
+
         [Header("ROS")]
         [SerializeField] string m_WorkboxTopic = RosTopics.WorkboxItems;
         [SerializeField] string m_PickedTopic = RosTopics.KittingPicked;
@@ -32,6 +42,10 @@ namespace ToyFactory.Robot
         ROSConnection m_Ros;
         bool m_Subscribed;
 
+        // 지금 들고 가는 과일과 목표 칸. 집은 뒤 닫힌 것을 본 다음에 열려야 놓은 것이다.
+        PickedMessage m_Carrying;
+        bool m_SawClosed;
+
         void Reset() => m_Placer = GetComponent<BlockPlacer>();
 
         void Start()
@@ -47,6 +61,24 @@ namespace ToyFactory.Robot
             m_Ros.Subscribe<StringMsg>(m_PickedTopic, OnPicked);
             m_Ros.Subscribe<StringMsg>(m_PlacedTopic, OnPlaced);
             m_Subscribed = true;
+        }
+
+        void Update()
+        {
+            if (m_Carrying == null || m_Gripper == null || !(m_Gripper.LivePercent is float percent)) return;
+
+            if (percent < m_OpenPercent)
+            {
+                m_SawClosed = true;
+                return;
+            }
+
+            // 칸에서 먼 곳에서 열렸으면 어디에 떨어졌는지 모르므로 놓았다는 알림을 기다린다.
+            if (!m_SawClosed || m_KitBox == null
+                || !m_Placer.TryGetHeldBottom(m_Carrying.item, out Vector3 bottom)
+                || !m_KitBox.IsAtSlot(m_Carrying.target_slot, bottom, m_ReleaseSideM, m_ReleaseHeightM)) return;
+
+            PutInSlot(m_Carrying.item, m_Carrying.target_slot);
         }
 
         void OnDestroy()
@@ -118,6 +150,10 @@ namespace ToyFactory.Robot
             }
 
             m_Placer.PickUp(message.item);
+
+            if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
+            m_Carrying = message.target_slot > 0 ? message : null;
+            m_SawClosed = false;
         }
 
         void OnPlaced(StringMsg msg)
@@ -128,8 +164,14 @@ namespace ToyFactory.Robot
                 return;
             }
 
+            PutInSlot(message.item, message.slot);
+        }
+
+        void PutInSlot(string item, int slot)
+        {
+            m_Carrying = null;
             // 들고 있던 것을 내려놓는다. 집기 알림을 놓쳤으면 작업박스에 남은 것을 치운다.
-            m_Placer.Remove(message.item);
+            m_Placer.Remove(item);
 
             if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
             if (m_KitBox == null)
@@ -138,7 +180,7 @@ namespace ToyFactory.Robot
                 return;
             }
 
-            m_KitBox.Put(message.item, message.slot);
+            m_KitBox.Put(item, slot);
         }
     }
 }

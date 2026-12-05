@@ -14055,7 +14055,7 @@ Transform:
   m_GameObject: {fileID: 474659071}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalPosition: {x: 0, y: -0.013, z: 0}
   m_LocalScale: {x: 0.19, y: 0.012, z: 0.24}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -14657,6 +14657,7 @@ GameObject:
   - component: {fileID: 559927652}
   - component: {fileID: 559927653}
   - component: {fileID: 559927654}
+  - component: {fileID: 559927655}
   m_Layer: 0
   m_Name: BlockViewer
   m_TagString: Untagged
@@ -14730,7 +14731,7 @@ MonoBehaviour:
   m_TcpMarkerSize: 0.02
   m_HandName: tool_Link
   m_GripPointInHand: {x: 0.002932, y: 0.162487, z: -0.00068}
-  m_HoldPointInHand: {x: 0.002932, y: 0.144, z: -0.00068}
+  m_HeldBottomInHand: {x: 0.002932, y: 0.1545, z: -0.00068}
 --- !u!4 &559927651
 Transform:
   m_ObjectHideFlags: 0
@@ -14776,7 +14777,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ToyFactory.Robot.Fr5WorkboxSubscriber
   m_Placer: {fileID: 559927650}
-  m_KitBox: {fileID: 0}
+  m_KitBox: {fileID: 559927655}
+  m_Gripper: {fileID: 237156004}
   m_WorkboxTopic: /perception/workbox_items
   m_PickedTopic: /kitting/picked_item
   m_PlacedTopic: /kitting/placed_item
@@ -14805,6 +14807,23 @@ MonoBehaviour:
   m_ToolOffsetMm: {x: -0.68, y: -2.932, z: 162.487}
   m_RecordPath: Logs/tcp_error.csv
   m_MaxJointAgeSec: 1
+  m_KitBox: {fileID: 559927655}
+  m_AlignSlot: 1
+--- !u!114 &559927655
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 559927649}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 843d350e93b07a14dbb46555664d301d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ToyFactory.Perception::ToyFactory.Perception.KitBoxPlacer
+  m_Blocks: {fileID: 559927650}
+  m_KitBox: {fileID: 7428058981733749141}
+  m_SlotNameFormat: Slot_{0:00}
 --- !u!1 &574258528
 GameObject:
   m_ObjectHideFlags: 0
@@ -25839,7 +25858,7 @@ Transform:
   m_GameObject: {fileID: 1594526851}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 1.457, y: 0.94, z: -0.612}
+  m_LocalPosition: {x: 1.4628, y: 0.94, z: -0.5851}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -26243,7 +26262,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7428058980636486992, guid: 7b12c9f9e68c5414bbeafd7ed231de49, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.006
+      value: -0.007
       objectReference: {fileID: 0}
     - target: {fileID: 7428058980636486992, guid: 7b12c9f9e68c5414bbeafd7ed231de49, type: 3}
       propertyPath: m_LocalPosition.z

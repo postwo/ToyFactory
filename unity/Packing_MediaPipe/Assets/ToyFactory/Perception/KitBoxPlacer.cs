@@ -46,6 +46,33 @@ namespace ToyFactory.Perception
             m_Filled[slot] = block;
         }
 
+        /// <summary>point 가 slot 칸 바닥에서 옆으로 maxSide, 위로 maxHeight [m] 안에 있는지.</summary>
+        public bool IsAtSlot(int slot, Vector3 point, float maxSide, float maxHeight)
+        {
+            Transform floor = m_KitBox == null ? null : m_KitBox.Find(string.Format(m_SlotNameFormat, slot));
+            if (floor == null) return false;
+
+            Vector3 offset = point - floor.position;
+            return offset.y <= maxHeight && new Vector2(offset.x, offset.z).magnitude <= maxSide;
+        }
+
+        /// <summary>
+        /// slot 칸의 가로 위치가 target 에 오도록 키트박스를 수평으로 옮긴다. LIMO 가 서는 자리는 매번 조금씩 달라
+        /// 씬에 놓은 위치만으로는 실물과 맞지 않는다. 칸이 없으면 false.
+        /// </summary>
+        /// <param name="moved">옮긴 거리 (월드 좌표, 높이는 0)</param>
+        public bool TryAlignSlot(int slot, Vector3 target, out Vector3 moved)
+        {
+            moved = default;
+            Transform point = m_KitBox == null ? null : m_KitBox.Find(string.Format(m_SlotNameFormat, slot));
+            if (point == null) return false;
+
+            moved = target - point.position;
+            moved.y = 0f;
+            m_KitBox.position += moved;
+            return true;
+        }
+
         [ContextMenu("키팅박스 비우기")]
         public void Clear()
         {

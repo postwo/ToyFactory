@@ -59,6 +59,8 @@ namespace ToyFactory.Perception
     {
         public string @event;
         public string item;
+        /// <summary>넣으러 가는 키팅박스 칸 번호. 1번부터. 없으면 0</summary>
+        public int target_slot;
 
         public static bool TryParse(string json, out PickedMessage message)
         {
