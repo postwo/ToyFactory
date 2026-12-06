@@ -105,11 +105,6 @@ namespace ToyFactory.Robot
                 m_ZeroSince ??= now;
                 if (now - m_ZeroSince < m_ZeroHoldSec) return true;
             }
-            else if (m_ZeroSince is double since)
-            {
-                Debug.Log($"[ToyFactory] 그리퍼 위치가 {now - since:F2}초 동안 0 % 로 튀어 무시했습니다 "
-                    + $"(전 {m_LastLivePercent:F0} %, 후 {percent:F0} %)", this);
-            }
 
             m_ZeroSince = null;
             return false;

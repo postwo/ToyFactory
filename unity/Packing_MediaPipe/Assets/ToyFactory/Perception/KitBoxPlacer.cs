@@ -16,6 +16,8 @@ namespace ToyFactory.Perception
         [SerializeField] string m_SlotNameFormat = "Slot_{0:00}";
 
         readonly Dictionary<int, GameObject> m_Filled = new Dictionary<int, GameObject>();
+        // 칸에 놓인 과일의 이름. 꺼낼 때 무엇을 꺼냈는지 로그로 남기는 데 쓴다.
+        readonly Dictionary<int, string> m_FilledItems = new Dictionary<int, string>();
 
         void Reset() => m_Blocks = GetComponent<BlockPlacer>();
 
@@ -51,6 +53,7 @@ namespace ToyFactory.Perception
             if (heldTurn is Quaternion turn) KeepFacing(block.transform, point, turn);
             SitOn(block, point.position);
             m_Filled[slot] = block;
+            m_FilledItems[slot] = className;
         }
 
         /// <summary>point 가 slot 칸 바닥에서 옆으로 maxSide, 위로 maxHeight [m] 안에 있는지.</summary>
@@ -84,10 +87,12 @@ namespace ToyFactory.Perception
         /// 파지점 grip 에서 옆으로 maxSide, 과일 바닥과의 높이 차이가 maxHeight [m] 안인 칸의 과일 중 가장 가까운 것을
         /// 칸에서 꺼내 준다. 없으면 false.
         /// </summary>
-        public bool TryTakeNear(Vector3 grip, float maxSide, float maxHeight, out GameObject block)
+        public bool TryTakeNear(Vector3 grip, float maxSide, float maxHeight, out GameObject block,
+            out string item, out int slot)
         {
             block = null;
-            int slot = 0;
+            item = null;
+            slot = 0;
             float nearest = maxSide;
             foreach (KeyValuePair<int, GameObject> entry in m_Filled)
             {
@@ -103,7 +108,9 @@ namespace ToyFactory.Perception
 
             if (block == null) return false;
 
+            m_FilledItems.TryGetValue(slot, out item);
             m_Filled.Remove(slot);
+            m_FilledItems.Remove(slot);
             return true;
         }
 
@@ -119,6 +126,7 @@ namespace ToyFactory.Perception
 
             Destroy(block);
             m_Filled.Remove(slot);
+            m_FilledItems.Remove(slot);
         }
 
         // 내려놓은 면이 그대로 보이게 들고 있던 방향을 따른다. 칸에 비스듬히 걸치지 않도록 칸 기준 90° 단위로 맞춘다.

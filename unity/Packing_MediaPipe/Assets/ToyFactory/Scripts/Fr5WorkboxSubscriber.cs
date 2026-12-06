@@ -69,6 +69,8 @@ namespace ToyFactory.Robot
         bool m_SawClosed;
         // 그리퍼가 열려 이미 칸에 내려놓은 것. 뒤이어 오는 놓았다는 알림은 다시 놓지 않는다.
         (string Item, int Slot)? m_Released;
+        // 키트박스에서 하역해 든 과일의 이름. 꼬챙이에 꽂을 때 로그에 쓴다.
+        string m_TakenItem;
 
         // 그리퍼가 열린 것을 본 뒤의 닫힘만 새로 집는 것으로 친다.
         bool m_ReadyToGrab;
@@ -133,17 +135,21 @@ namespace ToyFactory.Robot
             {
                 if (open)
                 {
+                    string taken = m_TakenItem ?? "과일";
                     Debug.Log(m_Placer.LeaveTaken()
-                        ? "[ToyFactory] 그리퍼를 열어 과일을 꼬챙이에 꽂습니다"
-                        : "[ToyFactory] 그리퍼를 열었지만 꼬챙이 위가 아니라 과일을 그 자리에 둡니다", this);
+                        ? $"[ToyFactory] {taken} 을(를) 꼬챙이에 꽂았습니다"
+                        : $"[ToyFactory] 그리퍼를 열었지만 꼬챙이 위가 아니라 {taken} 을(를) 그 자리에 둡니다", this);
+                    m_TakenItem = null;
                 }
                 return;
             }
 
-            if (!open && m_ReadyToGrab && TakeFromKitBox())
+            if (!open && m_ReadyToGrab && TakeFromKitBox(out string unloaded, out int unloadedSlot))
             {
                 m_ReadyToGrab = false;
-                Debug.Log($"[ToyFactory] 그리퍼가 닫혀({percent:F0} %) 키트박스의 과일을 듭니다", this);
+                m_TakenItem = unloaded;
+                Debug.Log($"[ToyFactory] 키트박스 {unloadedSlot}번 칸의 {unloaded ?? "과일"} 을(를) 하역했습니다 "
+                    + $"(그리퍼 {percent:F0} %)", this);
                 return;
             }
 
@@ -171,16 +177,19 @@ namespace ToyFactory.Robot
 
             m_ReadyToGrab = false;
             m_EmptySince = null;
-            Debug.Log($"[ToyFactory] 그리퍼가 닫혀({percent:F0} %) {aimed} 을(를) 듭니다", this);
+            Debug.Log($"[ToyFactory] 작업박스에서 {aimed} 을(를) 집었습니다 (그리퍼 {percent:F0} %)", this);
         }
 
-        bool TakeFromKitBox()
+        bool TakeFromKitBox(out string item, out int slot)
         {
+            item = null;
+            slot = 0;
             if (!m_TakeFromKitBox || m_Placer.HasUnconfirmedGrab) return false;
 
             if (m_KitBox == null) m_KitBox = GetComponent<KitBoxPlacer>();
             if (m_KitBox == null || !m_Placer.TryGetGripPoint(out Vector3 grip)
-                || !m_KitBox.TryTakeNear(grip, m_TakeSideM, m_GrabHeightM, out GameObject block)) return false;
+                || !m_KitBox.TryTakeNear(grip, m_TakeSideM, m_GrabHeightM, out GameObject block, out item, out slot))
+                return false;
 
             if (m_Placer.TryTake(block)) return true;
 
@@ -298,6 +307,7 @@ namespace ToyFactory.Robot
             }
 
             m_KitBox.Put(item, slot, turn);
+            Debug.Log($"[ToyFactory] {item} 을(를) 키트박스 {slot}번 칸에 적재했습니다", this);
         }
     }
 }
