@@ -15,11 +15,12 @@
 .vp-tools .btn { background: rgba(20, 24, 26, .8); color: #fff; border-color: rgba(255, 255, 255, .35); }
 .vp-hint { position: absolute; left: 10px; bottom: 8px; z-index: 1; font-size: 11px; color: #c4ccd2; background: rgba(0, 0, 0, .45); padding: 2px 8px; border-radius: 3px; pointer-events: none; }
 
-/* 카메라 2개 */
-.cams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* 카메라 3개: FR5 | 웹캠 | LIMO */
+.cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 /* 전체 너비를 쓸 때는 영상 비율에 맞춰 높이도 키웁니다. */
 .cams.span2 .cam .vid { aspect-ratio: 16 / 9; }
 
 @media (max-width: 1200px) {
   .rt-grid { grid-template-columns: minmax(0, 1fr); }
+  .cams { grid-template-columns: minmax(0, 1fr); }
 }

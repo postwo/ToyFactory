@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kitting"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import estop as ES  # noqa: E402
-import kitting_launcher as KL  # noqa: E402
+import process_launcher as KL  # noqa: E402
 import run_result as RR  # noqa: E402
 from pause_switch import PauseSwitch  # noqa: E402
 
@@ -142,7 +142,7 @@ def test_plain_ctrl_c_is_still_interrupted(monkeypatch, tmp_path, capsys):
 # ---------------------------------------------------------------- 실행기
 def test_launcher_refuses_start_while_estop():
     started, sent = [], []
-    launcher = KL.KittingLauncher(lambda args: started.append(args), [], True, lambda s: None, sent.append)
+    launcher = KL.ProcessLauncher(lambda args: started.append(args), [], True, lambda s: None, sent.append)
     launcher.set_estop(True)
     launcher.command("START")
     assert started == [] and sent[-1]["stop_code"] == "ESTOP_ACTIVE"

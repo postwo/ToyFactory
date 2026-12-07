@@ -1,5 +1,6 @@
 /** voice 패키지 공개 API */
 export { VoiceView } from './components/VoiceView';
+export { VoiceButton } from './components/VoiceButton';
 export { VoiceProvider } from './components/VoiceContext';
 export { VoiceService } from './service/VoiceService';
 export { VoiceAiClient } from './api/VoiceAiClient';

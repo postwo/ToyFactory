@@ -2,6 +2,7 @@ import { useStore } from '../../../shared/hooks/useStore';
 import { findCard } from '../domain/cards';
 import { doneSummary, kitboxView } from '../domain/kitbox';
 import { orderLines } from '../domain/orderView';
+import { applySequence } from '../domain/sequence';
 import { stepCells } from '../domain/stepBar';
 import { layoutTimeline } from '../domain/timeline';
 import { describeProcess } from '../domain/viewModel';
@@ -31,11 +32,13 @@ export function ProcessOverview() {
 
 /** Unity 화면 오른쪽: 주문 카드와 키트박스(완료면 결과 요약) */
 export function OrderSide() {
-  const { store, card: cards, timeline, clock } = useProcessServices();
+  const { store, card: cards, sequence, timeline, clock } = useProcessServices();
   const { process, history } = useStore(store.snapshot);
   const record = useStore(timeline.record);
   const cardId = useStore(cards.cardId);
-  const card = cardId === null ? null : findCard(CARD_CATALOG, cardId);
+  const fruits = useStore(sequence.fruits);
+  const found = cardId === null ? null : findCard(CARD_CATALOG, cardId);
+  const card = found ? applySequence(found, fruits) : found;
   const active = process.mode !== 'IDLE' && process.mode !== 'DONE';
   let bottom;
   if (process.mode === 'DONE') {

@@ -1,10 +1,10 @@
-"""대시보드 시작 버튼 → 키팅 실행기 시험 (ROS·로봇 없이, 가짜 프로세스)."""
+"""대시보드 시작 버튼 → 공정 실행기 시험 (ROS·로봇 없이, 가짜 프로세스)."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kitting"))
 
-import kitting_launcher as KL  # noqa: E402
+import process_launcher as KL  # noqa: E402
 
 
 class FakeChild:
@@ -28,7 +28,7 @@ def make(confirm=True, extra=()):
         child = FakeChild()
         started.append((args, child))
         return child
-    launcher = KL.KittingLauncher(spawn, list(extra), confirm, said.append, sent.append)
+    launcher = KL.ProcessLauncher(spawn, list(extra), confirm, said.append, sent.append)
     launcher.sent = sent
     return launcher, started, said
 
@@ -218,7 +218,7 @@ def test_kitting_cleans_up_when_launcher_is_killed(tmp_path):
     launcher_py.write_text(
         "import sys, time\n"
         f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1] / 'kitting')!r})\n"
-        "import kitting_launcher as KL\n"
+        "import process_launcher as KL\n"
         f"c = KL.spawn_logged(__import__('pathlib').Path({str(tmp_path / 'logs')!r}))"
         f"([sys.executable, {str(script)!r}, {str(marker)!r}])\n"
         "print(c.process.pid, flush=True)\n"

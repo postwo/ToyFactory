@@ -91,3 +91,11 @@ def test_timeouts_and_estop_reset():
     r.now += 1; r.complete(); r.limo('IDLE'); r.clear('kitting')
     r.store.set_estop(True); r.relay.tick()
     assert r.relay.phase == IDLE and r.events[-1]['stop_code'] == 'ESTOP'
+
+
+def test_second_round_is_reported_as_round_two():
+    r = Rig()
+    r.complete()
+    r.relay.on_arm_clear(json.dumps({'phase': 'kitting', 'round': 2}))
+    r.limo('DOCKED'); r.relay.tick()
+    assert [e['round'] for e in r.events] == [2, 2]

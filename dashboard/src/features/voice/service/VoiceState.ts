@@ -69,8 +69,8 @@ export class VoiceLog {
   }
 
   /** 해석 결과를 처리 로그에 적는 한 줄 */
-  static describe({ intent, fruit, position }: Interpretation): string {
-    const args = [fruit && `fruit=${fruit}`, position && `position=${position}`].filter(Boolean).join(', ');
+  static describe({ intent, fruit, fruit2, position }: Interpretation): string {
+    const args = [fruit && `fruit=${fruit}`, fruit2 && `fruit2=${fruit2}`, position && `position=${position}`].filter(Boolean).join(', ');
     return `${intent}(${args})`;
   }
 }

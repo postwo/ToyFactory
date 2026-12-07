@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import arm  # noqa: E402
 import fr5_client  # noqa: E402
-import kitting_launcher as KL  # noqa: E402
+import process_launcher as KL  # noqa: E402
 import run_result as RR  # noqa: E402
 
 

@@ -5,12 +5,13 @@ import time
 from pathlib import Path
 
 import pytest
+from dataclasses import replace
 
 KIT = Path(__file__).resolve().parents[1] / "kitting"
 sys.path.insert(0, str(KIT))
 sys.path.insert(0, str(KIT.parent))
 
-import kitting_launcher as L  # noqa: E402
+import process_launcher as L  # noqa: E402
 import kitting_skewer as K  # noqa: E402
 
 
@@ -30,7 +31,7 @@ def test_read_fruits_rejects_old_card(tmp_path):
 
 def test_launcher_with_skewer_runs_pipeline():
     spawned = []
-    launcher = L.KittingLauncher(lambda args: spawned.append(args), [], confirm=True, say=lambda m: None, with_skewer=True)
+    launcher = L.ProcessLauncher(lambda args: spawned.append(args), [], confirm=True, say=lambda m: None, with_skewer=True)
     launcher.command("START")
     assert spawned[0][1].endswith("kitting_skewer.py") and "--plan-only" not in spawned[0]
 
@@ -39,8 +40,8 @@ class FakeLink:
     def __init__(self, replies):
         self.sent, self.replies, self.closed = [], replies, False
 
-    def send_arm_clear(self, phase):
-        self.sent.append(phase)
+    def send_arm_clear(self, phase, round_no=1):
+        self.sent.append(phase if round_no == 1 else f"{phase}:{round_no}")
 
     def wait(self, topic, timeout_s):
         return self.replies.get(topic)
@@ -74,12 +75,33 @@ class FakeNotify:
     def emit(self, code, **kw):
         self.steps.append(code)
 
+    def set_round(self, number):
+        self.steps.append(f"라운드{number}")
 
-def pipeline(link, fail=False):
+
+def pipeline(link, fail=False, rounds=1):
     steps = []
-    cards = type("C", (), {"read": lambda self, t, o=None: ["grape", "lemon"]})()
-    p = K.KittingSkewerPipeline(CONFIG, FakeArm(steps), FakeTools(steps, fail), link, cards, FakeNotify(steps), say=lambda m: None)
+    cards = type("C", (), {"read": lambda self, t, o=None, key="fruits": ["grape", "lemon"] if key == "fruits" else ["kiwi"]})()
+    p = K.KittingSkewerPipeline(replace(CONFIG, rounds=rounds), FakeArm(steps), FakeTools(steps, fail), link, cards, FakeNotify(steps), say=lambda m: None)
     return p, steps
+
+
+def test_two_rounds_use_second_rod_and_finish_once():
+    link = FakeLink({CONFIG.topic_start: {}, CONFIG.topic_limo_home: {}})
+    p, steps = pipeline(link, rounds=2)
+    p.run()
+    one = [*CONFIG.leave_kitbox, "꼬치 꽂기 (2개)", *CONFIG.retreat, *CONFIG.back_to_kitbox]
+    two = [*CONFIG.leave_kitbox, "꼬치 꽂기 (1개)", *CONFIG.retreat, *CONFIG.back_to_kitbox]
+    assert steps == ["키팅", *one, "라운드2", "키팅 (라운드 2)", *two, "DONE"]
+    assert link.sent == ["kitting", "skewer", "kitting:2", "skewer:2"]
+
+
+def test_resume_continues_kitting_of_that_round_then_goes_on():
+    link = FakeLink({CONFIG.topic_start: {}, CONFIG.topic_limo_home: {}})
+    p, steps = pipeline(link, rounds=2)
+    p.run(resume_round=2)
+    two = [*CONFIG.leave_kitbox, "꼬치 꽂기 (1개)", *CONFIG.retreat, *CONFIG.back_to_kitbox]
+    assert steps == ["라운드2", "키팅 이어 하기", *two, "DONE"]
 
 
 def test_full_order_over_topics():

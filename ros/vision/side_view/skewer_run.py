@@ -14,6 +14,7 @@
 이상(고장, 파지 풀림, 막대 밀림)이 있으면 그 자리에서 멈추고 그리퍼를 열지 않는다.
 """
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -42,7 +43,10 @@ from taught_poses import TaughtPoses  # noqa: E402
 import detect_mode  # noqa: E402
 import rods  # noqa: E402
 import state_event as SE  # noqa: E402  (대시보드 /state_event, 키팅과 같은 길)
+import motion_guard as MG  # noqa: E402
 from robot import HOLDING, Robot, RobotStop  # noqa: E402
+import server_order as SO  # noqa: E402
+import record as REC  # noqa: E402
 from webcam_check import Webcam, shift_of  # noqa: E402
 import light_profile  # noqa: E402  (webcam_check 가 ros/vision 을 경로에 넣는다)
 
@@ -181,6 +185,8 @@ class DetectStop(RobotStop):
 
 class SkewerRun:
     fruit = ""
+    rod = 1
+    recorder = None     # record.Recorder (main 이 붙인다). 없으면 기록하지 않는다
     photo: dict = {}    # 과일별 손맞춤 기준 사진 (config.yaml skewer_fruit)
     def __init__(self, config: dict, side_config: dict, skewer: int = 1) -> None:
         self.c = config
@@ -192,6 +198,7 @@ class SkewerRun:
         self.settings = VisionSettings.from_env()
         self.poses = TaughtPoses(self.settings.pose_file)
         self.fruit = ""
+        self.rod = skewer
 
     # 1. 막대 좌표 (빈손)
         if skewer != 1:    # 막대마다 자리, 사진 기준, 밀림 확인 구간, 웹캠의 막대 좌표가 다르다
@@ -203,6 +210,17 @@ class SkewerRun:
         # teach_ref.py 로 잰 기준이 있으면 config.yaml 보다 우선한다
         for file in sorted((HERE / "insert_ref").glob(f"taught_rod{skewer}_*.yaml")):
             self.photo = {**self.photo, file.stem.split("_", 2)[2]: yaml.safe_load(file.read_text(encoding="utf-8"))}
+
+    def recording(self, name: str):
+        """이 과일 한 번의 자동 기록 (record.py). 기록기가 없으면 아무것도 하지 않는다."""
+        if not self.recorder:
+            return contextlib.nullcontext()
+        return self.recorder.fruit(name, self.rod, self.photo.get(name) or self.photo.get(self.insert.get("default_photo")))
+
+    def record_with(self, recorder) -> None:
+        self.recorder = recorder
+        if recorder:
+            recorder.attach(self)
 
     def measure_rod(self) -> np.ndarray:
         if self.robot.gripper()[0] == 2:
@@ -231,6 +249,8 @@ class SkewerRun:
         if np.hypot(hole[0] - top[0], hole[1] - top[1]) > self.pick["hole_top_max_mm"] + 5.0:
             confirm(f"[주의] 구멍 좌표 {hole[:2]} 가 윗면 {top[:2]} 에서 멉니다. 잘못 잡았을 수 있습니다")
         x, y, rpy = pick_target(hole, self.pick)
+        if self.recorder:
+            self.recorder.note("detect", found=found, hole=hole, pick_xy=[x, y], rpy=rpy)
         self.robot.grip(100)
         self.robot.move(x, y, self.pick["hover_z"] + 60, rpy, self.speed["travel"])
         self.robot.move(x, y, self.pick["hover_z"], rpy, self.speed["approach"])
@@ -542,18 +562,33 @@ class SkewerRun:
             self._descend(x, y, z, reference)
         self._release(x, y)
 
-    def skewer_all(self, fruits: list, xy) -> None:
-        """과일을 카드 순서대로 하나씩 집어 1번 꼬챙이에 꽂는다. 대시보드에 시작·과일마다·전부 끝남을 알린다."""
+    def skewer_all(self, fruits: list, xy, order=None) -> None:
+        """과일을 하나씩 집어 1번 꼬챙이에 꽂는다. order(server_order)가 있으면 과일마다 서버에서 다음 것을 받고,
+        없으면 받은 순서대로 한다. 대시보드에 시작·과일마다·전부 끝남을 알린다."""
         if len(set(fruits)) != len(fruits):
             raise RobotStop(f"같은 과일이 두 번 있습니다: {fruits} (키트박스에서 이름으로 하나씩 찾습니다)")
         SE.emit("SKEWERING")
-        for number, name in enumerate(fruits, 1):
+        for number, name in enumerate(fruit_sequence(fruits, order), 1):
             print(f"\n=== {number}/{len(fruits)} {name} ===")
             self.fruit = name
-            self.pick_fruit(name)
-            self.insert_fruit(xy)
+            with self.recording(name):
+                self.pick_fruit(name)
+                self.insert_fruit(xy)
         if len(fruits) > 1:
             SE.emit("ALL_SKEWERED")
+
+
+def fruit_sequence(fruits: list, order=None):
+    """꽂을 과일을 차례로. 서버 주문은 일시정지가 풀린 뒤에 물어야 그 사이에 바꾼 순서가 들어간다."""
+    if order is None:
+        yield from fruits
+        return
+    while True:
+        MG.gate()
+        name = order.next()
+        if name is None:
+            return
+        yield name
 
 
 def lift_path(x: float, y: float, pick: dict) -> list:
@@ -631,6 +666,8 @@ def main() -> None:
     parser.add_argument("--measure-rod", action="store_true", help="D435 로 1번 막대를 다시 잰다. 기본은 재지 않고 config.yaml 의 고정 좌표를 쓴다")
     parser.add_argument("--skip-rod-measure", action="store_true", help="이제 기본 동작이라 아무 일도 하지 않는다")
     parser.add_argument("--auto", action="store_true", help="Enter 확인 없이 진행한다 (비상정지를 들고 지켜볼 것). [주의] 상황에서는 멈춘다")
+    parser.add_argument("--server-order", action="store_true", help="메인 서버에 주문을 만들고 과일마다 다음 순서를 받는다 (토톡의 순서 변경 반영)")
+    parser.add_argument("--no-record", action="store_true", help="삽입 자동 기록(results/skewer_data)을 남기지 않는다")
     parser.add_argument("--no-notify", action="store_true", help="대시보드(/state_event)에 진행을 보내지 않는다")
     args = parser.parse_args()
     global AUTO
@@ -641,14 +678,20 @@ def main() -> None:
     groups = plan_groups(args.fruit, args.skewer)
     run = SkewerRun(config, side, groups[0][0])
     run.fruit = args.fruit
+    recorder = None if args.no_record else REC.Recorder(run.settings.results_dir / "skewer_data")
+    run.record_with(recorder)
     if not args.no_notify:
         SE.start()                  # 못 열어도 팔 작업은 계속한다
+    guard = order = None
     try:
+        guard = MG.attach(run.settings.results_dir / "kitting" / f"pause_skewer_{os.getpid()}", SE.receiver(), SE.emit)
         if args.resume:
             if len(groups) != 1 or len(groups[0][1]) != 1:
                 raise RobotStop("--resume 은 잡고 있는 과일 하나만 줍니다")
             run.webcam.frame()
-            run.resume(groups[0][1][0])
+            run.fruit = groups[0][1][0]
+            with run.recording(groups[0][1][0]):
+                run.resume(groups[0][1][0])
             print("끝")
             return
         check_start_height(run.robot.check().xyz[2], config["start_min_z"])
@@ -661,19 +704,33 @@ def main() -> None:
         for index, (number, names) in enumerate(groups):
             if index:
                 run = SkewerRun(config, side, number)
+                run.record_with(recorder)
             print(f"\n##### {number}번 꼬챙이: {', '.join(names)}")
+            SE.set_round(number)              # 대시보드의 라운드 = 꼬챙이 번호
             xy = run.measure_rod() if args.measure_rod else run.target["xy"]   # 막대는 고정, 좌우는 웹캠으로 맞춘다 (2026-12-03 사용자 지시)
-            run.skewer_all(names, xy)
+            order = SO.ServerOrder.open(names) if args.server_order else None
+            run.skewer_all(names, xy, order)
+            if order is not None:
+                order.close(True)
+                order = None
         print("끝")
     except (RobotStop, RuntimeError, SystemExit) as stop:
-        report_stop(str(stop), "SKEWER_STOP")
+        report_stop(str(stop), MG.ESTOP_CODE if MG.stopped() else "SKEWER_STOP")
         print(f"\n[멈춤] {stop}\n팔은 그 자리에 있고 그리퍼 상태는 그대로입니다.")
         sys.exit(1)
     except KeyboardInterrupt:
+        if MG.stopped():            # 대시보드 비상정지가 주 스레드를 끊었다
+            report_stop("대시보드 비상정지로 멈췄습니다", MG.ESTOP_CODE)
+            print("\n[멈춤] 대시보드 비상정지. 팔은 그 자리에 있고 그리퍼 상태는 그대로입니다.")
+            sys.exit(1)
         print("\n[중단] 다음 명령은 보내지 않습니다. 팔이 움직이는 중이면 비상 정지를 누르세요.")
         report_stop("사용자 중단", "SKEWER_INTERRUPT")
         sys.exit(130)
     finally:
+        if order is not None:       # 끝까지 못 갔다
+            order.close(False, "꼬치 작업이 중간에 멈춤")
+        if guard is not None:
+            guard.close()
         SE.stop()
 
 

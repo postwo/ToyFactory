@@ -1,0 +1,13 @@
+# LLM 연결과 분석 정책. 주소(VITE_OLLAMA_HOST, VITE_BRIDGE_HOST)는 PC 마다 달라 .env 에 둡니다.
+ollama:
+  model: qwen2.5:7b-instruct
+  num_ctx: 8192
+  timeout_ms: 60000
+  retries: 3
+bridge:
+  timeout_ms: 300000
+probe:
+  timeout_ms: 3000
+escalation:
+  daily_limit: 10
+  min_confidence: 0.6

@@ -9,7 +9,7 @@ export const EVENT_CODES = [
   'LOADED', 'DRIVING', 'ARRIVED', 'LID_OPEN',
   'MATCH_FAIL', 'MATCH_OK', 'SKEWERING', 'ITEM_SKEWERED', 'ALL_SKEWERED', 'DONE',
   'PERSON_STOP', 'PERSON_CLEARED', 'OPERATOR_PAUSE', 'OPERATOR_RESUME', 'ESTOP_BUTTON',
-  // 키팅 실행기가 보냅니다: 실행이 중간에 멈춰 끝남 (reason · stop_code 와 함께)
+  // 공정 실행기가 보냅니다: 실행이 중간에 멈춰 끝남 (reason · stop_code 와 함께)
   'RUN_STOPPED',
   // 로봇이 아니라 대시보드가 /twin/metrics 를 보고 남깁니다.
   'TWIN_LAG', 'TWIN_STALE',

@@ -15,13 +15,15 @@ export interface TopBarProps {
   readonly elapsed: string;
   /** 데모면 상황 이름 */
   readonly demo: string | null;
+  /** 가운데 빈 자리에 두는 것 */
+  readonly middle?: ReactNode;
   /** 연결 요약 */
   readonly connection?: ReactNode;
   readonly controls: ReactNode;
 }
 
 /** 모든 탭 공통 상단 바: 이름 · 경과 시간 · 연결 요약 · 제어 버튼과 비상 정지 */
-export function TopBar({ elapsed, demo, connection, controls }: TopBarProps) {
+export function TopBar({ elapsed, demo, middle, connection, controls }: TopBarProps) {
   return (
     <div className="topbar">
       <div className="brand">
@@ -29,6 +31,7 @@ export function TopBar({ elapsed, demo, connection, controls }: TopBarProps) {
         <div className="subtitle">FR5 키팅·꼬챙이 공정 · LIMO 운반</div>
         {demo !== null && <span className="p-demo">데모({demo}) · 실제 로봇 신호가 아닙니다</span>}
       </div>
+      <div className="topbar-mid">{middle}</div>
       <div className="runinfo">
         <Readout label="경과 시간" value={elapsed} />
       </div>

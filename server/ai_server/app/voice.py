@@ -16,9 +16,9 @@ from app.claude_cli import ClaudeCli, ClaudeCliError
 from app.config import resolve_path
 
 # 대시보드(features/voice/domain/types.ts)와 맞춰야 하는 약속
-INTENTS = ("status", "stop_reason", "remaining", "order", "reorder", "weather", "schedule", "analysis", "chat", "forbidden", "unknown")
+INTENTS = ("status", "stop_reason", "remaining", "order", "kitbox", "reorder", "weather", "schedule", "analysis", "chat", "forbidden", "unknown")
 DAYS = ("today", "tomorrow")
-POSITIONS = ("first", "last", "reverse", "card")
+POSITIONS = ("first", "last", "reverse", "card", "swap")
 
 
 class VoiceError(RuntimeError):
@@ -53,6 +53,7 @@ class VoiceInterpreter:
                 "intent": {"type": "string", "enum": list(INTENTS)},
                 "fruit": {"type": "string", "enum": list(self.fruits)},
                 "position": {"type": "string", "enum": list(POSITIONS)},
+                "fruit2": {"type": "string", "enum": list(self.fruits)},
                 "reply": {"type": "string"},
                 "day": {"type": "string", "enum": list(DAYS)},
                 "place": {"type": "string"},
@@ -106,7 +107,7 @@ class VoiceInterpreter:
         """형식을 믿지 않고 다시 확인한다. 어긋난 값은 버린다."""
         if not isinstance(data, dict) or data.get("intent") not in INTENTS:
             raise VoiceError("해석 결과 형식 오류")
-        fruit, position = data.get("fruit"), data.get("position")
+        fruit, fruit2, position = data.get("fruit"), data.get("fruit2"), data.get("position")
         intent, reply = data["intent"], str(data.get("reply") or "").strip()
         # 대답 문장은 잡담에만 쓴다. 대답이 없는 잡담은 못 알아들은 것으로 본다
         if intent == "chat" and not reply:
@@ -119,4 +120,5 @@ class VoiceInterpreter:
             "place_ko": self._name(data.get("place_ko")) if intent == "weather" else None,
             "fruit": fruit if fruit in self.fruits else None,
             "position": position if position in POSITIONS else None,
+            "fruit2": fruit2 if position == "swap" and fruit2 in self.fruits else None,
         }

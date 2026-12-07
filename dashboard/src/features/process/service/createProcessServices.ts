@@ -12,6 +12,7 @@ import { FrameRateMonitor } from './FrameRateMonitor';
 import { MetricMonitor } from './MetricMonitor';
 import { MainServerClient, type SafetyServer } from './MainServerClient';
 import { MotionMonitor } from './MotionMonitor';
+import { OrderSequence } from './OrderSequence';
 import { OperatorCommander } from './OperatorCommander';
 import { PackingReportMonitor } from './PackingReportMonitor';
 import { ProcessStore } from './ProcessStore';
@@ -32,6 +33,8 @@ export interface ProcessServices {
   readonly safety: SafetyController;
   readonly motion: MotionMonitor;
   readonly card: CardStore;
+  /** 토톡으로 바뀐 것까지 반영한 꼬챙이 순서 */
+  readonly sequence: OrderSequence;
   readonly twin: TwinMonitor;
   readonly reception: ReceptionMonitor;
   readonly cameraRate: FrameRateMonitor;
@@ -82,6 +85,9 @@ export function createProcessServices({
   const motion = new MotionMonitor(rosbridge, { odometry: config.odometryTopic, joints: config.jointStatesTopic }, clock, timers);
 
   const card = new CardStore(transport, config.cardTopic, store, keep('card'));
+  // 재현·데모에서는 서버의 지금 주문을 섞지 않습니다.
+  const orders = new MainServerClient(config.mainServerPath, config.requestTimeoutMs);
+  const sequence = new OrderSequence(() => orders.orders(), card.cardId, timers, keep('sequences'));
   // 재현에서는 녹화에 이미 있는 동기화 사건을 다시 만들면 두 번 남습니다.
   const twinLog = replay ? { record: () => undefined } : store;
   const twin = new TwinMonitor(transport, config.twinTopic, twinLog, clock, timers);
@@ -111,6 +117,7 @@ export function createProcessServices({
     safety,
     motion,
     card,
+    sequence,
     twin,
     reception,
     timeline,
@@ -122,6 +129,7 @@ export function createProcessServices({
       store.start();
       packing?.start();
       card.start();
+      if (demo === null && !replay) sequence.start();
       motion.start();
       twin.start();
       reception.start();
@@ -145,6 +153,7 @@ export function createProcessServices({
       store.stop();
       packing?.stop();
       card.stop();
+      sequence.stop();
       motion.stop();
       twin.stop();
       reception.stop();

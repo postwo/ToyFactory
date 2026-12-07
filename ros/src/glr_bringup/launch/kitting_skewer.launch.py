@@ -36,11 +36,11 @@ def _launcher(context, *_):
     # 카드 인식 노드가 카드 기준 그림을 찾는 곳. 기존 launch 는 이 값을 정하지 않아 직접 export 해야 했다.
     os.environ.setdefault('GLR_VISION_DIR', root)
     os.environ.setdefault('GLR_CARDS_DIR', os.path.join(root, 'cards'))
-    cmd = ['python3', os.path.join(root, 'kitting', 'kitting_launcher.py'), '--with-skewer']
+    cmd = ['python3', os.path.join(root, 'kitting', 'process_launcher.py'), '--with-skewer']
     if LaunchConfiguration('plan_only').perform(context) != 'false':
         cmd.append('--plan-only')
     return [ExecuteProcess(cmd=cmd, cwd=root, additional_env={'PYTHONNOUSERSITE': '1', 'PYTHONUNBUFFERED': '1'},
-                           name='kitting_launcher', output='screen', emulate_tty=True)]
+                           name='process_launcher', output='screen', emulate_tty=True)]
 
 
 def _webcam(context, *_):

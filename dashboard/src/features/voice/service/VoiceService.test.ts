@@ -16,7 +16,7 @@ const settings = { refreshMs: 1000, confirmSeconds: 3, maxChars: 200, activity: 
 const heard = (patch: Partial<Interpretation>): Interpretation => ({ intent: 'order', fruit: null, position: null, elapsed_s: 1.2, ...patch });
 const reverse = heard({ intent: 'reorder', position: 'reverse' });
 
-const idle: RobotControl = { emergencyStop: async () => '', button: () => null, send: () => false, summary: () => '대기 중', cardLine: () => null };
+const idle: RobotControl = { emergencyStop: async () => '', button: () => null, send: () => false, summary: () => '대기 중', cardLine: () => null, kitbox: () => null };
 const weather: WeatherReport = { found: true, place: '서울', day: 'today', condition: '맑음', now_c: 3, min_c: -1, max_c: 8, rain_percent: 60 };
 const schedule: DaySchedule = { day: 'tomorrow', configured: true, items: [{ time: '14:30', title: '회의' }] };
 const info = { weather: async () => weather, schedule: async () => schedule };
@@ -60,6 +60,7 @@ function setup(said: Interpretation = reverse, patch: Partial<Orders> = {}, opti
   const control: RobotControl = {
     summary: () => '대기 중',
     cardLine: () => robot.card,
+    kitbox: () => null,
     emergencyStop: async () => { robot.estops += 1; return robot.estopFailure; },
     button: () => robot.button,
     send: (command) => { if (robot.connected) robot.sent.push(command); return robot.connected; },

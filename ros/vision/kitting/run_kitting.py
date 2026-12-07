@@ -83,6 +83,8 @@ import kitting_topics as KT  # noqa: E402
 import pick_item as P  # noqa: E402
 import place_item as PL  # noqa: E402
 import run_result as RR  # noqa: E402
+import progress as PG  # noqa: E402
+import goto_kitbox as GK  # noqa: E402
 import runlog  # noqa: E402
 import state_event as SE  # noqa: E402
 from operator_gate import OperatorGate  # noqa: E402
@@ -316,12 +318,99 @@ def start_position() -> tuple[bool, bool, Recovery | None]:
     card_xyz, card_rpy = card_tcp()
     if card_area(xyz, rpy, card_xyz, card_rpy):
         return False, False, ("card", None)
-    near = assembly_side_pose(P.read_joints(), TaughtPoses(VisionSettings.from_env().pose_file))
-    return False, False, (("assembly", near) if near else None)
+    joints, poses = P.read_joints(), TaughtPoses(VisionSettings.from_env().pose_file)
+    near = assembly_side_pose(joints, poses)
+    if near:
+        return False, False, ("assembly", near)
+    if on_transit(joints, poses.joints(WORK_POSE), poses.joints(KIT_POSE)):
+        return False, False, ("transit", None)
+    route = known_route(joints, xyz, rpy, poses, kit_slots(), reachable_pose)
+    return False, False, (("route", route) if route else None)
+
+
+# 벽 돌아가는 길의 이동 구간 (출발, 도착) → 시작 자세까지 이어 갈 자세들
+WALL_SEGMENTS = ((("via_wall_kitbox", "scan_kitbox_r"), ("scan_kitbox_r",)),
+                 (("via_wall_assemble", "via_wall_kitbox"), ("via_wall_kitbox", "scan_kitbox_r")),
+                 (("scan_limo", "via_wall_assemble"), ("via_wall_assemble", "via_wall_kitbox", "scan_kitbox_r")))
+SLOT_NEAR_MM = 40.0       # 칸 중심에서 이 안 (놓는 보정 포함)
+SLOT_TOP_Z = 150.0        # 칸에 넣고 올라오는 높이. 낮으면 여기까지 수직으로 올린 뒤 scan_kitbox_r
+
+
+def kit_slots() -> list:
+    """마지막으로 믿은 칸 위치 [(x, y)]. 없으면 빈 목록."""
+    try:
+        data = json.loads((P.F.results_dir() / "kitbox_trusted.json").read_text())
+        return [(float(x), float(y)) for x, y in data["slots"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+# 위의 어느 것도 아닌 앞쪽(작업박스·키트박스 쪽)의 자리: 거의 수직이면 곧게 올린 뒤 간다
+FRONT_J1 = (-75.0, 60.0)             # scan_kitbox_r(-47) ~ scan_workbox_r(-1) 의 팔 방향. 벽 너머·카드 쪽은 들어가지 않는다
+FRONT_X, FRONT_Y = (430.0, 870.0), (-760.0, 320.0)
+FRONT_TILT_DEG = 15.0
+FRONT_LIFTS = (250.0, 220.0, 200.0, 180.0)
+FRONT_MIN_Z = 180.0                  # 이 높이까지 올릴 수 없으면 옆으로 가지 않는다
+
+
+def front_route(joints: list, xyz: list, rpy: list, reach=None) -> list | None:
+    tilted = max(angle_diff(rpy[0], 180.0), angle_diff(rpy[1], 0.0)) > FRONT_TILT_DEG
+    inside = FRONT_J1[0] <= joints[0] <= FRONT_J1[1] and FRONT_X[0] <= xyz[0] <= FRONT_X[1] and FRONT_Y[0] <= xyz[1] <= FRONT_Y[1]
+    if tilted or not inside:
+        return None
+    back = [["pose_tool", "goto", KIT_POSE if xyz[1] < -350.0 else WORK_POSE, "--auto-mode"]]
+    for z in FRONT_LIFTS:
+        if z <= xyz[2] + 1.0:
+            break
+        if reach is None or reach(xyz[0], xyz[1], z, *rpy):
+            return [["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={z:.1f}", f"--arx={rpy[0]:.2f}",
+                     f"--ary={rpy[1]:.2f}", f"--arz={rpy[2]:.2f}", "--min-z=0", f"--max-travel={z - xyz[2] + 20:.0f}"], *back]
+    return back if xyz[2] >= FRONT_MIN_Z - 1.0 else None
+
+
+def known_route(joints: list, xyz: list, rpy: list, poses: TaughtPoses, slots: list, reach=None) -> list | None:
+    """중간에 멈춘 자리에서 시작 자세로 가는, 아는 길의 도구 명령들. 아는 길이 없으면 None (움직이지 않는다).
+      - 작업박스 위 (집다가 멈춤): goto_kitbox 의 길 (수직으로 올린 뒤 scan_workbox_r)
+      - 키트박스 칸 위, 수직 그리퍼 (넣다가 멈춤): 내려간 길을 그대로 올라와 scan_kitbox_r
+      - 벽 돌아가는 길의 이동 중: 남은 자세를 차례로"""
+    try:
+        route = GK.plan(xyz, rpy, poses.tcp(WORK_POSE), poses.tcp(KIT_POSE))
+        if route:
+            return route
+    except GK.arm.Stop:
+        pass
+    vertical = angle_diff(rpy[0], 180.0) <= GK.VERTICAL_TOL_DEG and angle_diff(rpy[1], 0.0) <= GK.VERTICAL_TOL_DEG
+    over_slot = any(float(np.hypot(xyz[0] - x, xyz[1] - y)) <= SLOT_NEAR_MM for x, y in slots)
+    if vertical and over_slot and xyz[2] <= SLOT_TOP_Z + 10.0:
+        back = [["pose_tool", "goto", KIT_POSE, "--auto-mode"]]
+        if xyz[2] >= SLOT_TOP_Z - 1.0:
+            return back
+        lift = ["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={SLOT_TOP_Z:.1f}", f"--arx={rpy[0]:.2f}",
+                f"--ary={rpy[1]:.2f}", f"--arz={rpy[2]:.2f}", f"--min-z={PLACE_MIN_Z:.0f}", f"--max-travel={SLOT_TOP_Z - xyz[2] + 20:.0f}"]
+        return [lift, *back]
+    for (a, b), rest in WALL_SEGMENTS:
+        if on_transit(joints, poses.joints(a), poses.joints(b)):
+            return [["pose_tool", "goto", name, "--auto-mode"] for name in rest]
+    return front_route(joints, xyz, rpy, reach)
+
+
+TRANSIT_TOL_DEG = 1.0     # 두 자세 사이 관절 이동 선에서 이보다 벗어났으면 아는 길이 아니다
+
+
+def on_transit(joints: list[float], a: list[float], b: list[float], tol: float = TRANSIT_TOL_DEG) -> bool:
+    """pose_tool goto 가 a <-> b 로 가는 관절 직선 위에서 멈춘 자리인가 (비상정지로 이동 중에 선 경우)."""
+    d = [y - x for x, y in zip(a, b)]
+    k = sum((j - x) * v for j, x, v in zip(joints, a, d)) / (sum(v * v for v in d) or 1.0)
+    k = min(1.0, max(0.0, k))
+    return max(abs(j - (x + v * k)) for j, x, v in zip(joints, a, d)) <= tol
 
 
 def describe_recovery(recovery: Recovery) -> str:
     kind, near = recovery
+    if kind == "transit":
+        return f"{WORK_POSE} ↔ {KIT_POSE} 이동 중에 멈춘 자리 → 같은 길로 {WORK_POSE}"
+    if kind == "route":
+        return "중간에 멈춘 자리 → " + " → ".join("수직으로 올림" if c[0] == "nudge_tool" else c[2] for c in near)
     if kind == "card":
         return f"카드 자세 위 → 그 방향 그대로 z {CARD_ABOVE_Z:.0f} 까지 올림 → {WORK_POSE}"
     return f"조립 쪽({near} 근처) → {' → '.join(WALL_ROUTE)} (벽을 피해 돌아서 옴)"
@@ -332,6 +421,16 @@ def recover(recovery: Recovery) -> tuple[bool, bool]:
     kind, near = recovery
     print(f"\n[경로] 시작 자세가 아니어서 돌아옵니다: {describe_recovery(recovery)}")
     runlog.event("start_route", result="info", detail={"kind": kind, "from_near": near})
+    act, pos = gripper_info()
+    if act and pos < GRIPPER_OPEN_MIN:      # 과일을 든 채 옮기지 않는다 (어디서 멈췄는지에 따라 부딪히거나 떨어뜨린다)
+        raise Stop(f"그리퍼가 닫혀 있어 돌아오지 않습니다 ({pos} %). 과일을 손으로 빼고 그리퍼를 연 뒤 다시 누르세요.", "RECOVER_HOLDING")
+    if kind == "route":
+        for command in near:
+            tool(command, "아는 길로 돌아오기", "start_route")
+        return near[-1][2] == KIT_POSE, near[-1][2] == WORK_POSE
+    if kind == "transit":
+        goto(WORK_POSE, "start_route")
+        return False, True
     if kind == "card":
         xyz, rpy = card_tcp()
         tool(["nudge_tool", "to", f"--ax={xyz[0]:.1f}", f"--ay={xyz[1]:.1f}", f"--az={CARD_ABOVE_Z:.1f}", f"--arx={rpy[0]:.2f}",
@@ -951,6 +1050,23 @@ def card_state_path() -> Path:
     return P.F.results_dir() / CARD_STATE_FILE
 
 
+RESUMING = False          # --continue: 이어 하기 기록을 새로 만들지 않는다
+
+
+def card_read_at() -> str | None:
+    try:
+        return json.loads(card_state_path().read_text()).get("read_at")
+    except (OSError, ValueError):
+        return None
+
+
+def way_back_for_resume() -> None:
+    """이어 하기 전에: 과일을 잡고 있으면 멈춘다 (시작 자세로 돌아오는 것은 start_position·recover 가 한다)."""
+    act, pos = gripper_info()
+    if act and pos < GRIPPER_OPEN_MIN:
+        raise Stop(f"그리퍼가 닫혀 있습니다 ({pos} %). 과일을 손으로 빼서 작업박스에 두고 그리퍼를 연 뒤 다시 [재개] 하세요.", "RESUME_HOLDING")
+
+
 def read_card_cycle(logdir: Path) -> dict:
     """card 자세 위 → card 자세 → 카드 읽기 → 위로 → scan_workbox_r. 결과를 card_state.json 에 남긴다."""
     xyz, rpy = card_tcp()
@@ -1090,6 +1206,10 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
     step(stage="slots", slots=slots)
     if plan != list(range(first, first + len(items))):
         print(f"  칸 배정: " + ", ".join(f"{it}→{n}번" for it, n in zip(items, plan)))
+    number = 2 if title == "나중 꼬치" else 1 if title.startswith("꼬치") else 0      # 0: 손으로 돌린 키팅은 이어 하기 기록이 없다
+    record = PG.path_in(card_state_path().parent)
+    if number and not RESUMING:
+        PG.begin(record, number, items, plan, card_read_at(), time.time())
     for idx, (n, item) in enumerate(zip(plan, items)):
         if gate.checkpoint():      # 멈춰 있는 동안 박스가 밀렸을 수 있어 다시 찾는다 (팔은 빈손, scan_kitbox_r)
             if not near_pose(KIT_POSE):
@@ -1117,6 +1237,8 @@ def run_cycle(items: list[str], first: int, logdir: Path, step, at_kit: bool, ti
         save_anchor(n, slots[n - 1])
         step(stage="placed", item=item, slot=n, title=title)
         SE.emit("ITEM_PACKED", fruit=item, slot=n)   # 대시보드 키트박스: 실제로 넣은 칸 (꼬치 순서와 다르다)
+        if number:
+            PG.placed(record, item, time.time())
         print(f"  {item} → {n}번 칸 완료")
         if idx < len(items) - 1 and not all(m in SLOT_FINAL for m in plan[idx + 1:]):   # 빈손으로 scan_kitbox_r 에 돌아왔다 → 다시 찾는다 (이미 넣은 칸에 맞춰 보정)
             nxt = plan[idx + 1]
@@ -1165,6 +1287,7 @@ def main() -> None:
                     help="첫 재료를 넣을 칸 (이어서 할 때. 예: 1·2번이 이미 찼으면 3). 앞 칸들은 차 있어도 된다")
     ap.add_argument("--card", action="store_true", help="카드를 읽어 이번 꼬치 → (LIMO 돌아오면) 나중 꼬치")
     ap.add_argument("--cycle2", action="store_true", help="card_state.json 의 나중 꼬치 5개 (빈 박스가 돌아온 뒤)")
+    ap.add_argument("--continue", dest="resume", action="store_true", help="멈춘 키팅을 남은 재료부터 (progress.json)")
     ap.add_argument("--max-items", type=int, default=0,
                     help="--card: 이번 꼬치에서 앞의 N개만 넣고 끝낸다 (처음 시험할 때. 0 = 전부). 나중 꼬치는 하지 않는다")
     ap.add_argument("--no-wait", action="store_true", help="--card: 이번 꼬치만 하고 끝낸다")
@@ -1189,6 +1312,25 @@ def main() -> None:
     if a.slots:
         SLOT_OVERRIDE = [int(v) for v in a.slots.split(",")]
         first = min(SLOT_OVERRIDE)
+    global RESUMING
+    resumed = None
+    if a.resume:
+        if a.card or a.cycle2 or a.slots:
+            ap.error("--continue 는 --card, --cycle2, --slots 와 같이 쓰지 않는다")
+        record = PG.path_in(card_state_path().parent)
+        resumed = PG.load(record)
+        why = PG.refusal(resumed, card_read_at(), time.time())
+        if why:
+            RR.emit({"ok": False, "code": "RESUME_UNAVAILABLE", "reason": why})
+            print(f"[멈춤] {why}  (원인 코드 RESUME_UNAVAILABLE). 팔은 움직이지 않았습니다.")
+            sys.exit(1)
+        RESUMING = True
+        left = PG.remaining(resumed)
+        a.items = ",".join(item for item, _ in left)
+        if resumed["placed"]:
+            SLOT_OVERRIDE = [slot for _, slot in left]
+            first = min(SLOT_OVERRIDE)
+        print(f"이어 하기: 라운드 {resumed['round']}, 넣은 것 {resumed['placed']}, 남은 것 " + ", ".join(f"{i}→{n}번" for i, n in left))
     if a.cycle2:
         f = card_state_path()
         if not f.exists():
@@ -1215,7 +1357,7 @@ def main() -> None:
     log = {"items": items, "card": a.card, "cycle2": a.cycle2, "confirm_motion": confirm, "steps": [], "result": "running"}
     started = False
     watch = None
-    # 실행기(kitting_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
+    # 실행기(process_launcher)에 넘기는 결과 한 줄 (run_result). 사람이 읽는 [멈춤] 줄도 그대로 찍는다.
     result: dict = {"ok": False, "code": "UNEXPECTED_EXIT", "reason": "run_kitting 이 결과 없이 끝났습니다"}
     switch = None
     # FR5 상주 서버: 접속 한 번으로 도구를 부른다 (2026-11-29). 2026-12-03 사용자 결정: 접속은 무조건 서버로 하고,
@@ -1259,6 +1401,8 @@ def main() -> None:
     try:
         if not server_ok:
             raise Stop(f"FR5 서버를 켜지 못해 움직이지 않습니다 (FR5 접속 실패일 수 있음. 기록 {FR.log_path()}).", "CONNECT_FAIL")
+        if resumed and confirm:
+            way_back_for_resume()
         at_kit, at_work, recovery = start_position()
         if not (at_kit or at_work or recovery):
             raise Stop(NOT_AT_START, "ARM_NOT_AT_START")
@@ -1342,7 +1486,13 @@ def main() -> None:
             switch.start()
         fr5_run("start", "kitting", "--auto", "--note", f"자동 {what} run_kitting" + (f": {' → '.join(items)}" if items else ""))
         started = True
-        if a.cycle2:
+        if resumed:                  # 대시보드가 리셋됐어도 지금까지 넣은 칸이 다시 보이게 한다
+            SE.set_round(resumed["round"])
+            if not resumed["placed"] and resumed["round"] == 1:
+                SE.emit("OPERATOR_START")
+            for item, slot in PG.done_slots(resumed):
+                SE.emit("ITEM_PACKED", fruit=item, slot=slot)
+        elif a.cycle2:
             SE.set_round(2)          # 이어서 하는 것이라 시작 사건은 보내지 않는다
         else:
             SE.emit("OPERATOR_START")
@@ -1350,6 +1500,7 @@ def main() -> None:
             at_kit, at_work = recover(recovery)
         done_items = []
         if a.card:
+            PG.clear(PG.path_in(card_state_path().parent))      # 새 카드: 옛 이어 하기 기록은 버린다
             if at_kit:
                 goto(WORK_POSE, "move")
             cs = read_card_cycle(logdir)
@@ -1372,9 +1523,13 @@ def main() -> None:
                 update_card_state(cycle2_done=True)
                 done_items += later
         else:
-            run_cycle(items, first, logdir, step, at_kit, "나중 꼬치" if a.cycle2 else "키팅", gate)
-            if a.cycle2:
+            second = a.cycle2 or bool(resumed and resumed["round"] == 2)
+            title = "나중 꼬치" if second else "꼬치 1" if resumed else "키팅"
+            run_cycle(items, first, logdir, step, at_kit, title, gate)
+            if second:
                 update_card_state(cycle2_done=True)
+            elif resumed:
+                update_card_state(cycle1_done=True)
             done_items += items
 
         log["result"] = "done"

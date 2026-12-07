@@ -32,6 +32,11 @@ export class MainServerClient extends HttpClient implements SafetyServer {
     return MainServerClient.check(await this.getJson<unknown>('/status', this.timeoutMs));
   }
 
+  /** GET /orders: 형식 확인은 쓰는 쪽(domain/sequence)이 합니다. */
+  orders(): Promise<unknown> {
+    return this.getJson<unknown>('/orders', this.timeoutMs);
+  }
+
   private async post(path: string): Promise<EstopResult> {
     return MainServerClient.check(await this.postJson<unknown>(path, {}, this.timeoutMs));
   }

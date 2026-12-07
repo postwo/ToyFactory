@@ -99,6 +99,16 @@ def create_app(store: StatusStore, publish_estop: Callable[[bool], None],
         fruits: list[str] = Field(description='바꿀 전체 순서')
         base: list[str] = Field(description='요청자가 보고 있던 순서 (그 사이 바뀌었는지 확인)')
 
+    class ExternalIn(BaseModel):
+        fruits: list[str] = Field(description='로봇 프로그램이 꽂을 순서')
+
+    class NextIn(BaseModel):
+        taken: int = Field(description='지금까지 가져간 과일 수')
+
+    class CloseIn(BaseModel):
+        ok: bool
+        reason: str = ''
+
     def _orders() -> OrderManager:
         if orders is None:
             raise HTTPException(501, '주문 상태 머신이 설정되지 않음')
@@ -124,6 +134,18 @@ def create_app(store: StatusStore, publish_estop: Callable[[bool], None],
             fruits = card['data']['fruits']
             meta = {'card_confidence': card['data']['confidence'], 'card_age_s': card['age_s']}
         return _call(_orders().create, fruits, body.source, meta).view()
+
+    @app.post('/orders/external')
+    def create_external_order(body: ExternalIn) -> dict:
+        return _call(_orders().create_external, body.fruits).view()
+
+    @app.post('/orders/{order_id}/next')
+    def next_fruit(order_id: str, body: NextIn) -> dict:
+        return {'fruit': _call(_orders().claim_next, order_id, body.taken)}
+
+    @app.post('/orders/{order_id}/close')
+    def close_order(order_id: str, body: CloseIn) -> dict:
+        return _call(_orders().close_external, order_id, body.ok, body.reason).view()
 
     @app.get('/orders')
     def list_orders() -> list:

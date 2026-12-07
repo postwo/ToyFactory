@@ -15,6 +15,7 @@ export interface ProcessScreen {
 
 export const CAMERAS = [
   { id: 'fr5', title: 'FR5 카메라', config: 'fr5Camera' },
+  { id: 'webcam', title: '웹캠', config: 'webcamCamera' },
   { id: 'limo', title: 'LIMO 카메라', config: 'limoCamera' },
 ] as const;
 

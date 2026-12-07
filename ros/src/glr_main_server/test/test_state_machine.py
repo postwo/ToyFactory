@@ -359,3 +359,29 @@ def test_reorder_api_is_blocked_during_estop(rig):
     r = client.post(f'/orders/{o.id}/reorder', json=body)
     assert r.status_code == 200 and r.json()['fruits'] == ORDER[::-1] and r.json()['fixed_count'] == 0
     assert client.post('/orders/none/reorder', json=body).status_code == 404
+
+
+def test_external_order_reorders_only_untaken_fruits(rig):
+    a, b, c = FRUITS[:3]
+    order = rig.mgr.create_external([a, b, c])
+    assert order.state == 'RUNNING' and order.fixed_count == 0
+    assert rig.mgr.claim_next(order.id, 0) == a and order.fixed_count == 1
+    rig.mgr.reorder(order.id, [a, c, b], [a, b, c])
+    assert rig.mgr.claim_next(order.id, 0) == a          # 같은 번호를 다시 물으면 같은 과일
+    assert rig.mgr.claim_next(order.id, 1) == c
+    with pytest.raises(OrderError):
+        rig.mgr.reorder(order.id, [a, b, c], [a, c, b])  # 가져간 과일은 못 바꾼다
+    rig.mgr.pause(order.id)
+    assert order.state == 'PAUSED'
+    rig.mgr.resume(order.id)
+    assert rig.mgr.claim_next(order.id, 2) == b and rig.mgr.claim_next(order.id, 3) is None
+    assert rig.mgr.close_external(order.id, True).state == 'DONE'
+    assert rig.limo_cmds == []
+
+
+def test_new_external_order_replaces_unclosed_one(rig):
+    first = rig.mgr.create_external(FRUITS[:2])
+    second = rig.mgr.create_external(FRUITS[:2])
+    assert (first.state, second.state) == ('ABORTED', 'RUNNING')
+    with pytest.raises(OrderError):
+        rig.mgr.claim_next(first.id, 0)

@@ -15,6 +15,7 @@ import { wantsBrief } from '../domain/analysisReport';
 import { answerSchedule, answerWeather } from '../domain/daily';
 import { ASSISTANT_NAME, fruitList } from '../domain/labels';
 import { currentOrder } from '../domain/progress';
+import { answerKitbox } from '../domain/kitbox';
 import { propose } from '../domain/reorder';
 import type { Answer, Interpretation, OrderView, Turn } from '../domain/types';
 import { addressed } from '../domain/wake';
@@ -251,6 +252,7 @@ export class VoiceService {
     if (intent === 'forbidden' || intent === 'unknown') return REFUSALS[intent];
     if (intent === 'reorder' || intent === 'chat') return REFUSALS.unknown;
     if (intent === 'order') return this.answerOrder();
+    if (intent === 'kitbox') return answerKitbox(this.robot.kitbox());
     const order = await this.readOrder();
     const failure = intent === 'stop_reason' && order?.state === 'FAILED' ? await this.orders.failureReason(order.id) : '';
     const reply = answerQuery(intent, order, failure);

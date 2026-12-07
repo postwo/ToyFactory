@@ -20,7 +20,7 @@ interface LiveViewProps {
 
 /**
  * 실시간 관제 탭. 2열 1:1 격자이며 같은 행의 좌우 칸은 높이를 맞춥니다.
- * 1행 Unity | 주문 카드·키트박스 · 2행 카메라 2개(옆 칸이 있으면 왼쪽 절반) · 그 아래 진단 칸
+ * 1행 Unity | 주문 카드·키트박스 · 2행 카메라 3개(FR5 · 웹캠 · LIMO)(옆 칸이 있으면 왼쪽 절반) · 그 아래 진단 칸
  */
 export function LiveView({ hidden, top, side, beside, details, unityNote }: LiveViewProps) {
   const cameras = useRobotCameras();

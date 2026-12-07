@@ -26,6 +26,7 @@ class SkewerConfig:
     topic_start: str
     topic_limo_home: str
     card_state: Path
+    rounds: int = 1
 
     @classmethod
     def load(cls, path: Optional[Path] = None) -> "SkewerConfig":
@@ -37,4 +38,4 @@ class SkewerConfig:
             server_visible_s=float(raw["timeouts_s"]["server_visible"]), station_arrive_s=float(raw["timeouts_s"]["station_arrive"]),
             limo_home_s=float(raw["timeouts_s"]["limo_home"]),
             topic_arm_clear=raw["topics"]["arm_clear"], topic_start=raw["topics"]["start"], topic_limo_home=raw["topics"]["limo_home"],
-            card_state=VISION / raw["card_state"])
+            card_state=VISION / raw["card_state"], rounds=int(raw.get("rounds", 1)))

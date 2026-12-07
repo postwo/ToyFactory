@@ -59,6 +59,16 @@ export class OperatorCommander {
     this.cancelTimeout = this.timers.after(this.timeoutMs, () => this.status.set({ kind: 'timeout', command }));
   }
 
+  /** 팔을 scan_kitbox_r 로 보냅니다. 응답 사건을 기다리지 않고, 못 보내면 false. */
+  moveToScanKitbox(): boolean {
+    return this.sink.publish(this.topic, { data: 'GOTO_SCAN_KITBOX' });
+  }
+
+  /** 멈춘 키팅을 남은 재료부터 이어 합니다 (일시정지의 RESUME 과 다릅니다). 못 보내면 false. */
+  resumeRun(): boolean {
+    return this.sink.publish(this.topic, { data: 'RESUME_RUN' });
+  }
+
   dispose(): void {
     this.clearTimer();
     this.stopListening();

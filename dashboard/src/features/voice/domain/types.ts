@@ -2,8 +2,8 @@
 import type { FruitId } from '../../process';
 
 /** AI 서버(app/voice.py)의 INTENTS · POSITIONS 와 맞춰야 합니다. */
-export type Intent = 'status' | 'stop_reason' | 'remaining' | 'order' | 'reorder' | 'weather' | 'schedule' | 'analysis' | 'chat' | 'forbidden' | 'unknown';
-export type Position = 'first' | 'last' | 'reverse' | 'card';
+export type Intent = 'status' | 'stop_reason' | 'remaining' | 'order' | 'kitbox' | 'reorder' | 'weather' | 'schedule' | 'analysis' | 'chat' | 'forbidden' | 'unknown';
+export type Position = 'first' | 'last' | 'reverse' | 'card' | 'swap';
 export type Day = 'today' | 'tomorrow';
 
 /** AI 서버 GET /voice/weather */
@@ -32,6 +32,8 @@ export interface Interpretation {
   readonly intent: Intent;
   readonly fruit: FruitId | null;
   readonly position: Position | null;
+  /** 맞바꾸기(swap)의 두 번째 과일 */
+  readonly fruit2?: FruitId | null;
   /** 일상 대화(chat)의 대답. 그 밖에는 null */
   readonly reply?: string | null;
   /** 날씨·일정을 묻는 날 */
