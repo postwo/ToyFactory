@@ -1,0 +1,16 @@
+# 로봇 카메라. 켜짐 여부(VITE_ROBOT_CAMERA_ENABLED)는 .env 에 둡니다. 토픽은 PC 2 rosbridge 의 topics_glob 에도 추가해야 합니다.
+# 고정 웹캠. 카메라 PC 에서 ros/vision/webcam_publish.py 가 내보내고 PC 2 의 domain_bridge 가 87 → 1 로 중계합니다.
+webcam:
+  camera:
+    topic: /kitting/webcam/compressed
+limo:
+  camera:
+    topic: /limo/camera/image_raw/compressed
+fr5:
+  camera:
+    # FR5 손목 카메라에 YOLO·색 인식을 그린 화면. 카메라 PC 에서 live_workbox.py --publish /kitting/workbox_view/compressed 로 내보내고
+    # PC 2 의 domain_bridge 가 87 → 1 로 중계합니다. 화면 fps 도 이 토픽으로 셉니다.
+    # 원본만 보려면 /fr5/real/camera/image_raw/compressed (한 장 약 200KB 라 네트워크가 바쁘면 끊깁니다)
+    topic: /kitting/workbox_view/compressed
+    # 영상을 받는 최소 간격(ms). 0 = 제한 없음 (live_workbox.py 가 960px·10Hz 로 줄여 보냄). 원본 1920x1080 을 받을 때는 200
+    throttle_ms: 0

@@ -1,0 +1,26 @@
+# 공정 관제 (rosbridge 로 받고 보냄. PC 2 rosbridge 의 topics_glob 에도 추가해야 함)
+state_event:
+  topic: /state_event
+operator_command:
+  topic: /operator_command
+card_order:
+  topic: /perception/card_order
+odometry:
+  topic: /odometry/filtered
+fr5:
+  joint_states:
+    topic: /fr5/joint_states
+twin_metrics:
+  topic: /twin/metrics
+line_error:
+  topic: /line_error
+camera_health:
+  topic: /health/camera_server
+# 패킹 도구(packing_tool descend --ros)의 진행 보고
+packing_report:
+  topic: /packing/report
+command:
+  timeout_ms: 5000
+# 메인 서버 (비상 정지·리셋). 주소(VITE_MAIN_SERVER_PROXY_TARGET)는 .env 에 둡니다.
+main_server:
+  timeout_ms: 3000

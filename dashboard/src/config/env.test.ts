@@ -1,18 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import example from '../../.env.example?raw';
+import { yamlToEnv } from '../../config/yamlEnv';
 import { EnvReader, loadConfig } from './env';
 
-const entries = example
+const yamlFiles = import.meta.glob<string>('../../config/*.yaml', { query: '?raw', import: 'default', eager: true });
+
+const exampleEntries = example
   .split(/\r?\n/)
   .filter((line) => line.includes('=') && !line.startsWith('#'))
-  .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]);
+  .map((line): [string, string] => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]);
+// 실행할 때처럼 YAML 을 기본값으로 두고 .env 가 덮어씁니다.
+const entries = Object.entries({ ...yamlToEnv(yamlFiles), ...Object.fromEntries(exampleEntries) });
 
 describe('loadConfig', () => {
   const exampleEnv: Record<string, string> = Object.fromEntries(entries);
   const config = loadConfig(new EnvReader(exampleEnv));
 
-  it('.env.example 만으로 설정을 읽을 수 있다', () => {
+  it('.env.example 과 config/*.yaml 만으로 설정을 읽을 수 있다', () => {
     expect(config.limoCamera.topic).toBe('/limo/camera/image_raw/compressed');
+    expect(config.webcamCamera.topic).toBe('/kitting/webcam/compressed');
     expect(config.fr5Camera.topic).toBe('/kitting/workbox_view/compressed');
     // fps 는 화면에 띄우는 영상 그대로 셉니다.
     expect(config.process.cameraFrameTopic).toBe(config.fr5Camera.topic);

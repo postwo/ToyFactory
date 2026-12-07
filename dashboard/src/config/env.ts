@@ -1,5 +1,5 @@
 /**
- * 환경변수(.env 의 VITE_*)를 읽어 타입이 있는 설정 객체로 바꿉니다.
+ * VITE_* 값(.env 의 비밀값·PC 별 값, config/*.yaml 의 상수)을 읽어 타입이 있는 설정 객체로 바꿉니다.
  * 값이 없거나 형식이 틀리면 시작할 때 바로 알 수 있도록 예외를 던집니다.
  */
 type RawEnv = Readonly<Record<string, string | undefined>>;
@@ -9,7 +9,7 @@ export class EnvReader {
 
   string(key: string): string {
     const value = this.source[key]?.trim();
-    if (!value) throw new Error(`환경변수 ${key} 가 설정되지 않았습니다. .env.example 을 참고하세요.`);
+    if (!value) throw new Error(`환경변수 ${key} 가 설정되지 않았습니다. .env.example 과 config/*.yaml 을 참고하세요.`);
     return value;
   }
 
@@ -213,6 +213,8 @@ export interface AppConfig {
   /** 로봇 카메라. 형식과 주기는 전체 보기 영상(unityVideo)과 같고, 토픽과 켜짐 여부가 다릅니다. */
   readonly limoCamera: VideoConfig;
   readonly fr5Camera: VideoConfig;
+  /** PC 에 꽂은 고정 웹캠 */
+  readonly webcamCamera: VideoConfig;
 }
 
 export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): AppConfig {
@@ -250,6 +252,12 @@ export function loadConfig(env: EnvReader = new EnvReader(import.meta.env)): App
     unityVideo,
     unityCamera: loadUnityCamera(env, unityEnabled),
     limoCamera: { ...robotVideo, topic: env.string('VITE_LIMO_CAMERA_TOPIC') },
+    webcamCamera: {
+      ...robotVideo,
+      topic: env.optionalString('VITE_WEBCAM_CAMERA_TOPIC', '/kitting/webcam/compressed'),
+      // 웹캠은 초당 15장 안팎으로 옵니다. 그보다 좁은 간격이면 모두 받습니다.
+      throttleMs: env.optionalNumber('VITE_WEBCAM_CAMERA_THROTTLE_MS', 50),
+    },
     fr5Camera: {
       ...robotVideo,
       topic: env.string('VITE_FR5_CAMERA_TOPIC'),

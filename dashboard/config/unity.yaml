@@ -1,0 +1,23 @@
+# Unity 연동. rosbridge 주소와 켜짐 여부는 .env 에 둡니다.
+# 여기의 토픽은 PC 2 rosbridge 의 topics_glob 에도 추가해야 합니다.
+unity:
+  reconnect_ms: 2000
+  # 카메라 영상 (로봇 카메라도 type, throttle_ms, stale_ms 를 함께 씀)
+  video:
+    topic: /sim/overview_camera/image_raw/compressed
+    type: sensor_msgs/CompressedImage
+    # 0 은 제한 없음. 프레임 수는 Unity 가 정하며, 발행 간격과 비슷한 제한을 걸면 프레임이 버려져 끊겨 보인다
+    throttle_ms: 0
+    stale_ms: 2000
+  # 카메라 시점 조절 (대시보드 → rosbridge → Unity)
+  camera:
+    cmd_topic: /sim/overview_camera/cmd
+    cmd_type: geometry_msgs/Twist
+    interval_ms: 50
+    deg_per_pixel: 0.3
+    pan_m_per_pixel: 0.003
+    zoom_step: 0.15
+    pitch_min_deg: -25
+    pitch_max_deg: 50
+    zoom_limit: 1.5
+    pan_limit_m: 2
