@@ -26,6 +26,9 @@ namespace ToyFactory.Robot
         /// <summary>FR5 실물 그리퍼 열림(%, 100 열림). fr5_joint_bridge.py(PC 2) → Unity, 10 Hz</summary>
         public const string Fr5GripperPosition = "/fr5/gripper_position";
 
+        /// <summary>인식한 과일 카드의 번호(JSON). card_reader_node → Unity, 카드를 읽을 때마다</summary>
+        public const string CardPage = "/perception/card_page";
+
         /// <summary>작업박스 재료의 종류·위치(JSON). publish_workbox.py → Unity, 스캔할 때마다</summary>
         public const string WorkboxItems = "/perception/workbox_items";
 

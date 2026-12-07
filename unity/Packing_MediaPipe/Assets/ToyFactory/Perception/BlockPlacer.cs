@@ -136,16 +136,23 @@ namespace ToyFactory.Perception
         [SerializeField, Min(1)] int m_MissLimit = 3;
         [SerializeField] CameraSettings m_Camera = new CameraSettings();
 
+        [Header("실물 높이 보정")]
+        [Tooltip("컨트롤러 공구 좌표계 2번(162.487 mm)이 실측 손가락 끝(146 mm)보다 긴 만큼 [mm]. " +
+                 "바닥·재료 높이는 2번으로 잰 값이라 이만큼 낮으므로 화면에서만 올려 놓는다")]
+        [SerializeField] float m_ToolLengthExcessMm = 16.487f;
+
         [Header("확인용")]
-        [Tooltip("TCP 위치에 작은 공을 놓는다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다.")]
-        [SerializeField] bool m_ShowTcpMarker = true;
+        [Tooltip("디버그용. TCP 위치에 작은 공을 보인다. 실시간 값(FR5 TCP Marker Feed)이 있으면 따라가고, 없으면 촬영 자세에 둔다. 공이 그리퍼 끝에 보이면 좌표가 맞는 것이다. Play 중에도 켜고 끌 수 있다.")]
+        [SerializeField] bool m_ShowTcpMarker = false;
         [SerializeField] float m_TcpMarkerSize = 0.02f;
 
         [Header("로봇이 든 과일")]
         [Tooltip("Base Link 아래에서 이 이름의 링크에 든 과일을 붙인다")]
         [SerializeField] string m_HandName = "tool_Link";
-        [Tooltip("그 링크 기준의 잡는 지점. 기본값은 FR5 도구 2번의 TCP (-0.68, -2.932, 162.487 mm)")]
+        [Tooltip("그 링크 기준의 공구 좌표계 2번 TCP (-0.68, -2.932, 162.487 mm). 모델과 실물의 TCP 를 비교할 때 쓴다")]
         [SerializeField] Vector3 m_GripPointInHand = new Vector3(0.002932f, 0.162487f, -0.00068f);
+        [Tooltip("그 링크 기준으로 든 과일의 바닥을 두는 곳. 놓는 자세(TCP z 84)에서 실물이 칸 바닥보다 약 5 mm 떠 있는 것에 맞춘 값으로, 손가락 끝(146 mm)보다 8.5 mm 앞이다")]
+        [SerializeField] Vector3 m_HeldBottomInHand = new Vector3(0.002932f, 0.1545f, -0.00068f);
 
         class PlacedBlock
         {
@@ -174,8 +181,14 @@ namespace ToyFactory.Perception
         // 과일은 종류마다 하나라서 종류 이름으로 블록을 찾는다.
         readonly Dictionary<string, PlacedBlock> m_Placed = new Dictionary<string, PlacedBlock>();
         GameObject m_Marker;
+        Vector3? m_MarkerPosition;
+        bool m_HasLiveTcp;
         GameObject m_Held;
         string m_HeldName;
+        // 그리퍼가 닫히는 것만 보고 든 과일의 원래 자리. 집었다는 알림이 오면 비운다.
+        (PlacedBlock Record, Transform Parent, Vector3 Position, Quaternion Rotation)? m_Grab;
+        // 손가락이 내려오고 있어 그 사이로 옮겨 둔 작업박스 과일. Home 은 옮기기 전의 자리다.
+        (string Name, PlacedBlock Record, Vector3 Home, Quaternion Rotation, Bounds Bounds)? m_Aim;
         string m_PoseProblem;
         AbsenceTracker m_Absence;
 
@@ -253,8 +266,16 @@ namespace ToyFactory.Perception
                 return;
             }
 
-            // 같은 알림이 다시 와도 이미 든 것을 그대로 둔다.
-            if (m_Held != null && m_HeldName == className) return;
+            // 같은 알림이 다시 와도 이미 든 것을 그대로 둔다. 닫히는 것을 보고 먼저 든 것이면 이제 확정한다.
+            if (m_Held != null && m_HeldName == className)
+            {
+                m_Grab = null;
+                return;
+            }
+
+            // 닫히는 것을 보고 다른 과일을 들었으면 잘못 고른 것이라 제자리에 돌려놓는다.
+            ReturnAim();
+            ReturnGrab();
             DropHeld();
 
             if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
@@ -272,13 +293,215 @@ namespace ToyFactory.Perception
             }
 
             m_HeldName = className;
+            SquareWithHand(m_Held.transform, hand, PrefabFor(className));
             if (TryGetBounds(m_Held, out Bounds bounds))
-                m_Held.transform.position += hand.TransformPoint(m_GripPointInHand) - bounds.center;
+            {
+                // 과일마다 키가 달라 중심이 아니라 공구 방향의 끝면을 맞춘다. 그래야 키 큰 과일이 바닥을 뚫지 않는다.
+                Vector3 down = hand.up;
+                float half = Vector3.Dot(bounds.extents, new Vector3(Mathf.Abs(down.x), Mathf.Abs(down.y), Mathf.Abs(down.z)));
+                m_Held.transform.position += hand.TransformPoint(m_HeldBottomInHand) - down * half - bounds.center;
+            }
+        }
+
+        /// <summary>닫히는 것을 보고 들었지만 아직 집었다는 알림이 없는 과일이 있는지</summary>
+        public bool HasUnconfirmedGrab => m_Grab != null;
+
+        /// <summary>지금 손가락 사이로 옮겨 둔 과일의 이름. 없으면 null</summary>
+        public string AimedName => m_Aim?.Name;
+
+        /// <summary>
+        /// 손가락이 작업박스의 과일로 내려오면 그 과일을 두 손가락 가운데로 옮긴다 (높이는 그대로). 실물 로봇은 가까이 가서
+        /// 위치를 다시 맞추는데 그 값은 오지 않아, 처음 인식한 자리에 두면 손가락이 과일을 뚫는다.
+        /// 처음 자리에서 옆으로 maxSide 안, 파지점이 과일 바닥에서 위로 maxHeight [m] 안일 때만이며 벗어나면 돌려놓는다.
+        /// </summary>
+        /// <param name="step">이번에 옮길 수 있는 최대 거리 [m]</param>
+        public void Aim(float maxSide, float maxHeight, float step)
+        {
+            Transform hand = FindHand();
+            if (hand == null || m_Held != null)
+            {
+                ReturnAim();
+                return;
+            }
+
+            Vector3 grip = hand.TransformPoint(m_HeldBottomInHand);
+            string nearest = null;
+            Bounds home = default;
+            float nearestSide = maxSide;
+            foreach (KeyValuePair<string, PlacedBlock> entry in m_Placed)
+            {
+                if (entry.Value.Block == null) continue;
+
+                // 이미 옮겨 둔 과일은 옮기기 전의 자리로 따진다.
+                Bounds bounds;
+                if (m_Aim is var (name, _, _, _, before) && name == entry.Key) bounds = before;
+                else if (!TryGetBounds(entry.Value.Block, out bounds)) continue;
+
+                float side = new Vector2(bounds.center.x - grip.x, bounds.center.z - grip.z).magnitude;
+                float height = grip.y - bounds.min.y;
+                if (side > nearestSide || height > maxHeight || height < -maxHeight) continue;
+
+                nearest = entry.Key;
+                nearestSide = side;
+                home = bounds;
+            }
+
+            if (m_Aim != null && m_Aim?.Name != nearest) ReturnAim();
+            if (nearest == null) return;
+
+            PlacedBlock record = m_Placed[nearest];
+            Transform block = record.Block.transform;
+            if (m_Aim == null) m_Aim = (nearest, record, block.position, block.rotation, home);
+
+            SquareWithHand(block, hand, PrefabFor(nearest));
+            if (!TryGetBounds(record.Block, out Bounds now)) return;
+
+            var target = new Vector3(grip.x, now.center.y, grip.z);
+            block.position += Vector3.MoveTowards(now.center, target, step) - now.center;
+        }
+
+        /// <summary>옮겨 둔 과일을 처음 자리로 돌려놓는다.</summary>
+        public void ReturnAim()
+        {
+            if (m_Aim is var (_, record, home, rotation, _) && record.Block != null)
+                record.Block.transform.SetPositionAndRotation(home, rotation);
+            m_Aim = null;
+        }
+
+        /// <summary>
+        /// 손가락 사이로 옮겨 둔 과일을 든다. PickUp 이 같은 과일로 확정하기 전까지는 ReturnGrab 으로 돌려놓을 수 있다.
+        /// 파지점이 과일 바닥에서 maxHeight [m] 안까지 내려오지 않았으면 false.
+        /// </summary>
+        public bool TryGrabAimed(float maxHeight)
+        {
+            Transform hand = FindHand();
+            if (hand == null || !(m_Aim is var (name, record, home, rotation, bounds))) return false;
+            if (Mathf.Abs(hand.TransformPoint(m_HeldBottomInHand).y - bounds.min.y) > maxHeight) return false;
+
+            var origin = (record, record.Block.transform.parent, home, rotation);
+            m_Aim = null;
+            PickUp(name);
+            m_Grab = origin;
+            return true;
+        }
+
+        /// <summary>확정되지 않은 채 든 과일을 작업박스의 원래 자리에 돌려놓는다.</summary>
+        public void ReturnGrab()
+        {
+            if (!(m_Grab is var (record, parent, position, rotation)) || m_Held == null) return;
+
+            // 그 사이 새 인식 결과가 같은 과일을 다시 놓았으면 든 것은 지운다.
+            if (m_Placed.ContainsKey(m_HeldName))
+            {
+                DropHeld();
+                return;
+            }
+
+            m_Held.transform.SetParent(parent, true);
+            m_Held.transform.SetPositionAndRotation(position, rotation);
+            m_Placed[m_HeldName] = record;
+            m_Held = null;
+            m_HeldName = null;
+            m_Grab = null;
+        }
+
+        // 실물은 손가락이 과일의 옆면에 맞춰 잡지만, 작업박스의 과일은 방향을 몰라 기본 방향으로 놓여 있다.
+        // 그대로 들면 비스듬한 채 칸에 들어가 모서리가 칸막이를 뚫으므로, 가까운 쪽 옆면을 손에 맞춰 세워 돌린다.
+        static void SquareWithHand(Transform block, Transform hand, GameObject prefab)
+        {
+            Vector3 handAxis = Vector3.ProjectOnPlane(hand.right, Vector3.up);
+            Vector3 blockAxis = Vector3.ProjectOnPlane(
+                block.rotation * Quaternion.Inverse(prefab.transform.rotation) * Vector3.right, Vector3.up);
+            if (handAxis.sqrMagnitude < 0.01f || blockAxis.sqrMagnitude < 0.01f) return;
+
+            float turn = Vector3.SignedAngle(blockAxis, handAxis, Vector3.up);
+            turn -= 90f * Mathf.Round(turn / 90f);
+            block.rotation = Quaternion.AngleAxis(turn, Vector3.up) * block.rotation;
+        }
+
+        /// <summary>그리퍼에 든 과일이 className 이면 그 바닥 가운데의 월드 좌표를 준다.</summary>
+        public bool TryGetHeldBottom(string className, out Vector3 bottom)
+        {
+            bottom = default;
+            if (m_Held == null || m_HeldName != className || !TryGetBounds(m_Held, out Bounds bounds)) return false;
+
+            bottom = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            return true;
+        }
+
+        [Tooltip("가져와 든 과일을 놓을 때 꼬챙이 축에서 옆으로 이 거리 [m] 안이면 꼬챙이에 꽂는다")]
+        [SerializeField, Min(0f)] float m_SkewerSideM = 0.04f;
+
+        // 작업박스 밖에서 가져와 든 과일(키트박스)과, 그리퍼를 열어 그 자리에 두고 온 과일들(꼬챙이).
+        GameObject m_Taken;
+        readonly List<GameObject> m_Left = new List<GameObject>();
+
+        /// <summary>작업박스 밖의 과일을 들고 있는지</summary>
+        public bool HoldsTaken => m_Taken != null;
+
+        /// <summary>지금의 파지점(월드 좌표). 손 링크가 없으면 false.</summary>
+        public bool TryGetGripPoint(out Vector3 grip)
+        {
+            Transform hand = FindHand();
+            grip = hand == null ? default : hand.TransformPoint(m_HeldBottomInHand);
+            return hand != null;
+        }
+
+        /// <summary>씬에 이미 있는 과일을 두 손가락 가운데로 옮겨 든다 (높이와 방향은 그대로). 이미 든 것이 있으면 false.</summary>
+        public bool TryTake(GameObject block)
+        {
+            Transform hand = FindHand();
+            if (hand == null || block == null || m_Held != null || m_Taken != null) return false;
+
+            if (TryGetBounds(block, out Bounds bounds))
+            {
+                Vector3 grip = hand.TransformPoint(m_HeldBottomInHand);
+                block.transform.position += new Vector3(grip.x - bounds.center.x, 0f, grip.z - bounds.center.z);
+            }
+
+            block.transform.SetParent(hand, true);
+            m_Taken = block;
+            return true;
+        }
+
+        /// <summary>
+        /// 가져와 든 과일에서 손을 뗀다. 꼬챙이 위(옆으로 m_SkewerSideM 안)면 막대를 따라 떨어지고, 아니면 지금 자리에 둔다.
+        /// </summary>
+        /// <returns>꼬챙이에 꽂혔으면 true</returns>
+        public bool LeaveTaken()
+        {
+            if (m_Taken == null) return false;
+
+            m_Taken.transform.SetParent(transform, true);
+            bool onSkewer = SkewerFall.TryDrop(m_Taken, m_SkewerSideM);
+            m_Left.Add(m_Taken);
+            m_Taken = null;
+            return onSkewer;
+        }
+
+        /// <summary>두고 온 과일과 가져와 든 과일을 모두 없앤다. 새 키팅을 시작할 때 부른다.</summary>
+        public void ClearTaken()
+        {
+            LeaveTaken();
+            foreach (GameObject block in m_Left)
+                if (block != null) Discard(block);
+            m_Left.Clear();
+        }
+
+        /// <summary>든 과일이 className 이면 프리팹의 기본 방향에서 얼마나 돌아가 있는지 준다.</summary>
+        public bool TryGetHeldTurn(string className, out Quaternion turn)
+        {
+            turn = Quaternion.identity;
+            if (m_Held == null || m_HeldName != className) return false;
+
+            turn = m_Held.transform.rotation * Quaternion.Inverse(PrefabFor(className).transform.rotation);
+            return true;
         }
 
         /// <summary>작업박스에 있든 그리퍼에 들려 있든 그 과일을 없앤다.</summary>
         public void Remove(string className)
         {
+            if (m_Aim?.Name == className) m_Aim = null;
             RemoveFromBox(className);
             if (m_HeldName == className) DropHeld();
         }
@@ -288,6 +511,7 @@ namespace ToyFactory.Perception
             if (m_Held != null) Destroy(m_Held);
             m_Held = null;
             m_HeldName = null;
+            m_Grab = null;
         }
 
         Transform FindHand()
@@ -329,10 +553,39 @@ namespace ToyFactory.Perception
                 return null;
             }
 
-            // 로봇 링크 아래에서 바로 만들면 물리를 끄기 전에 블록의 ArticulationBody 가 로봇에 엮일 수 있어, 끈 뒤에 옮긴다.
-            GameObject block = Spawn(prefab, parent.position, parent.rotation * prefab.transform.rotation, transform);
+            // 물리 부품을 꺼 두기만 하면 LIMO 처럼 움직이는 부모를 따라가지 않을 수 있어, 보이는 모양만 옮겨 담는다.
+            GameObject source = Spawn(prefab, parent.position, parent.rotation * prefab.transform.rotation, transform);
+            GameObject block = CopyVisuals(source);
+            Discard(source);
             block.transform.SetParent(parent, true);
             return block;
+        }
+
+        // 물리·충돌·스크립트 없이 메시만 가진 사본. 위치와 방향은 source 와 같다.
+        static GameObject CopyVisuals(GameObject source)
+        {
+            var root = new GameObject(source.name.Replace("(Clone)", ""));
+            root.transform.SetPositionAndRotation(source.transform.position, source.transform.rotation);
+            foreach (MeshRenderer renderer in source.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (!renderer.enabled || !renderer.TryGetComponent(out MeshFilter filter)) continue;
+
+                var part = new GameObject(renderer.name);
+                part.transform.SetPositionAndRotation(renderer.transform.position, renderer.transform.rotation);
+                part.transform.localScale = renderer.transform.lossyScale;
+                part.transform.SetParent(root.transform, true);
+                part.AddComponent<MeshFilter>().sharedMesh = filter.sharedMesh;
+                part.AddComponent<MeshRenderer>().sharedMaterials = renderer.sharedMaterials;
+            }
+            return root;
+        }
+
+        static void Discard(GameObject block)
+        {
+            // Destroy 는 프레임 끝에야 없애므로, 그동안 보이거나 크기 계산에 섞이지 않게 먼저 끈다.
+            block.SetActive(false);
+            if (Application.isPlaying) Destroy(block);
+            else DestroyImmediate(block);
         }
 
         // 있는 블록은 옮기고 없으면 만든다. position 은 과일 윗면의 베이스 좌표다.
@@ -345,7 +598,8 @@ namespace ToyFactory.Perception
                 return false;
             }
 
-            Vector3 top = ToWorld(position);
+            // 보이는 위치만 올린다. 카메라에 보이는지는 잰 좌표 그대로 따진다.
+            Vector3 top = ToWorld(position + new Vector3Mm(0, 0, m_ToolLengthExcessMm));
 
             // 밖에서 지운 블록은 다시 만든다.
             if (m_Placed.TryGetValue(className, out PlacedBlock placed) && placed.Block != null)
@@ -426,11 +680,64 @@ namespace ToyFactory.Perception
             return block;
         }
 
+        /// <summary>디버그용 공을 지금의 TCP 위치(FR5 베이스 좌표)로 옮긴다. 한 번 부르면 촬영 자세는 더 이상 쓰지 않는다.</summary>
+        public void ShowLiveTcp(Vector3Mm basePosition)
+        {
+            if (m_BaseLink == null) return;
+
+            m_HasLiveTcp = true;
+            m_MarkerPosition = ToWorld(basePosition);
+            RefreshTcpMarker();
+        }
+
+        /// <summary>지금의 TCP 를 보일 수 없을 때 공을 치운다.</summary>
+        public void HideLiveTcp()
+        {
+            m_HasLiveTcp = true;
+            m_MarkerPosition = null;
+            RefreshTcpMarker();
+        }
+
+        /// <summary>화면의 로봇 모델에서 그리퍼가 잡는 지점(FR5 베이스 좌표). 그리퍼 링크를 찾지 못하면 false.</summary>
+        public bool TryGetModelTcp(out Vector3Mm basePosition)
+        {
+            Transform hand = FindHand();
+            if (hand == null)
+            {
+                basePosition = default;
+                return false;
+            }
+
+            basePosition = Vector3Mm.FromUnityLocal(m_BaseLink.InverseTransformPoint(hand.TransformPoint(m_GripPointInHand)));
+            return true;
+        }
+
+        /// <summary>FR5 베이스 좌표를 씬의 월드 좌표로 바꾼다. Base Link 가 없으면 false.</summary>
+        public bool TryBaseToWorld(Vector3Mm basePosition, out Vector3 world)
+        {
+            world = m_BaseLink == null ? default : ToWorld(basePosition);
+            return m_BaseLink != null;
+        }
+
+        // 촬영 자세의 TCP. 실시간 값이 없을 때(가짜 데이터 확인 등)만 쓴다.
+        // 숨겨 둔 동안에도 위치는 기억해, 나중에 켜면 다음 인식 결과를 기다리지 않고 바로 보이게 한다.
         void UpdateTcpMarker(Vector3 position)
         {
-            if (!m_ShowTcpMarker)
+            if (m_HasLiveTcp) return;
+
+            m_MarkerPosition = position;
+            RefreshTcpMarker();
+        }
+
+        // Play 중에 Inspector 에서 켜고 끈 것을 바로 반영한다.
+        void Update() => RefreshTcpMarker();
+
+        void RefreshTcpMarker()
+        {
+            if (!m_ShowTcpMarker || m_MarkerPosition == null)
             {
                 if (m_Marker != null) Destroy(m_Marker);
+                m_Marker = null;
                 return;
             }
 
@@ -442,7 +749,7 @@ namespace ToyFactory.Perception
                 m_Marker.transform.SetParent(transform, true);
             }
 
-            m_Marker.transform.position = position;
+            m_Marker.transform.position = m_MarkerPosition.Value;
             m_Marker.transform.localScale = Vector3.one * m_TcpMarkerSize;
         }
 
