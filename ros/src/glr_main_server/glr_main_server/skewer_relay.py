@@ -43,6 +43,7 @@ class SkewerRelay:
         self.phase: Phase = IDLE
         self._since = 0.0
         self._last_complete = None
+        self.round = 1                    # arm_clear(kitting) 이 알려 주는 라운드. 대시보드 사건에 붙인다
 
     # ---- 내부 ----
     def _go(self, phase: Phase) -> None:
@@ -82,13 +83,16 @@ class SkewerRelay:
         self._say('키팅 완료. FR5 가 팔을 빼기를 기다립니다.')
 
     def on_arm_clear(self, text: str) -> None:
-        kind = self._parse(text).get('phase')
+        body = self._parse(text)
+        kind = body.get('phase')
         # 알림 종류 -> (받을 수 있는 단계, 하는 일)
         handlers = {'kitting': (KIT_DONE, self._depart), 'skewer': (AT_STATION, self._return), 'abort': (None, self._abort)}
         expected, action = handlers.get(kind, (None, None))
         if action is None or (expected is not None and self.phase != expected):
             log.warning('arm_clear(%s) 를 지금(%s) 받을 수 없어 무시합니다', kind, self.phase.value)
             return self._say(f'arm_clear({kind}) 는 {self.phase.value} 에서 받을 수 없어 무시했습니다.', ignored=True)
+        if kind == 'kitting':
+            self.round = 2 if body.get('round') == 2 else 1
         action()
 
     def _abort(self) -> None:
@@ -112,7 +116,7 @@ class SkewerRelay:
             return self._stop(why, 'LIMO_CANNOT_DEPART')
         self.store.set_fr5_clear(True)
         self.limo_cmd('depart')
-        self.emit_state({'code': 'DRIVING', 'round': 1})
+        self.emit_state({'code': 'DRIVING', 'round': self.round})
         self._go(DRIVING)
         self._say('LIMO 가 출발했습니다.')
 
@@ -140,7 +144,7 @@ class SkewerRelay:
                     return self._stop(f"LIMO 정차 위치가 허용 밖입니다 ({arrival.get('x_mm')} mm, {arrival.get('yaw_deg')}°).",
                                       'LIMO_PARK_OUT_OF_TOLERANCE')
                 self.store.set_fr5_clear(False)        # 이제 FR5 가 LIMO 쪽으로 들어간다
-                self.emit_state({'code': 'ARRIVED', 'round': 1})
+                self.emit_state({'code': 'ARRIVED', 'round': self.round})
                 self.publish('start', {'stamp': self.clock(), 'arrival': arrival or None})
                 self._go(AT_STATION)
                 self._say('LIMO 정차 완료. 꼬치를 시작해도 됩니다.')

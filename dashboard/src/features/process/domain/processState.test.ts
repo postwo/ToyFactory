@@ -170,7 +170,7 @@ describe('물품 진행', () => {
   });
 });
 
-describe('RUN_STOPPED (키팅 실행기가 알리는 멈춤)', () => {
+describe('RUN_STOPPED (공정 실행기가 알리는 멈춤)', () => {
   const run = (...events: Array<Pick<ProcessEvent, 'code'> & Partial<ProcessEvent>>) =>
     events.reduce((state, event, i) => reduceProcess(state, { time: (i + 1) * 1000, ...event }), INITIAL_STATE);
 

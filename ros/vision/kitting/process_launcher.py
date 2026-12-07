@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""대시보드의 시작 버튼으로 키팅 1사이클을 실행하는 상주 실행기 (로봇이 움직인다!).
+"""대시보드의 시작 버튼으로 공정을 실행하는 상주 공정 실행기 (로봇이 움직인다!). --with-skewer 면 키팅 -> LIMO -> 꼬치 -> 복귀, 없으면 키팅 1사이클만.
 
 터미널에서 run_kitting.py 를 매번 띄우지 않아도, 이 실행기를 한 번 켜 두면 대시보드의 [시작] 으로 키팅이 돈다.
   /operator_command 의 START 를 받으면 → run_kitting.py --card --no-wait --confirm-motion
@@ -22,10 +22,10 @@
   source /opt/ros/humble/setup.bash && source ../install/setup.bash && export ROS_DOMAIN_ID=87
   set -a; source ../manipulator/.env; set +a
   (카드 인식 노드도 다른 셸에서 먼저: ROS_DOMAIN_ID=87 ros2 launch glr_bringup kitting_perception.launch.py)
-  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py                # 실제로 움직인다
-  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --with-skewer  # 시작 버튼 -> 키팅 -> LIMO -> 꼬치 -> 복귀 (메인 서버·LIMO 필요)
-  PYTHONNOUSERSITE=1 python3 kitting/kitting_launcher.py --plan-only    # 버튼 → 실행 연결만 시험 (계획만, 움직이지 않음)
-  run_kitting.py 에 더 넘길 옵션은 -- 뒤에: kitting_launcher.py -- --immediate-pause
+  PYTHONNOUSERSITE=1 python3 kitting/process_launcher.py                # 실제로 움직인다
+  PYTHONNOUSERSITE=1 python3 kitting/process_launcher.py --with-skewer  # 시작 버튼 -> 키팅 -> LIMO -> 꼬치 -> 복귀 (메인 서버·LIMO 필요)
+  PYTHONNOUSERSITE=1 python3 kitting/process_launcher.py --plan-only    # 버튼 → 실행 연결만 시험 (계획만, 움직이지 않음)
+  run_kitting.py 에 더 넘길 옵션은 -- 뒤에: process_launcher.py -- --immediate-pause
 끄기: Ctrl+C. 키팅이 도는 중이면 키팅에 멈춤 신호(SIGINT)를 보내고, 키팅이 정리(실행 로그 aborted, FR5 서버 끄기)를
       마칠 때까지 최대 STOP_WAIT_S 초 출력을 보여 준 뒤 대시보드에 RUN_STOPPED 를 보내고 끈다.
       움직이던 동작은 끝까지 갈 수 있으니 급하면 비상정지를 쓰세요.
@@ -61,7 +61,10 @@ STATE_TOPIC = "/state_event"
 ESTOP_TOPIC = "/emergency_stop"   # 메인 서버가 발행 (래치). 받는 쪽 처리는 estop.py
 DEFAULT_DOMAIN = 1            # 대시보드(rosbridge)가 보는 도메인. 환경 변수 GLR_STATE_DOMAIN 으로 바꾼다 (state_event.py 와 같음)
 CYCLE1_ARGS = ["--card", "--no-wait"]
-GOTO_KITBOX = "GOTO_KITBOX"  # [임시] 대시보드 머리줄 버튼: 팔을 scan_workbox_r 로 (goto_kitbox.py)
+GOTO_KITBOX = "GOTO_KITBOX"  # [임시] 팔을 scan_workbox_r 로 (goto_kitbox.py)
+GOTO_SCAN_KITBOX = "GOTO_SCAN_KITBOX"  # 대시보드 머리줄 버튼: 팔을 scan_kitbox_r 로 (goto_kitbox.py --to kitbox)
+GOTO = {GOTO_KITBOX: ("작업박스", []), GOTO_SCAN_KITBOX: ("키트박스", ["--to", "kitbox"])}   # 명령: (이름, 넘길 옵션)
+RESUME_RUN = "RESUME_RUN"  # 대시보드 머리줄 [재개]: 멈춘 키팅을 남은 재료부터 (일시정지의 RESUME 과 다르다)
 STOP_WAIT_S = 60.0            # 실행기를 끌 때 키팅이 정리를 마치기를 기다리는 최대 시간
 TAIL_POLL_S = 0.1
 PR_SET_PDEATHSIG = 1          # linux/prctl.h
@@ -90,7 +93,7 @@ def stop_event(code: int, result: Optional[dict]) -> dict:
             "stop_code": str(result.get("code") or "RUN_FAILED")}
 
 
-class KittingLauncher:
+class ProcessLauncher:
     """명령 한 줄씩 받아 키팅을 띄운다. ROS·프로세스는 밖에서 넣어 시험할 수 있게 한다."""
 
     def __init__(self, spawn: Spawn, extra: list[str], confirm: bool, say: Callable[[str], None] = print,
@@ -136,9 +139,15 @@ class KittingLauncher:
         """키팅 -> LIMO -> 꼬치 -> 복귀: kitting_skewer.py 가 run_kitting.py 를 부른다."""
         return [sys.executable, str(HERE / "kitting_skewer.py"), *([] if self._confirm else ["--plan-only"]), *self._extra]
 
+    def _resume_args(self) -> list[str]:
+        if self._with_skewer:
+            return [*self._pipeline_args(), "--resume"]
+        args = [sys.executable, str(HERE / "run_kitting.py"), "--continue", *self._extra]
+        return args + ["--confirm-motion"] if self._confirm else args
+
     def command(self, text: str) -> None:
         text = text.strip()
-        if text not in ("START", GOTO_KITBOX):
+        if text not in ("START", RESUME_RUN) and text not in GOTO:
             return               # 정지·재개는 도는 중인 run_kitting.py 가 직접 받는다
         if self.busy:
             self._say("[실행기] 키팅이 이미 도는 중이라 시작 명령을 무시합니다.")
@@ -148,11 +157,14 @@ class KittingLauncher:
             self._notify({"code": "RUN_STOPPED", "reason": "비상정지가 걸려 있어 시작하지 않음 (리셋 후 다시 시작)",
                           "stop_code": "ESTOP_ACTIVE"})
             return
-        if text == GOTO_KITBOX:
-            args = [sys.executable, str(HERE / "goto_kitbox.py"), *(["--confirm-motion"] if self._confirm else [])]
+        if text in GOTO:
+            args = [sys.executable, str(HERE / "goto_kitbox.py"), *GOTO[text][1], *(["--confirm-motion"] if self._confirm else [])]
+        elif text == RESUME_RUN:
+            args = self._resume_args()
         else:
             args = self._pipeline_args() if self._with_skewer else self._kitting_args()
-        self._say(f"[실행기] {'시작' if text == 'START' else '작업박스 자세 이동'} 명령을 받았습니다 → {' '.join(args[1:])}")
+        name = {"START": "시작", RESUME_RUN: "재개"}.get(text) or GOTO[text][0] + " 자세 이동"
+        self._say(f"[실행기] {name} 명령을 받았습니다 → {' '.join(args[1:])}")
         self._child = self._spawn(args)
 
     def shutdown(self, wait_s: float = STOP_WAIT_S, sleep: Callable[[float], None] = time.sleep,
@@ -251,7 +263,7 @@ def spawn_logged(logdir: Path) -> Spawn:
     return spawn
 
 
-def run_ros(launcher: KittingLauncher) -> None:
+def run_ros(launcher: ProcessLauncher) -> None:
     import rclpy
     from rclpy.context import Context
     from rclpy.executors import SingleThreadedExecutor
@@ -260,7 +272,7 @@ def run_ros(launcher: KittingLauncher) -> None:
 
     context = Context()
     rclpy.init(context=context, domain_id=int(os.environ.get("GLR_STATE_DOMAIN", DEFAULT_DOMAIN)))
-    node = rclpy.create_node("kitting_launcher", context=context)
+    node = rclpy.create_node("process_launcher", context=context)
     events = node.create_publisher(String, STATE_TOPIC, 10)
     launcher.set_notify(lambda event: events.publish(String(data=json.dumps(event, ensure_ascii=False))))
     node.create_subscription(String, COMMAND_TOPIC, lambda m: launcher.command(m.data), 10)
@@ -306,7 +318,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     sys.path.insert(0, str(VISION))
     from settings import VisionSettings  # noqa: E402  기록 폴더를 run_kitting.py 의 results/kitting 과 맞춘다
     logdir = VisionSettings.from_env().results_dir / "kitting" / "launcher"
-    launcher = KittingLauncher(spawn_logged(logdir), extra, confirm=not a.plan_only, with_skewer=a.with_skewer)
+    launcher = ProcessLauncher(spawn_logged(logdir), extra, confirm=not a.plan_only, with_skewer=a.with_skewer)
     if a.plan_only:
         print("[실행기] 계획만 모드: 시작 버튼을 받아도 로봇은 움직이지 않습니다.")
     try:

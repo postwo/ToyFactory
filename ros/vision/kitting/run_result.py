@@ -2,7 +2,7 @@
 
 하위 스크립트(pick_item·orient_check·run_kitting)는 끝날 때 한 번
     @@RESULT {"ok": true, ...}
-를 찍는다. 부른 쪽(run_kitting·kitting_launcher)은 parse() 로 마지막 결과 줄만 읽는다.
+를 찍는다. 부른 쪽(run_kitting·process_launcher)은 parse() 로 마지막 결과 줄만 읽는다.
   - 줄 맨 앞이 PREFIX 일 때만 결과로 본다. run_kitting 은 하위 출력을 들여 써서 보여 주므로(stream),
     run_kitting 출력을 읽는 실행기는 하위 스크립트의 결과 줄을 run_kitting 의 결과로 잘못 읽지 않는다.
   - 멈췄으면 {"ok": false, "code": "<원인 코드>", "reason": "<사람이 읽는 이유>"}.

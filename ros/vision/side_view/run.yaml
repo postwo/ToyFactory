@@ -57,4 +57,4 @@ insert:
   rod_push_max_px: 4
   rod_score_min: 0.85
 
-speed: {travel: 35, approach: 35}
+speed: {travel: 60, approach: 60}

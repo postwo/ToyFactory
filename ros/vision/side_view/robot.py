@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kitting"))
 
 import fr5_client  # noqa: E402
+import motion_guard as MG  # noqa: E402
 
 HOLDING = 2  # 그리퍼 동작 상태: 물체 잡음
 MAX_TRAVEL_MM = 550  # 키트박스 끝 칸에서 1번 꼬챙이까지 직선 약 480 mm (nudge_tool 기본 한도 450)
@@ -46,6 +47,13 @@ class Robot:
         self._run = run
 
     def _tool(self, *args: str, timeout: float = 180.0) -> str:
+        if "--confirm-motion" in args:       # 팔·그리퍼를 움직이는 명령: 일시정지면 기다리고 정지면 보내지 않는다
+            try:
+                MG.gate()
+            except MG.Stopped as e:
+                raise RobotStop(str(e))
+            if MG.active():                  # 이동 중에 일시정지하면 도구가 재개까지 돌아오지 않는다
+                timeout = None
         result = self._run(list(args), timeout=timeout)
         if result.returncode != 0:
             raise RobotStop(f"{args[0]} 실패:\n{result.stdout}{result.stderr}")

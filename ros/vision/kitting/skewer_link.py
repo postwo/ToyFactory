@@ -18,7 +18,7 @@ from skewer_config import SkewerConfig
 class ServerLink(Protocol):
     """키팅-꼬치 실행이 서버에 기대는 것. 시험에서는 가짜로 바꿔 끼운다. topic 은 받는 토픽 이름(설정의 topic_start 등)."""
 
-    def send_arm_clear(self, phase: str) -> None: ...
+    def send_arm_clear(self, phase: str, round_no: int = 1) -> None: ...
 
     def wait(self, topic: str, timeout_s: float) -> Optional[dict]: ...
 
@@ -42,12 +42,12 @@ class SkewerLink:
         for topic, box in self._inbox.items():
             self._node.subscribe(topic, lambda text, box=box: box.append(parse_json(text)))
 
-    def send_arm_clear(self, phase: str) -> None:
+    def send_arm_clear(self, phase: str, round_no: int = 1) -> None:
         if not self._node.wait_for_subscribers(self._arm_clear, self._config.server_visible_s):
             raise RuntimeError(f"중앙서버가 {self._config.topic_arm_clear} 를 받고 있지 않습니다 (메인 서버가 꺼져 있거나 도메인이 다릅니다)")
         for box in self._inbox.values():       # 이전 알림은 버린다
             box.clear()
-        self._arm_clear.publish(json.dumps({"phase": phase, "stamp": time.time()}))
+        self._arm_clear.publish(json.dumps({"phase": phase, "round": round_no, "stamp": time.time()}))
         self._node.spin(0.3)
 
     def wait(self, topic: str, timeout_s: float) -> Optional[dict]:
