@@ -53,6 +53,9 @@ namespace ToyFactory.Perception
                 if (m_Card != null) Destroy(m_Card);
                 m_Card = Instantiate(prefab, transform);
                 m_Card.transform.localPosition = Vector3.zero;
+                // 보여 주기만 하는 카드다. 물리가 켜져 있으면 놓은 자리에서 밀리거나 로봇과 부딪힌다.
+                foreach (Rigidbody body in m_Card.GetComponentsInChildren<Rigidbody>()) body.isKinematic = true;
+                foreach (Collider part in m_Card.GetComponentsInChildren<Collider>()) part.enabled = false;
                 m_Prefab = prefab;
             }
 

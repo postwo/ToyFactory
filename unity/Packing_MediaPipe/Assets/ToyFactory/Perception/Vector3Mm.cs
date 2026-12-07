@@ -33,6 +33,10 @@ namespace ToyFactory.Perception
             return new Vector3((float)(-Y / MmPerMeter), (float)(Z / MmPerMeter), (float)(X / MmPerMeter));
         }
 
+        /// <summary>ToUnityLocal 의 반대. FR5 base_link 기준 Unity 좌표 [m]를 베이스 좌표 [mm]로 바꾼다.</summary>
+        public static Vector3Mm FromUnityLocal(Vector3 local) =>
+            new Vector3Mm(local.z * MmPerMeter, -local.x * MmPerMeter, local.y * MmPerMeter);
+
         public static Vector3Mm operator +(Vector3Mm a, Vector3Mm b) => new Vector3Mm(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
 
         public override string ToString() => $"({X:F1}, {Y:F1}, {Z:F1}) mm";
