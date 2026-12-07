@@ -79,6 +79,8 @@ class Order:
     pause_reason: str = ''
     created_at: float = field(default_factory=time.time)
     initial_fruits: list[str] = field(default_factory=list)   # 만들 때의 순서 ("카드대로" 되돌리기)
+    external: bool = False      # 로봇 프로그램(꼬치 실행)이 직접 진행하는 주문. 이 서버는 순서와 진행만 맡는다
+    taken: int = 0              # external: 로봇이 가져간 과일 수 (다 꽂은 것과 지금 다루는 것)
 
     def __post_init__(self) -> None:
         self.initial_fruits = self.initial_fruits or list(self.fruits)
@@ -158,6 +160,52 @@ class OrderManager:
                           **(meta or {})})
         return order
 
+    # ---------- 밖에서 진행하는 주문 ----------
+    def create_external(self, fruits: list[str]) -> Order:
+        """꼬치 실행이 자기 순서를 올린다. 앞서 닫지 못한 external 주문은 중단 처리한다. 팔·LIMO 에는 명령하지 않는다."""
+        if len(set(fruits)) != len(fruits):
+            raise OrderError(422, f'같은 과일이 두 번 있음: {fruits}')
+        order = self.create(fruits, 'skewer')
+        with self._lock:
+            for old in self._orders.values():
+                if old.external and old.state in ACTIVE:
+                    old.state = ABORTED
+            order.external, order.state = True, RUNNING
+        self._publish(order)
+        return order
+
+    def claim_next(self, order_id: str, taken: int) -> str | None:
+        """taken 번째(0부터) 과일을 로봇이 가져간다. 같은 번호를 다시 물으면 같은 과일을 준다. 다 가져갔으면 None."""
+        order = self.get(order_id)
+        with self._lock:
+            if not order.external or order.state not in ACTIVE:
+                raise OrderError(409, f'가져갈 수 없는 주문: {order.state}')
+            if taken not in (order.taken - 1, order.taken) or taken < 0:
+                raise OrderError(409, f'순번이 맞지 않음 (서버 {order.taken}, 요청 {taken})')
+            if taken >= len(order.fruits):
+                return None
+            fruit = order.fruits[taken]
+            if taken == order.taken:
+                order.taken += 1
+                order.idx = next(i for i, s in enumerate(order.plan) if s.id == f'{order.taken}:{fruit}:scan')
+        self._log(order, {'event': 'fruit_taken', 'fruit': fruit, 'number': taken + 1})
+        self._publish(order)
+        return fruit
+
+    def close_external(self, order_id: str, ok: bool, reason: str = '') -> Order:
+        order = self.get(order_id)
+        with self._lock:
+            if not order.external:
+                raise OrderError(409, '로봇 프로그램이 진행하는 주문이 아님')
+            if order.state not in ACTIVE:
+                return order
+            order.state, order.pause_reason = (DONE if ok else ABORTED), ''
+            if ok:
+                order.idx = len(order.plan)
+        self._log(order, {'event': 'order_closed', 'ok': ok, 'reason': reason})
+        self._publish(order)
+        return order
+
     def get(self, order_id: str) -> Order:
         with self._lock:
             if order_id not in self._orders:
@@ -219,6 +267,10 @@ class OrderManager:
         with self._lock:
             if order.state != RUNNING:
                 raise OrderError(409, f'진행 중인 주문만 일시정지할 수 있음 (현재 {order.state})')
+            if order.external:      # 팔은 로봇 프로그램이 같은 명령을 받아 멈추고 알린다. 여기서는 상태만 바꾼다
+                order.state, order.pause_reason = PAUSED, reason
+                self._publish(order)
+                return order
             self._pause(order, reason, interrupt=False)
         return order
 
@@ -227,6 +279,10 @@ class OrderManager:
         with self._lock:
             if order.state != PAUSED:
                 raise OrderError(409, f'일시정지 상태만 재개할 수 있음 (현재 {order.state})')
+            if order.external:
+                order.state, order.pause_reason = RUNNING, ''
+                self._publish(order)
+                return order
             reason = self._block_reason(order)
             if reason:
                 raise OrderError(409, reason)
@@ -242,6 +298,10 @@ class OrderManager:
         with self._lock:
             if order.state not in ACTIVE:
                 raise OrderError(409, f'진행 중인 주문만 중단할 수 있음 (현재 {order.state})')
+            if order.external:      # 로봇 프로그램은 다음 과일을 받지 못해 멈춘다
+                order.state = ABORTED
+                self._publish(order)
+                return order
             self._abort.set(); self._interrupt.set(); self._go.set()   # 대기 중인 작업 스레드를 깨운다
         return order
 
