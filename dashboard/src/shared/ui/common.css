@@ -1,0 +1,65 @@
+/* 여러 화면이 같이 쓰는 위젯: 시트, 상태 배지, 버튼, 키-값 줄, 막대, 투표 칸, 칩, 마크다운 */
+
+.sheet { background: var(--sheet); border: 1px solid var(--rule); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sheet.flush { padding: 0; gap: 0; }
+.sheet-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+
+.st { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--tone); white-space: nowrap; }
+.st.dim { color: var(--ink-3); font-weight: 500; }
+.st.small { font-size: 11px; }
+.st svg { flex: none; }
+
+.btn { font: inherit; font-size: 13px; font-weight: 600; background: none; cursor: pointer; border: 1px solid var(--rule-2); padding: 5px 10px; color: var(--ink); display: inline-flex; gap: 6px; align-items: center; }
+.btn:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+
+.kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.kv span:last-child { font-family: var(--mono); color: var(--ink); }
+
+.meter { position: relative; height: 6px; background: var(--sunk); margin: 6px 0 4px; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--tone); transition: width .3s; }
+.meter u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+
+.holdbar { position: relative; height: 6px; background: var(--sunk); margin-top: 6px; }
+.holdbar i { position: absolute; inset: 0 auto 0 0; background: var(--tone); }
+.holdbar u { position: absolute; top: -3px; bottom: -3px; right: 0; width: 2px; background: var(--fault); }
+
+.agebar { height: 4px; background: var(--sunk); margin-top: 5px; position: relative; }
+.agebar i { position: absolute; inset: 0 auto 0 0; background: var(--tone); }
+
+.cbar { height: 6px; background: var(--sunk); position: relative; }
+.cbar i { position: absolute; inset: 0 auto 0 0; background: var(--tone); }
+.cbar u { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--ink); }
+
+.votes { display: flex; gap: 3px; margin-top: 4px; }
+.votes i { width: 11px; height: 11px; border: 1px solid var(--rule-2); }
+.votes i.v { background: var(--tone); border-color: var(--tone); }
+
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-2); padding: 1px 6px; color: var(--ink-2); }
+
+.md h4 { margin: 4px 0 0; font-size: 13px; }
+.md p { margin: 0; max-width: 68ch; }
+.md ul { margin: 0; padding-left: 18px; }
+.md li { margin: 2px 0; }
+.md code { font-size: 12px; background: var(--sunk); padding: 0 3px; }
+
+/* 관제 화면의 칸(목업 v3): 머리줄 + 본문 */
+.panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); min-width: 0; display: flex; flex-direction: column; }
+.panel-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px 8px; border-bottom: 1px solid var(--line-2); }
+.panel-h h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.panel-h .note { font-size: 12px; color: var(--ink-3); }
+.panel-b { padding: 12px 14px; }
+.panel-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; color: var(--ink-3); text-align: center; }
+.panel-empty b { color: var(--ink-2); }
+.grow { flex: 1; }
+
+/* 둥근 상태 표시. .chip 은 다른 화면이 쓰므로 이름을 나눕니다. */
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; line-height: 1.35; border: 1px solid transparent; }
+.pill.ok { color: var(--accent); background: var(--accent-bg); }
+.pill.wait { color: var(--ink-2); background: var(--sunk); }
+.pill.fail { color: var(--danger); background: var(--danger-bg); }
+.pill.idle { color: var(--ink-3); border: 1px dashed var(--rule); }
+.pill.code { font-family: var(--mono); font-size: 12px; border-radius: 3px; padding: 1px 6px; }
+.btn.sm { min-height: 32px; padding: 0 10px; font-size: 13px; border-radius: var(--radius); }

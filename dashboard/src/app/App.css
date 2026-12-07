@@ -1,0 +1,19 @@
+/* 앱 틀: 위에 붙는 상단 바(이름 · 연결 · 제어 · 탭), 그 아래 탭 본문 */
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.top { position: sticky; top: 0; z-index: 40; background: var(--sheet); border-bottom: 1px solid var(--rule); }
+
+.conn { display: flex; gap: 10px; align-items: center; padding: 4px 8px; border-radius: var(--radius); }
+.conn .c { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.conn .c i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
+.conn .c.up i { background: var(--accent); }
+.conn .c.checking i { background: transparent; border: 1px solid var(--ink-3); }
+.conn .c.down { color: var(--danger); font-weight: 600; }
+.conn .c.down i { background: var(--danger); }
+.conn.alert { background: var(--danger-bg); }
+
+.app-notices { padding: 12px 16px 0; }
+
+/* AI 대화 · LLM 분석 탭은 기존 배치를 그대로 두고 바깥 여백만 맞춥니다. */
+.app > main:not(.rt) { padding: 16px; }
+
+.foot { font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

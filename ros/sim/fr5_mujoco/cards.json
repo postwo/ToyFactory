@@ -1,0 +1,285 @@
+{
+ "_설명": "반으로 자른 카드 40장 → 꼬챙이 한 줄의 과일 순서 (아래→위, 즉 꿰는 순서). card_NN_l = 원래 카드의 왼쪽 줄, card_NN_r = 오른쪽 줄. 원래 카드 20장 중 card_01, card_06 은 실물 카드 사진에서 읽은 것이고 나머지는 임시. 실제 카드 그림에 맞춰 이 파일을 고치면 된다. make_cards.py 를 다시 실행하면 덮어쓴다.",
+ "cards": {
+  "card_01_l": [
+   "lemon",
+   "blueberry",
+   "pineapple",
+   "grape",
+   "strawberry"
+  ],
+  "card_01_r": [
+   "starfruit",
+   "cracker",
+   "pink_strawberry",
+   "orange",
+   "kiwi"
+  ],
+  "card_02_l": [
+   "grape",
+   "pineapple",
+   "pink_strawberry",
+   "orange",
+   "starfruit"
+  ],
+  "card_02_r": [
+   "kiwi",
+   "lemon",
+   "blueberry",
+   "strawberry",
+   "cracker"
+  ],
+  "card_03_l": [
+   "starfruit",
+   "blueberry",
+   "pink_strawberry",
+   "strawberry",
+   "orange"
+  ],
+  "card_03_r": [
+   "cracker",
+   "grape",
+   "pineapple",
+   "lemon",
+   "kiwi"
+  ],
+  "card_04_l": [
+   "orange",
+   "blueberry",
+   "strawberry",
+   "grape",
+   "pink_strawberry"
+  ],
+  "card_04_r": [
+   "lemon",
+   "starfruit",
+   "pineapple",
+   "cracker",
+   "kiwi"
+  ],
+  "card_05_l": [
+   "strawberry",
+   "starfruit",
+   "pineapple",
+   "kiwi",
+   "orange"
+  ],
+  "card_05_r": [
+   "blueberry",
+   "cracker",
+   "pink_strawberry",
+   "lemon",
+   "grape"
+  ],
+  "card_06_l": [
+   "strawberry",
+   "pineapple",
+   "blueberry",
+   "starfruit",
+   "lemon"
+  ],
+  "card_06_r": [
+   "orange",
+   "cracker",
+   "kiwi",
+   "pink_strawberry",
+   "grape"
+  ],
+  "card_07_l": [
+   "blueberry",
+   "strawberry",
+   "grape",
+   "starfruit",
+   "lemon"
+  ],
+  "card_07_r": [
+   "pink_strawberry",
+   "kiwi",
+   "pineapple",
+   "cracker",
+   "orange"
+  ],
+  "card_08_l": [
+   "cracker",
+   "pink_strawberry",
+   "grape",
+   "strawberry",
+   "lemon"
+  ],
+  "card_08_r": [
+   "orange",
+   "pineapple",
+   "blueberry",
+   "starfruit",
+   "kiwi"
+  ],
+  "card_09_l": [
+   "strawberry",
+   "blueberry",
+   "lemon",
+   "kiwi",
+   "orange"
+  ],
+  "card_09_r": [
+   "pineapple",
+   "grape",
+   "cracker",
+   "starfruit",
+   "pink_strawberry"
+  ],
+  "card_10_l": [
+   "cracker",
+   "pink_strawberry",
+   "pineapple",
+   "orange",
+   "kiwi"
+  ],
+  "card_10_r": [
+   "blueberry",
+   "strawberry",
+   "lemon",
+   "starfruit",
+   "grape"
+  ],
+  "card_11_l": [
+   "cracker",
+   "grape",
+   "orange",
+   "kiwi",
+   "pineapple"
+  ],
+  "card_11_r": [
+   "lemon",
+   "strawberry",
+   "pink_strawberry",
+   "blueberry",
+   "starfruit"
+  ],
+  "card_12_l": [
+   "blueberry",
+   "lemon",
+   "kiwi",
+   "grape",
+   "pink_strawberry"
+  ],
+  "card_12_r": [
+   "starfruit",
+   "cracker",
+   "pineapple",
+   "orange",
+   "strawberry"
+  ],
+  "card_13_l": [
+   "lemon",
+   "pink_strawberry",
+   "grape",
+   "starfruit",
+   "strawberry"
+  ],
+  "card_13_r": [
+   "pineapple",
+   "blueberry",
+   "orange",
+   "cracker",
+   "kiwi"
+  ],
+  "card_14_l": [
+   "starfruit",
+   "strawberry",
+   "lemon",
+   "blueberry",
+   "grape"
+  ],
+  "card_14_r": [
+   "pink_strawberry",
+   "cracker",
+   "kiwi",
+   "pineapple",
+   "orange"
+  ],
+  "card_15_l": [
+   "pineapple",
+   "kiwi",
+   "pink_strawberry",
+   "lemon",
+   "orange"
+  ],
+  "card_15_r": [
+   "blueberry",
+   "strawberry",
+   "grape",
+   "cracker",
+   "starfruit"
+  ],
+  "card_16_l": [
+   "grape",
+   "pink_strawberry",
+   "strawberry",
+   "blueberry",
+   "starfruit"
+  ],
+  "card_16_r": [
+   "cracker",
+   "lemon",
+   "orange",
+   "pineapple",
+   "kiwi"
+  ],
+  "card_17_l": [
+   "kiwi",
+   "pineapple",
+   "lemon",
+   "cracker",
+   "starfruit"
+  ],
+  "card_17_r": [
+   "blueberry",
+   "strawberry",
+   "pink_strawberry",
+   "orange",
+   "grape"
+  ],
+  "card_18_l": [
+   "pineapple",
+   "cracker",
+   "starfruit",
+   "strawberry",
+   "grape"
+  ],
+  "card_18_r": [
+   "lemon",
+   "pink_strawberry",
+   "blueberry",
+   "orange",
+   "kiwi"
+  ],
+  "card_19_l": [
+   "blueberry",
+   "kiwi",
+   "pink_strawberry",
+   "starfruit",
+   "orange"
+  ],
+  "card_19_r": [
+   "cracker",
+   "grape",
+   "strawberry",
+   "lemon",
+   "pineapple"
+  ],
+  "card_20_l": [
+   "grape",
+   "starfruit",
+   "blueberry",
+   "cracker",
+   "lemon"
+  ],
+  "card_20_r": [
+   "kiwi",
+   "pink_strawberry",
+   "orange",
+   "strawberry",
+   "pineapple"
+  ]
+ }
+}

@@ -1,0 +1,8 @@
+# 버전 고정: 학습 PC와 실행 PC의 scikit-learn 버전이 같아야 모델 파일이 제대로 읽힘
+# opencv는 mediapipe가 opencv-contrib-python을 함께 설치하므로 따로 적지 않음
+mediapipe==1.1.1
+scikit-learn==1.7.2
+pandas==2.3.3
+numpy==2.2.6
+joblib==1.6.0
+pytest==8.4.2  # 테스트용

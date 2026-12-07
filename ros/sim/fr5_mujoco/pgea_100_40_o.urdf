@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DH-Robotics PGEA-100-40-O (실측 핑거팁 포함). 몸체와 조는 제조사 STEP 에서 변환.
+     원점: 그리퍼 뒤쪽 장착면 중심. +z 손끝 방향, x 조 이동 방향. 장착면→조 끝 118mm, 핑거팁 끝(tcp) 136mm.
+     로봇 플랜지와 사이의 어댑터는 포함하지 않는다. 관절 0 = 열림(핑거팁 간격 42mm), 0.02 = 닫힘(계산상 2mm).
+     질량 0.6kg 을 부피 비율로 나눈 근사 관성이며 핑거팁 질량은 미포함. effort·velocity 는 임시값. 충돌 형상은 상자 근사. -->
+<robot name="pgea_100_40_o">
+  <mujoco><compiler meshdir="meshes/" strippath="true" discardvisual="false" fusestatic="false" balanceinertia="true"/></mujoco>
+  <link name="gripper_base">
+    <inertial>
+      <origin xyz="-0.00254236 2.63497e-06 0.0515202" rpy="0 0 0"/>
+      <mass value="0.5619"/>
+      <inertia ixx="0.00059234" ixy="-8.48664e-08" ixz="-4.74623e-05" iyy="0.000747278" iyz="-7.60901e-08" izz="0.000235312"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/pgea_100_40_o_base.stl"/></geometry>
+      <material name="gripper_base_color"><color rgba="0.15 0.15 0.17 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="1.0815e-13 2e-05 0.10075" rpy="0 0 0"/>
+      <geometry><box size="0.0738 0.0288 0.0225"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="1.07062e-13 -5.63785e-17 0.04475" rpy="0 0 0"/>
+      <geometry><box size="0.055 0.029 0.0895"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.035 0 0.0145" rpy="0 0 0"/>
+      <geometry><box size="0.015 0.027 0.027"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0343 5.96745e-16 0.03725" rpy="0 0 0"/>
+      <geometry><box size="0.0128988 0.0129049 0.0335"/></geometry>
+    </collision>
+  </link>
+  <joint name="finger_left" type="prismatic">
+    <parent link="gripper_base"/>
+    <child link="left_finger"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.02" effort="60" velocity="0.05"/>
+  </joint>
+  <link name="left_finger">
+    <inertial>
+      <origin xyz="-0.0147075 -0.00371312 0.106867" rpy="0 0 0"/>
+      <mass value="0.01905"/>
+      <inertia ixx="9.29124e-07" ixy="3.18854e-07" ixz="7.13432e-07" iyy="5.05091e-06" iyz="-1.91423e-07" izz="4.58425e-06"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/pgea_100_40_o_left_finger.stl"/></geometry>
+      <material name="left_finger_color"><color rgba="0.7 0.71 0.74 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.02865 2e-05 0.11505" rpy="0 0 0"/>
+      <geometry><box size="0.0165 0.016 0.0059"/></geometry>
+    </collision>
+    <!-- 핑거팁(실측): 폭 15mm, 깊이 17mm, 길이 18mm -->
+    <visual>
+      <origin xyz="-0.0285 0 0.127" rpy="0 0 0"/>
+      <geometry><box size="0.015 0.017 0.018"/></geometry>
+      <material name="fingertip_color"><color rgba="0.03 0.03 0.03 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0285 0 0.127" rpy="0 0 0"/>
+      <geometry><box size="0.015 0.017 0.018"/></geometry>
+    </collision>
+  </link>
+  <joint name="finger_right" type="prismatic">
+    <parent link="gripper_base"/>
+    <child link="right_finger"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="-1 0 0"/>
+    <limit lower="0" upper="0.02" effort="60" velocity="0.05"/>
+    <mimic joint="finger_left" multiplier="1" offset="0"/>
+  </joint>
+  <link name="right_finger">
+    <inertial>
+      <origin xyz="0.0147075 0.0037531 0.106867" rpy="0 0 0"/>
+      <mass value="0.01905"/>
+      <inertia ixx="9.29131e-07" ixy="3.18857e-07" ixz="-7.1344e-07" iyy="5.05093e-06" iyz="1.91425e-07" izz="4.58427e-06"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/pgea_100_40_o_right_finger.stl"/></geometry>
+      <material name="right_finger_color"><color rgba="0.7 0.71 0.74 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.02865 2e-05 0.11505" rpy="0 0 0"/>
+      <geometry><box size="0.0165 0.016 0.0059"/></geometry>
+    </collision>
+    <!-- 핑거팁(실측): 폭 15mm, 깊이 17mm, 길이 18mm -->
+    <visual>
+      <origin xyz="0.0285 0 0.127" rpy="0 0 0"/>
+      <geometry><box size="0.015 0.017 0.018"/></geometry>
+      <material name="fingertip_color"><color rgba="0.03 0.03 0.03 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.0285 0 0.127" rpy="0 0 0"/>
+      <geometry><box size="0.015 0.017 0.018"/></geometry>
+    </collision>
+  </link>
+  <link name="tcp"/>
+  <joint name="tcp_fixed" type="fixed">
+    <parent link="gripper_base"/>
+    <child link="tcp"/>
+    <origin xyz="0 0 0.136" rpy="0 0 0"/>
+  </joint>
+</robot>

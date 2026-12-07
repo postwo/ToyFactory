@@ -1,0 +1,15 @@
+# 메인 → 제어. pick/place/close_lid/open_lid/insert_skewer/move_named
+# 나중에 RL 정책으로 바꿔도 같은 인터페이스를 쓴다 (입력: 상대 위치, 출력: 성공/실패).
+string skill
+string target                       # 과일 이름, 슬롯 번호, 티칭 자세 이름 등
+geometry_msgs/Point relative_position
+bool use_relative_position
+---
+bool success
+string failure_reason
+float32 error_mm
+uint32 retries
+float32 duration_s
+---
+string phase
+float32 progress

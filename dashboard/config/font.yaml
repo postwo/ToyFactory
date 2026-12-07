@@ -1,0 +1,5 @@
+# 폰트 (index.html 에서 사용)
+font:
+  origin: https://fonts.googleapis.com
+  static_origin: https://fonts.gstatic.com
+  stylesheet_url: https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap

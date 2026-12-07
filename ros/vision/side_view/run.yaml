@@ -1,0 +1,60 @@
+# skewer_run.py 설정 (2026-12-01 배치). 길이 mm, 각도 deg, 속도 %
+start_min_z: 245               # 이보다 낮은 곳에서는 시작하지 않는다
+scan_pose: scan_limo
+rod_view_pose: view_rods_1129
+rod_view_offsets: [[0, 0], [0, 50], [50, 0], [0, -50]]   # 삼각 측량 때 x, y 이동량
+rod_gap_max_mm: 2.0            # 시선이 이보다 어긋나면 측정 실패
+rod_move_max_mm: 15.0          # 기준(config.yaml d435_tip_xy)에서 이보다 옮겨졌으면 중단
+
+pick:
+  grasp_z: 82                  # 기본 집는 높이
+  grasp_z_by_fruit: {blueberry: 80}   # 과일별 예외 (블루베리: 85 에서 놓치고 80 에서 성공, 11-29)
+  hover_z: 120                 # 여기서 멈추고 눈으로 확인
+  lift_z: 103
+  clear_z: 250
+  gripper_close: 40
+  gripper_force: 30
+  settle_s: 5
+  hole_top_dy_max_mm: 3.0      # 구멍 y 와 윗면 y 가 이보다 벌어지면 윗면 y 로 집는다 (12-03 딸기 8.6 mm 오검출)
+  grip_tol_percent: 12         # config.yaml 의 grip_percent 와 이보다 다르면 멈춘다
+  hole_top_max_mm: 5.0         # 구멍 좌표가 윗면 중심에서 이보다 멀면 경고 (초록 면 오검출)
+  far_via_z: 150               # 맨 오른쪽 칸: 여기까지만 수직으로 올리고
+  far_pull_mm: 60              # 베이스 쪽으로 이만큼 당기면서 clear_z 로 (그 자리 250 은 팔이 안 닿는다)
+  flipped_if_y_below: -686     # 맨 오른쪽 칸(초록 테이프)이면 손목 반대 방향
+  normal:  {offset: [0.2, 2.4], rpy: [-178.428, 3.134, -176.993]}
+  flipped: {offset: [3.1, 7.0], rpy: [-178.915, 1.204, -3.183]}
+
+preflight:                       # 시작 전 점검. 기준 사진은 scan_limo 자세, 두 막대가 빈 상태 (웹캠을 옮기면 다시 찍는다)
+  reference: preflight_ref.jpg
+  tips: {1: [955, 260, 45, 45], 2: [365, 268, 45, 45]}      # 막대 끝 [u, v, w, h]
+  tip_max_px: 6
+  tip_min_score: 0.8
+  stack: {1: [995, 480, 60, 90], 2: [305, 450, 60, 90]}     # 과일이 쌓이면 가려지는 곳
+  stack_min_score: 0.7
+
+insert:
+  travel_z: 250
+  measure_z: 200               # 웹캠으로 구멍을 보고 y 를 맞추는 높이
+  photo_steps_z: [190.0, 186.0, 183.0, 180.0]          # measure_z 에서 먼저 맞춘 뒤 이 높이마다 다시 맞춘다
+  photo_verify_z: 183.0        # 이 높이 이하에서 맞음을 한 번은 확인해야 꽂는다. 그 위에서 구멍이 안 보이면 멈춘다
+  photo_final_z: [178.7, 175.0, 172.0, 168.0]          # 확인 뒤 막대 밀림만 보며 내려가 마지막 높이에서 푼다
+  default_photo: strawberry    # 자기 기준이 없는 과일이 쓰는 기준 (12-03: 용과, 포도, 블루베리, 레몬이 이 기준으로 180 까지 1 px 이내)
+  refine_tol_px: 1.0           # 꽂기 직전 재측정에서 이보다 어긋나면 보정
+  push_correct_px: 3           # 보정 횟수가 남아 있을 때 이보다 밀리면 빼서 다시 맞춘다
+  push_retries: 2              # 꽂다가 막대가 rod_push_max_px 넘게 밀리면 빼서 보정하는 횟수
+  push_giveup_px: 8            # 이보다 크게 밀리면 보정하지 않고 멈춘다
+  push_step_mm: 1.5            # 한 번에 옮기는 한도
+  push_total_mm: 3.0           # 보정 합 한도
+  photo_shift_max_mm: 12.0     # 사진 맞춤 이동 한도. 반대 손목으로 잡으면 8~11 mm 다르다 (12-03)
+  fine_z: 173                  # 한 번에 내려가 확인하는 높이 (12-03 사용자: 173 에서 맞춘 모습이면 바로 168)
+  lift_to_shift_z: 184         # 옆으로 옮길 때 올라가는 높이
+  steps_z: [168]               # 173 → 168, 마지막 높이에서 푼다 (12-03 사용자 손 맞춤)
+  du_per_mm_y: -3.4            # 구멍이 화면에서 움직이는 px / 로봇 y 1 mm
+  du_target_px: -12.0          # 맞은 상태에서 200 의 구멍 - 막대선 [px]. 0 으로 맞추면 3.4 mm 지나쳤다 (12-03 스타프루트 손 맞춤)
+  du_ok_px: 3.0                # 이 안이면 맞은 것으로 본다 (약 1 mm)
+  shift_max_mm: 6.0            # 자동·수동 보정의 합 한도
+  rod_patch: [972, 345, 60, 90]    # 밀림 감시. 과일이 네 개 쌓여도 막대만 보게 (12-03 포도)
+  rod_push_max_px: 4
+  rod_score_min: 0.85
+
+speed: {travel: 60, approach: 60}

@@ -1,0 +1,71 @@
+// 로봇이 키팅박스 칸에 넣은 과일을 씬의 키트박스 칸에 보여 준다.
+// 칸 위치는 씬의 키트박스를 따른다. 토픽에는 칸 번호만 있고, 박스는 LIMO 에 실려 움직인다.
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ToyFactory.Perception
+{
+    [AddComponentMenu("ToyFactory/Kit Box Placer")]
+    public class KitBoxPlacer : MonoBehaviour
+    {
+        [Tooltip("블록 프리팹 표를 가진 컴포넌트")]
+        [SerializeField] BlockPlacer m_Blocks;
+        [Tooltip("씬의 KitBox. 자식에 칸 위치(Slot_01 …)가 있어야 한다")]
+        [SerializeField] Transform m_KitBox;
+        [Tooltip("칸 위치 자식의 이름. {0} 자리에 칸 번호가 들어간다")]
+        [SerializeField] string m_SlotNameFormat = "Slot_{0:00}";
+
+        readonly Dictionary<int, GameObject> m_Filled = new Dictionary<int, GameObject>();
+
+        void Reset() => m_Blocks = GetComponent<BlockPlacer>();
+
+        /// <summary>slot 칸에 과일을 놓는다. 1번 칸은 로봇이 빈 박스에서 새로 시작한 것이라 박스를 먼저 비운다.</summary>
+        public void Put(string className, int slot)
+        {
+            if (m_Blocks == null || m_KitBox == null)
+            {
+                Debug.LogWarning($"{name}: Blocks 와 Kit Box 를 연결해야 합니다", this);
+                return;
+            }
+
+            Transform point = m_KitBox.Find(string.Format(m_SlotNameFormat, slot));
+            if (point == null)
+            {
+                Debug.LogWarning($"{name}: {m_KitBox.name} 에 {slot}번 칸이 없습니다", this);
+                return;
+            }
+
+            if (slot == 1) Clear();
+            else Empty(slot);
+
+            // 칸의 자식으로 두면 LIMO 가 움직일 때 함께 간다.
+            GameObject block = m_Blocks.CreateDisplayBlock(className, point);
+            if (block == null) return;
+
+            SitOn(block, point.position);
+            m_Filled[slot] = block;
+        }
+
+        [ContextMenu("키팅박스 비우기")]
+        public void Clear()
+        {
+            foreach (int slot in new List<int>(m_Filled.Keys)) Empty(slot);
+        }
+
+        void Empty(int slot)
+        {
+            if (!m_Filled.TryGetValue(slot, out GameObject block)) return;
+
+            Destroy(block);
+            m_Filled.Remove(slot);
+        }
+
+        // 프리팹마다 기준점이 달라, 보이는 모양의 바닥 가운데를 칸 바닥 가운데에 맞춘다.
+        static void SitOn(GameObject block, Vector3 floor)
+        {
+            if (!BlockPlacer.TryGetBounds(block, out Bounds bounds)) return;
+
+            block.transform.position += floor - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+        }
+    }
+}

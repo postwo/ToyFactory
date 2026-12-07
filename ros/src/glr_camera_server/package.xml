@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_camera_server</name>
+  <version>0.1.0</version>
+  <description>S2 카메라 서버: D435, YOLO, 카드 인식</description>
+  <maintainer email="todo@todo.todo">postwo</maintainer>
+  <license>BSD</license>
+  <depend>rclpy</depend>
+  <depend>glr_interfaces</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>builtin_interfaces</depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

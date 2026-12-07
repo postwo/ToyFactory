@@ -1,0 +1,26 @@
+/* 실시간 관제 탭 (목업 v3): 위에 12단계 · 알림, 아래 2열 1:1 격자 */
+.rt { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.rt-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.rt-grid > * { min-width: 0; }
+.rt-grid .span2 { grid-column: 1 / -1; }
+.rt-grid .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* 오른쪽 열 높이는 주문 카드 3 : 키트박스 2 로 나눕니다. 주문 카드가 늘 더 큽니다. */
+.rt-grid .stack > .order-card { flex: 3 1 0; }
+.rt-grid .stack > .panel:not(.order-card) { flex: 2 1 0; }
+
+/* Unity 디지털트윈 */
+/* 시뮬레이션 화면을 크게 보이도록 창 높이에 맞춰 키웁니다(작은 창 480px ~ 큰 창 860px). */
+.twin .viewport { position: relative; flex: 1; min-height: clamp(480px, calc(100vh - 320px), 860px); width: 100%; background: var(--video-bg); overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }
+.vp-tools { position: absolute; right: 10px; top: 10px; z-index: 1; }
+.vp-tools .btn { background: rgba(20, 24, 26, .8); color: #fff; border-color: rgba(255, 255, 255, .35); }
+.vp-hint { position: absolute; left: 10px; bottom: 8px; z-index: 1; font-size: 11px; color: #c4ccd2; background: rgba(0, 0, 0, .45); padding: 2px 8px; border-radius: 3px; pointer-events: none; }
+
+/* 카메라 3개: FR5 | 웹캠 | LIMO */
+.cams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+/* 전체 너비를 쓸 때는 영상 비율에 맞춰 높이도 키웁니다. */
+.cams.span2 .cam .vid { aspect-ratio: 16 / 9; }
+
+@media (max-width: 1200px) {
+  .rt-grid { grid-template-columns: minmax(0, 1fr); }
+  .cams { grid-template-columns: minmax(0, 1fr); }
+}

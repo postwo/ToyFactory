@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<robot name="skewers">
+  <link name="skewer_stand0">
+    <visual><origin xyz="0 0 0.033" rpy="0 -0 0"/><geometry><cylinder radius="0.01" length="0.066"/></geometry><material name="skewer_handle0_color"><color rgba="0.870000005 0.75 0.579999983 1"/></material></visual>
+    <collision><origin xyz="0 0 0.033" rpy="0 -0 0"/><geometry><cylinder radius="0.01" length="0.066"/></geometry></collision>
+    <visual><origin xyz="0 0 0.1505" rpy="0 -0 0"/><geometry><cylinder radius="0.005" length="0.169"/></geometry><material name="skewer_rod0_color"><color rgba="0.870000005 0.75 0.579999983 1"/></material></visual>
+    <collision><origin xyz="0 0 0.1505" rpy="0 -0 0"/><geometry><cylinder radius="0.005" length="0.169"/></geometry></collision>
+  </link>
+  <link name="skewer_stand1">
+    <visual><origin xyz="0 0 0.033" rpy="0 -0 0"/><geometry><cylinder radius="0.01" length="0.066"/></geometry><material name="skewer_handle1_color"><color rgba="0.870000005 0.75 0.579999983 1"/></material></visual>
+    <collision><origin xyz="0 0 0.033" rpy="0 -0 0"/><geometry><cylinder radius="0.01" length="0.066"/></geometry></collision>
+    <visual><origin xyz="0 0 0.1505" rpy="0 -0 0"/><geometry><cylinder radius="0.005" length="0.169"/></geometry><material name="skewer_rod1_color"><color rgba="0.870000005 0.75 0.579999983 1"/></material></visual>
+    <collision><origin xyz="0 0 0.1505" rpy="0 -0 0"/><geometry><cylinder radius="0.005" length="0.169"/></geometry></collision>
+  </link>
+  <joint name="skewer_stand1_fixed" type="fixed">
+    <parent link="skewer_stand0"/><child link="skewer_stand1"/>
+    <origin xyz="0 0.14 0" rpy="0 0 0"/>
+  </joint>
+</robot>

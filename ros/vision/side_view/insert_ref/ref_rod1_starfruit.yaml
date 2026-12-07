@@ -1,0 +1,11 @@
+# 2026-12-03 17:14 스타푸르트 1번, 사용자 손맞춤 (사용자: 이 상태로 바로 내리면 꽂힌다)
+aligned_pose: {xyz: [-683.443, -272.536, 177.324], rpy: [-179.448, -3.852, 89.165]}
+aligned_joints: [-148.930, -124.103, -64.913, -82.553, 86.439, 31.935]
+hole_uv_aligned: [958.5, 258.6]
+photo_match_pose: {xy: [-679.4, -277.17], z: 178.7}   # 딸기 기준 사진에 맞췄던 자리
+hand_minus_photo_mm: {x: -4.0, y: 4.6}
+rod_shift_px: [-1, -1]
+image: starfruit_aligned_171408.jpg
+not_verified: [168 까지 내리기, 200 에서의 기준 구멍 위치]
+inserted_168: {rod_shift_px: [-4, 1], holding: true, image: starfruit_down_168.jpg}   # 밀림 4 px = 한도
+path_json: starfruit_path.json   # z 177.3~200 높이별 구멍 위치. 올라갈 때와 내려갈 때 0.3 px 이내로 같았음

@@ -1,0 +1,38 @@
+<body name="gripper" pos="0 0 0">
+  <!-- DH-Robotics PGEA-100-40-O (브레이크 없음). 치수·메쉬는 pgea_100_40_o.urdf (제조사 STEP 변환 + 핑거팁 실측 15x17x18mm).
+       어댑터 10mm 포함, 플랜지→핑거팁 끝 146mm. 장착 방향 180도(케이블 커넥터가 j6 +x). 충돌 형상은 상자 근사.
+       tcp 는 컨트롤러 공구 좌표계 2번(162.5mm)이라 핑거팁 끝보다 16.5mm 아래의 허공에 있다. -->
+  <geom name="g_adapter" type="cylinder" size="0.0315 0.005" pos="0 0 0.005" rgba="0.03 0.03 0.03 1" mass="0.08"/>
+  <geom name="g_mesh" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.15 0.15 0.17 1" mesh="pgea_base" pos="0 0 0.01" euler="0 0 3.14159265"/>
+  <geom name="g_body" type="box" size="0.0275 0.0145 0.04475" pos="0 0 0.05475" group="3" mass="0.41"/>
+  <geom name="g_plate" type="box" size="0.0369 0.0144 0.01125" pos="0 0 0.11075" group="3" mass="0.10"/>
+  <geom name="g_motor" type="box" size="0.0075 0.0135 0.0135" pos="0.035 0 0.0245" group="3" mass="0.04"/>
+  <geom name="g_cable" type="box" size="0.00645 0.00645 0.01675" pos="0.0343 0 0.04725" group="3" mass="0.012"/>
+  <!-- 손목 카메라 (사진 1410·1411): 그리퍼 넓은 면의 브래킷(9.4cm) 끝에 검은 몸체(가로 10.5cm)가 옆으로 뻗고, 그 안쪽에 은색 D435 가 묶여 있다.
+       렌즈 위치·방향·화각은 실물 손-눈 보정값(ros/vision/handeye.json). 몸체 두께·높이·질량과 브래킷 단면은 사진 비율 추정. 케이블은 생략 -->
+  <geom name="g_cam_pad" type="box" size="0.022 0.003 0.028" pos="0.016 -0.0175 0.05" rgba="0.9 0.9 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_bracket" type="box" size="0.011 0.047 0.015" pos="0.028 -0.0615 0.062" rgba="0.08 0.08 0.09 1" mass="0.08"/>
+  <geom name="g_cam_tape" type="box" size="0.0115 0.012 0.0155" pos="0.028 -0.066 0.062" rgba="0.85 0.08 0.08 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_camera" type="box" size="0.0525 0.025 0.012" pos="-0.03577 -0.096509 0.065223" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.07 0.07 0.08 1" mass="0.13"/>
+  <geom name="g_cam_d435" type="box" size="0.045 0.0125 0.0125" pos="-0.031379 -0.078005 0.082357" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.75 0.76 0.78 1" mass="0.072"/>
+  <geom name="g_cam_tie0" type="box" size="0.0022 0.0258 0.0008" pos="-0.0015739 -0.10801 0.061262" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_tie0a" type="box" size="0.0022 0.0008 0.025" pos="-0.0060724 -0.10627 0.096579" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_tie0b" type="box" size="0.0022 0.0008 0.025" pos="0.0008421 -0.072561 0.058401" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_tie1" type="box" size="0.0022 0.0258 0.0008" pos="-0.068895 -0.10413 0.052496" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_tie1a" type="box" size="0.0022 0.0008 0.025" pos="-0.073393 -0.10239 0.087814" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <geom name="g_cam_tie1b" type="box" size="0.0022 0.0008 0.025" pos="-0.066479 -0.06868 0.049635" xyaxes="-0.99001 0.057072 -0.1289 -0.13452 -0.65588 0.74278" rgba="0.1 0.35 0.9 1" contype="0" conaffinity="0" mass="0"/>
+  <camera name="wrist" pos="-0.00028826 -0.069294 0.09568" xyaxes="-0.99001 0.057072 -0.1289 0.13452 0.65588 -0.74278" fovy="43.39"/>
+  <body name="left_finger" pos="0 0 0.01">
+    <joint name="finger_left" type="slide" axis="1 0 0" range="0 0.02"/>
+    <geom name="lf_mesh" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.7 0.71 0.74 1" mesh="pgea_right_finger" euler="0 0 3.14159265"/>
+    <geom name="lf_jaw" type="box" size="0.00825 0.008 0.00295" pos="-0.02865 0 0.11505" group="3" mass="0.019" friction="1.5 0.01 0.001"/>
+    <geom name="lf" type="box" size="0.0075 0.0085 0.009" pos="-0.0285 0 0.127" rgba="0.03 0.03 0.03 1" mass="0.006" friction="1.5 0.01 0.001"/>
+  </body>
+  <body name="right_finger" pos="0 0 0.01">
+    <joint name="finger_right" type="slide" axis="-1 0 0" range="0 0.02"/>
+    <geom name="rf_mesh" type="mesh" contype="0" conaffinity="0" group="1" density="0" rgba="0.7 0.71 0.74 1" mesh="pgea_left_finger" euler="0 0 3.14159265"/>
+    <geom name="rf_jaw" type="box" size="0.00825 0.008 0.00295" pos="0.02865 0 0.11505" group="3" mass="0.019" friction="1.5 0.01 0.001"/>
+    <geom name="rf" type="box" size="0.0075 0.0085 0.009" pos="0.0285 0 0.127" rgba="0.03 0.03 0.03 1" mass="0.006" friction="1.5 0.01 0.001"/>
+  </body>
+  <site name="tcp" pos="0 0 0.1625" size="0.005" rgba="1 0 0 0"/>
+</body>

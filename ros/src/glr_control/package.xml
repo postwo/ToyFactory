@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>glr_control</name>
+  <version>0.1.0</version>
+  <description>제어: FR5 skills 실행 (로봇 통신은 C++)</description>
+  <maintainer email="todo@todo.todo">postwo</maintainer>
+  <license>BSD</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>std_msgs</depend>
+  <depend>glr_interfaces</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

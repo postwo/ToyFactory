@@ -1,0 +1,302 @@
+{
+ "note": "납작한 재료 확인 자세 사진(관찰 높이 z40)의 정면 면. plain=민무늬 정면(이 rz 로 잡아도 됨), pattern=무늬 정면(90° 틀림). 2026-11-30 수집. 키위는 2026-12-01 4장으로 face_check.RULE_ITEMS 에 넣었다(나머지는 재료당 장수가 적은 것은 넣지 않았다). aspect=색 덩어리 가로/세로. 2026-12-01: 파인애플·용과·레몬도 RULE_ITEMS 에 넣었다. 용과·레몬 라벨은 사용자가 사진 번호로 직접 확인한 것. 레몬 122231(대각선)은 라벨에서 뺐다.",
+ "samples": [
+  {
+   "item": "pineapple",
+   "photo": "pineapple_185514_plain.jpg",
+   "source_npz": "20261127/pineapple_check_185514.npz",
+   "grip_rz": -119.0,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.71,
+   "edge_len_mm": 26.5,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_113802_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_113802.npz",
+   "grip_rz": -96.3,
+   "front": "pattern",
+   "label_source": "사용자 확인(무늬 정면)",
+   "aspect": 0.92,
+   "edge_len_mm": 33.0,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_115830_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_115830.npz",
+   "grip_rz": -107.5,
+   "front": "pattern",
+   "label_source": "사용자 확인(무늬 정면)",
+   "aspect": 0.99,
+   "edge_len_mm": 21.1,
+   "edge_segs": 2
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_120804_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_120804.npz",
+   "grip_rz": -107.8,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.93,
+   "edge_len_mm": 32.2,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_120842_plain.jpg",
+   "source_npz": "20261130/pineapple_check_120842.npz",
+   "grip_rz": -17.8,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.74,
+   "edge_len_mm": 24.2,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_121300_plain.jpg",
+   "source_npz": "20261130/pineapple_check_121300.npz",
+   "grip_rz": -129.6,
+   "front": "plain",
+   "label_source": "claude 사진판독",
+   "aspect": 0.73,
+   "edge_len_mm": 23.4,
+   "edge_segs": 1
+  },
+  {
+   "item": "pineapple",
+   "photo": "pineapple_121325_pattern.jpg",
+   "source_npz": "20261130/pineapple_check_121325.npz",
+   "grip_rz": -39.6,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.95,
+   "edge_len_mm": 31.5,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_122143_pattern.jpg",
+   "source_npz": "20261130/lemon_check_122143.npz",
+   "grip_rz": -70.1,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.96,
+   "edge_len_mm": 33.5,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_122747_plain.jpg",
+   "source_npz": "20261130/lemon_check_122747.npz",
+   "grip_rz": -104.8,
+   "front": "plain",
+   "label_source": "claude 사진판독, 이 방향으로 집어 60% 성공",
+   "aspect": 0.8,
+   "edge_len_mm": 24.3,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_123209_pattern.jpg",
+   "source_npz": "20261130/kiwi_check_123209.npz",
+   "grip_rz": -96.5,
+   "front": "pattern",
+   "label_source": "claude 사진판독",
+   "aspect": 0.9,
+   "edge_len_mm": 31.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_123242_plain.jpg",
+   "source_npz": "20261130/kiwi_check_123242.npz",
+   "grip_rz": -6.5,
+   "front": "plain",
+   "label_source": "claude 사진판독, 이 방향으로 집어 58% 성공",
+   "aspect": 0.82,
+   "edge_len_mm": 25.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_124724_pattern.jpg",
+   "source_npz": "20261130/dragonfruit_check_124724.npz",
+   "grip_rz": -92.1,
+   "front": "pattern",
+   "label_source": "claude 사진판독 (구멍이 위를 향한 자세. 앞서 구멍이 옆을 향해 찍은 사진은 사용자 요청으로 삭제)",
+   "aspect": 0.84,
+   "edge_len_mm": 28.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_124758_plain.jpg",
+   "source_npz": "20261130/dragonfruit_check_124758.npz",
+   "grip_rz": -2.1,
+   "front": "plain",
+   "label_source": "claude 사진판독 (구멍이 위를 향한 자세. 앞서 구멍이 옆을 향해 찍은 사진은 사용자 요청으로 삭제)",
+   "aspect": 0.72,
+   "edge_len_mm": 25.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_103841_pattern.jpg",
+   "source_npz": "20261201/kiwi_check_103841.npz",
+   "grip_rz": -100.2,
+   "front": "pattern",
+   "label_source": "사용자 확인(화면 정면 무늬 면)",
+   "aspect": 0.9,
+   "edge_len_mm": 32.6,
+   "edge_segs": 1
+  },
+  {
+   "item": "kiwi",
+   "photo": "kiwi_104039_plain.jpg",
+   "source_npz": "20261201/kiwi_check_104039.npz",
+   "grip_rz": 169.8,
+   "front": "plain",
+   "label_source": "사용자 확인(화면 정면 민무늬 면)",
+   "aspect": 0.83,
+   "edge_len_mm": 25.1,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_175853_plain.jpg",
+   "source_npz": "20261127/dragonfruit_check_175853.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.72,
+   "edge_len_mm": 24.0,
+   "edge_segs": 2
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_183939_plain.jpg",
+   "source_npz": "20261127/dragonfruit_check_183939.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.72,
+   "edge_len_mm": 23.7,
+   "edge_segs": 2
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_135222_pattern.jpg",
+   "source_npz": "20261130/dragonfruit_check_135222.npz",
+   "grip_rz": null,
+   "front": "pattern",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.83,
+   "edge_len_mm": 27.7,
+   "edge_segs": 1
+  },
+  {
+   "item": "dragonfruit",
+   "photo": "dragonfruit_234454_plain.jpg",
+   "source_npz": "20261130/dragonfruit_check_234454.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.73,
+   "edge_len_mm": 24.3,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_174930_plain.jpg",
+   "source_npz": "20261127/lemon_check_174930.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.64,
+   "edge_len_mm": 25.0,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_202438_pattern.jpg",
+   "source_npz": "20261127/lemon_check_202438.npz",
+   "grip_rz": null,
+   "front": "pattern",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.88,
+   "edge_len_mm": 10.7,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_203236_pattern.jpg",
+   "source_npz": "20261127/lemon_check_203236.npz",
+   "grip_rz": null,
+   "front": "pattern",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.82,
+   "edge_len_mm": 11.8,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_203518_plain.jpg",
+   "source_npz": "20261127/lemon_check_203518.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.92,
+   "edge_len_mm": 25.8,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_225359_pattern.jpg",
+   "source_npz": "20261128/lemon_check_225359.npz",
+   "grip_rz": null,
+   "front": "pattern",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 2.96,
+   "edge_len_mm": 22.7,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_225446_plain.jpg",
+   "source_npz": "20261128/lemon_check_225446.npz",
+   "grip_rz": null,
+   "front": "plain",
+   "label_source": "사용자 확인(사진 번호로 정면 판정, 2026-12-01)",
+   "aspect": 0.82,
+   "edge_len_mm": 25.7,
+   "edge_segs": 1
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_115517_plain.jpg",
+   "source_npz": "20261201/lemon_check_115517.npz",
+   "grip_rz": -83.3,
+   "front": "plain",
+   "label_source": "사용자 확인(첫 자세 그리퍼 방향 맞음)",
+   "aspect": 0.8,
+   "edge_len_mm": 22.0,
+   "edge_segs": 2
+  },
+  {
+   "item": "lemon",
+   "photo": "lemon_115540_pattern.jpg",
+   "source_npz": "20261201/lemon_check_115540.npz",
+   "grip_rz": -173.3,
+   "front": "pattern",
+   "label_source": "추정(첫 자세가 사용자 확인 민무늬라 90° 돌린 면)",
+   "aspect": 0.86,
+   "edge_len_mm": 12.5,
+   "edge_segs": 2
+  }
+ ]
+}

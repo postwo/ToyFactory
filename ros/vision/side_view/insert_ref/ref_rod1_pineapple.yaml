@@ -1,0 +1,7 @@
+# 2026-12-03 17:26 파인애플 1번, 사용자 손맞춤 (사용자: 이 상태로 수직으로 내리면 꽂힌다)
+aligned_pose: {xyz: [-685.797, -273.417, 176.682], rpy: [-179.194, -3.722, 89.133]}
+hole_uv_aligned: [966.5, 259.3]
+photo_match_pose: {xy: [-681.37, -275.85], z: 180.0}   # 딸기 기준에 맞췄던 자리
+hand_minus_photo_mm: {x: -4.4, y: 2.4}
+rod_shift_px: [-1, 1]
+image: pineapple_aligned_172656.jpg

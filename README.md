@@ -1,88 +1,127 @@
-# gesture-logistics-robot
+# ToyFactory
 
-손동작으로 제어하는 물류 로봇 (AgileX LIMO) - MediaPipe, ROS, Unity 시뮬레이션
+카드 한 장의 주문을 받아 **키팅 → 패킹 → 운반 → 뚜껑 열기 → 물품 인식 → 꼬챙이 꿰기**까지 사람 개입 없이 수행하는 키팅·조립 물류 서비스입니다. FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보드, Unity 디지털트윈으로 구성합니다. (팀 hyuma)
+
+## 작동 흐름
+
+카드 1장에는 꼬챙이 그림이 2개 있고, 그림마다 물품이 5개입니다. 그래서 키팅부터 복귀까지를 2라운드 돌아야 꼬챙이 2개가 완성됩니다. 카드는 시작할 때 한 번만 읽습니다.
+
+| 단계 | 내용 |
+| --- | --- |
+| 1 시작 | 작업자가 대시보드의 동작 버튼을 누름 |
+| 2 카드 인식 | FR5 손목 뎁스 카메라가 카드를 읽어 그림 2개의 물품 5개와 순서를 저장 (그림 1 → 꼬챙이 1, 그림 2 → 꼬챙이 2) |
+| 3 키팅 | FR5가 이번 라운드 그림의 물품 5개를 키트박스에 담음 |
+| 4 패킹 | 뚜껑을 덮고 뎁스 카메라로 틈 5mm·기울기 4° 이하인지 확인 |
+| 5 적재 | FR5가 박스를 LIMO 적재함에 올리고 안전 자세로 물러남 |
+| 6 출발·주행 | 적재 완료 2초 뒤 LIMO가 PID 라인 주행으로 배송지로 이동 |
+| 7 도착 정지 | ArUco 마커 ID 2 앞에서 정지, 정지 위치 오차 0.05m 이하 |
+| 8 뚜껑 열기 | FR5가 뚜껑을 뚜껑 거치 자리에 내려놓음 |
+| 9 물품 인식 | 객체 인식(모양)과 색상 인식으로 구분해 저장한 그림 데이터와 대조 |
+| 10 꼬챙이 꿰기 | 그림 순서대로 배정된 꼬챙이에 꿰고, 하나 꽂을 때마다 다시 인식 |
+| 11 반납·복귀 | 빈 박스에 뚜껑을 덮어 돌려놓으면 2초 뒤 LIMO가 키팅 구역으로 복귀 |
+| 12 2라운드·완료 | 그림 2로 3~11을 한 번 더 하고, 꼬챙이 2개가 끝나면 완료 음성 |
+
+**정지 방식**
+- **정지·재개**: 평상시 정지 버튼으로 멈추고, 재개를 누르면 중단된 단계부터 이어서 진행합니다.
+- **비상정지**: 응급 시 즉시 멈추고, 사람이 해제하면 초기화하여 처음부터 다시 시작합니다.
+
+## 구성
+
+| 폴더 | 내용 |
+| --- | --- |
+| [`dashboard/`](dashboard) | 관제 대시보드 (React + TypeScript + Vite). 공정 진행, 이상 표시, 기록·재현, 음성 |
+| [`unity/`](unity/README.md) | Unity 6 디지털트윈 (FR5·LIMO·작업대, ROS 연결, 관제 화면) |
+| [`ros/src/`](ros/src) | ROS 2 패키지. `glr_*`(메인 서버, 카메라 서버, 제어, 카드 읽기, 팔) 와 `limo_*`(상태 머신, 라인 트레이서, 마커 정지) |
+| [`ros/manipulator/`](ros/manipulator/README.md) | FR5 실물 제어 도구 (C++, Fairino SDK), 티칭 자세, 패킹 |
+| [`ros/fr5_bridge/`](ros/fr5_bridge/README.md) | 실물 FR5 관절값·그리퍼를 Unity로 보내는 읽기 전용 브리지 |
+| [`ros/vision/`](ros/vision/README.md) | D435 깊이 측정, 핸드아이 보정, 과일 위치 인식, 카드 읽기 |
+| [`ros/sim/`](ros/sim/fr5_mujoco/README.md) | MuJoCo 시뮬레이션과 공용 모형 (과일 10개, 꼬챙이, 키트박스) |
+| [`server/`](server/README.md) | 멀티 로봇 중앙 서버 설명과 AI 서버(`ai_server`) |
+| [`analysis/`](analysis) | rosbag 요약과 실패 원인 분석 (로컬 LLM) |
+| [`gesture/`](gesture/README.md) | 손동작 인식과 사람이 박스를 올리는 적재 감지. 이전 시나리오용이며 지금 흐름에서는 쓰지 않음 |
+| [`tools/`](tools) | 실물 시험용 보조 스크립트 |
+| [`docs/`](docs) | 계획안, 시험 시나리오, 요구사항 명세서, 대시보드 명세, 트러블슈팅 |
 
 ## 폴더 구조
 
 ```
-gesture-logistics-robot/
+ToyFactory/
 ├── README.md
-├── .gitignore
-├── Makefile                      # make check (정적 분석 + 테스트 + 시나리오 판정), make analyze        [예정]
+├── CONVENTIONS.md · COMMIT_RULES.md   # 코드 컨벤션, 커밋 규칙
 │
-├── gesture/                      # 손동작 인식 (PC 3) - MediaPipe + 랜덤 포레스트                     [진행 중]
-│   ├── collect_data.py           #   1단계: 손동작 데이터 수집
-│   ├── train_model.py            #   2단계: 분류기 학습 (회차 단위 교차 검증)
-│   ├── realtime_test.py          #   3단계: 실시간 확인
-│   ├── requirements.txt
-│   ├── hand_gesture/             #   패키지 (ROS 노드에서 그대로 import)
-│   │   ├── config.py             #     설정값
-│   │   ├── labels.py             #     손동작 라벨, 상태 머신 명령
-│   │   ├── camera.py             #     웹캠 입력, 재연결
-│   │   ├── detector.py           #     MediaPipe 손 랜드마크 검출
-│   │   ├── filters.py            #     One Euro 필터 (떨림 제거)
-│   │   ├── features.py           #     특징값 (손바닥 좌표계, 관절 각도)
-│   │   ├── classifier.py         #     랜덤 포레스트 학습·저장·예측
-│   │   ├── confirm.py            #     10프레임 다수결 확정
-│   │   ├── pipeline.py           #     프레임 → 명령 전체 과정
-│   │   ├── dataset.py            #     수집 데이터 CSV
-│   │   ├── collection.py         #     수집 진행 상태
-│   │   ├── evaluation.py         #     교차 검증, 하이퍼파라미터 탐색
-│   │   ├── visualize.py          #     화면 표시
-│   │   ├── errors.py             #     예외
-│   │   └── cli.py                #     실행 스크립트 공통
-│   ├── tests/                    #   단위 테스트 (웹캠 없이 실행)
-│   ├── data/                     #   수집 데이터 (git 제외)
-│   └── models/                   #   MediaPipe 모델, 학습한 분류기 (git 제외)
+├── dashboard/                  # 관제 대시보드 (React + TypeScript + Vite)
+│   └── src/                    #   app · config · features(live, llm, process, replay, voice) · shared · styles
 │
-├── ros/                          # ROS 패키지 (PC 2, PC 3)                                           [예정]
-│   ├── limo_msgs/                #   커스텀 메시지 (HandAction, CargoEvent, LineError, StateEvent ...)
-│   ├── limo_state_machine/       #   상태 머신 (C++) - 우선순위 판단, /cmd_vel·/arm_command 발행
-│   ├── limo_line_tracer/         #   라인 검출 + PID 조향 (C++)
-│   ├── limo_station/             #   ArUco 마커 스테이션 인식, 정지 위치 추정 (C++)
-│   ├── limo_gesture/             #   손동작 노드 - gesture/ 패키지를 감싸 /hand_action 발행 (Python)
-│   ├── limo_yolo/                #   사람·정지 표지판 감지 (Python)
-│   ├── limo_arm/                 #   로봇팔 제어 - MoveIt / 강화학습 정책 (Python)
-│   └── limo_bringup/             #   launch 파일, 파라미터 (sim.yaml, real.yaml, zones.yaml)
+├── unity/                      # Unity 6 디지털트윈
+│   └── Packing_MediaPipe/      #   Unity 프로젝트 (6000.6.0f1 · URP)
+│       └── Assets/ToyFactory/  #     Scripts · Control · Editor · URDF · Perception · Arm · Twin · Streaming 등
 │
-├── unity/                        # Unity 6.6 시뮬레이션 (PC 1)                                       [예정]
-│   ├── Assets/
-│   │   ├── Scripts/              #   LIMO 주행, 카메라 발행, 로봇팔 구동, 시뮬레이션 제어 서비스 (C#)
-│   │   ├── Scenes/               #   주행 맵, 강화학습 전용 장면
-│   │   └── URDF/                 #   LIMO, 로봇팔 URDF
-│   └── ml-agents/                #   로봇팔 손 뻗기 강화학습 설정 (PPO), 학습 결과 ONNX
+├── ros/                        # 로봇 쪽
+│   ├── src/                    #   ROS 2 패키지
+│   │   ├── glr_interfaces/     #     공용 msg·action
+│   │   ├── glr_main_server/    #     메인 서버 (Python, FastAPI + rclpy)
+│   │   ├── glr_camera_server/  #     카메라 서버 (영상 처리)
+│   │   ├── glr_control/        #     제어 (C++)
+│   │   ├── glr_card_reader/    #     카드 읽기
+│   │   ├── glr_arm/            #     FR5 MoveIt 2 경로 계획
+│   │   ├── glr_bringup/        #     launch·설정
+│   │   ├── limo_msgs/          #     LIMO 메시지
+│   │   ├── limo_state_machine/ #     LIMO 상태 머신 (C++)
+│   │   ├── limo_line_tracer/   #     라인 검출 + PID 조향 (C++)
+│   │   ├── limo_station/       #     ArUco 마커 정지 위치 추정 (C++)
+│   │   └── limo_bringup/       #     LIMO launch·설정
+│   ├── manipulator/            #   FR5 실물 제어 도구 (C++, Fairino SDK)
+│   ├── fr5_bridge/             #   실물 FR5 관절값 → Unity (읽기 전용)
+│   ├── vision/                 #   D435 깊이·핸드아이 보정·과일 위치 인식
+│   └── sim/                    #   MuJoCo 시뮬레이션 (fr5_mujoco, shared_models)
 │
-├── scenarios/                    # 자동 회귀 테스트                                                  [예정]
-│   ├── run_scenario.py           #   시나리오 실행 + rosbag 기록
-│   ├── evaluate.py               #   정지 지연, 위치 오차, 완주 여부 판정
-│   └── fake_publishers/          #   /hand_action, /cargo_event 가짜 퍼블리셔
-│
-├── analysis/                     # 실패 원인 분석 (rosbag 요약 + 로컬 LLM)                           [예정]
-│   ├── bag_reader.py             #   rosbag → 표
-│   ├── summarize.py              #   표 → 요약 JSON
-│   ├── prompt.py                 #   요약 + 프롬프트 템플릿
-│   ├── llm_client.py             #   Ollama 호출
-│   ├── validate.py               #   LLM 응답 근거 검사
-│   ├── report.py                 #   analysis.json, analysis.md 저장
-│   └── prompts/                  #   프롬프트 템플릿 (cause.md)
-│
-└── docs/                         # 계획안, 시스템 구조도, 클래스·시퀀스 다이어그램                   [예정]
+├── server/                     # 중앙 서버 설명, AI 서버 (ai_server)
+├── analysis/                   # rosbag 요약 + 로컬 LLM 실패 원인 분석
+├── gesture/                    # 손동작·적재 감지 (이전 시나리오용)
+├── tools/                      # 실물 시험 보조 스크립트
+└── docs/                       # 계획안, 시험 시나리오, 요구사항 명세서
+    ├── dashboard/              #   대시보드 구현 명세
+    ├── troubleshooting/        #   영역별 트러블슈팅
+    └── issue/                  #   디버그 기록
 ```
 
-## PC 구성
+## 문서
 
-| PC | 역할 | 실행하는 것 |
-| --- | --- | --- |
-| PC 1 | 시뮬레이션·학습·분석 | Unity, ML-Agents, Ollama |
-| PC 2 | ROS 제어 | 상태 머신, 라인·마커 인식, MoveIt, rosbag, 시나리오 판정 |
-| PC 3 | 인식 | 손동작(`gesture/`), YOLO, 웹캠 |
-
-## 손동작
-
-| 손동작 | 명령 |
+| 문서 | 내용 |
 | --- | --- |
-| 손가락 1~3개 | 목적지 선택 |
-| 손 펴기 | 출발 |
-| 주먹 | 정지 |
+| [사용자 요구사항 명세서](docs) | 사용자 관점 요구사항 18개와 인수 시험 추적표 (`docs/*사용자요구사항명세서*.docx`) |
+| [시스템 요구사항 명세서](docs) | 기능·성능·안전·데이터 요구사항 (`docs/*시스템요구사항명세서*.docx`) |
+| [시스템 아키텍처 및 소프트웨어 설계서](docs) | 구조·노드·인터페이스·상태 머신·안전·배포 설계 (`docs/*시스템아키텍처및소프트웨어설계서*.docx`) |
+| [`docs/plan.md`](docs/plan.md) | 최종 계획안. 흡착 매니퓰레이터가 있던 이전 판이라 새 시나리오와 다른 부분이 있음 |
+| [`docs/test-scenarios.md`](docs/test-scenarios.md) | 시험 시나리오와 합격 기준. 이전 판 기준 |
+| [`docs/dashboard/DASHBOARD_SPEC.md`](docs/dashboard/DASHBOARD_SPEC.md) | 관제 대시보드 구현 명세 |
+| [`docs/troubleshooting/`](docs/troubleshooting) | 영역별 트러블슈팅 기록 |
+| [`CONVENTIONS.md`](CONVENTIONS.md) · [`COMMIT_RULES.md`](COMMIT_RULES.md) | 코드 컨벤션과 커밋 규칙 |
 
-손동작 인식 실행 방법은 [`gesture/README.md`](gesture/README.md)를 참고하세요.
+## 실행
+
+각 구성 요소의 자세한 실행 방법은 해당 폴더의 README를 따릅니다.
+
+**대시보드**
+
+```bash
+cd dashboard
+npm install
+npm run dev        # 개발 서버
+npm run test       # 단위 테스트
+```
+
+**ROS 2 서버** (Humble, mock 모드로 실제 로봇 없이 시험)
+
+```bash
+colcon build --packages-up-to glr_bringup
+source install/setup.bash
+ros2 launch glr_bringup all.launch.py mock:=true
+```
+
+**Unity**: `unity/Packing_MediaPipe`를 Unity 6000.6.0f1로 열고, `Robotics → ROS Settings`에서 프로토콜을 ROS2로, 주소를 ROS-TCP-Endpoint가 도는 PC 주소로 설정합니다. 자세한 순서는 [`unity/README.md`](unity/README.md)를 보세요.
+
+## 협업 규칙
+
+- 브랜치는 `dev`에서 따서 작업하고, 커밋 메시지는 [`COMMIT_RULES.md`](COMMIT_RULES.md)를 따릅니다.
+- 코드 스타일과 제외 대상 파일은 [`CONVENTIONS.md`](CONVENTIONS.md)를 따릅니다.

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- CycloneDDS 예시. WiFi 구간(LIMO)은 멀티캐스트를 끄고 unicast peer 로 지정한다.
+     사용: export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+           export CYCLONEDDS_URI=file://$(pwd)/cyclonedds.xml
+     TODO: IP 는 config/system.yaml 의 network 값과 맞춘다.
+     카메라 서버를 다른 PC 로 옮길 때는 아래 Peers 에 그 PC 의 IP 만 추가한다. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>50</MaxAutoParticipantIndex>
+      <Peers>
+        <Peer address="192.168.0.10"/> <!-- PC1 -->
+        <Peer address="192.168.0.30"/> <!-- LIMO -->
+      </Peers>
+    </Discovery>
+    <!-- PC1 내부 통신의 shared memory(iceoryx) 는 8~9단계 성능 측정 후 검토 -->
+  </Domain>
+</CycloneDDS>

@@ -1,0 +1,10 @@
+# manipulator.launch.py 설정.
+# 환경 변수(셸에서 export)가 가장 먼저이고, 그다음 env_file, 마지막이 아래 env 값이다.
+manipulator_dir: "~/Gesture-Logistics-Robot/ros/manipulator"   # 환경 변수 GLR_MANIPULATOR_DIR 로 덮어쓰기
+fr5_server:
+  binary: build/fr5_server      # manipulator_dir 기준. 빌드 방법은 ros/manipulator/README.md
+  socket: ""                    # 비우면 fr5_server 기본값 (/tmp/fr5_server_<uid>.sock)
+  env_file: .env                # manipulator_dir 기준. 없으면 건너뛴다 (예시: .env.example)
+  required: [FR5_IP]            # 이 값이 없으면 켜지 않는다
+  env:                          # 위 두 곳에 없을 때 쓰는 값
+    FR5_GRIPPER_INDEX: "1"      # 그리퍼 index (11-23 확정)
