@@ -4,8 +4,7 @@ export type Tab = 'live' | 'voice' | 'llm';
 export class HashRoute {
   static initialTab(): Tab {
     const hash = window.location.hash;
-    // 토톡 탭은 숨겼습니다 (TabBar.tsx 참고).
-    // if (hash === '#voice') return 'voice';
+    if (hash === '#voice') return 'voice';
     return hash === '#llm' ? 'llm' : 'live';
   }
 

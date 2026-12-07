@@ -101,3 +101,9 @@
   .ai-steps, .ai-latency { grid-column: 1 / -1; }
   .ai-latency { border-left: 0; padding-left: 0; }
 }
+
+/* 머리줄의 AI 대화·토톡 마크 (마이크 모양만) */
+.voice-btn { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--strong-bg); background: var(--sheet); color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.voice-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.voice-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.voice-btn.speaking { animation: ai-ring 1s ease-in-out infinite; }

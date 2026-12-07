@@ -75,7 +75,8 @@ voice:
     - stop_reason: 왜 멈췄는지, 무슨 문제인지
     - remaining: 얼마나 남았는지, 몇 개 꽂았는지
     - order: 과일 꽂는 순서가 어떻게 되는지
-    - reorder: 꽂는 순서를 바꿔 달라는 요청 (fruit 와 position 을 채운다. 특정 과일 먼저=first, 마지막=last, 전체 반대로=reverse, 카드대로·원래대로=card)
+    - kitbox: 키트박스(박스·칸)에 무엇이 몇 개 담겼는지, 어떤 과일을 넣었는지 (꼬챙이에 꽂은 개수를 묻는 것은 remaining)
+    - reorder: 꽂는 순서를 바꿔 달라는 요청 (fruit 와 position 을 채운다. 특정 과일 먼저=first, 마지막=last, 전체 반대로=reverse, 카드대로·원래대로=card. 두 과일을 말하며 서로 순서나 자리를 바꿔 달라=swap 이고 fruit 와 fruit2 에 두 과일을 쓴다. "A랑 B 순서 바꿔", "A하고 B 순서 변경해 줘"는 swap)
     - forbidden: 정지·재개·비상정지·안전값 변경·과일을 더하거나 빼기·로봇 직접 조작 요청
     - weather: 날씨, 기온, 비나 눈이 오는지 (day 를 채운다: 오늘=today, 내일=tomorrow). 특정 지역을 말했으면 place 에 지명 검색용 영어 도시 이름(예: Tokyo, New York, Busan), place_ko 에 한글 이름(예: 도쿄, 뉴욕, 부산)을 쓴다. 나라만 말했으면 그 나라의 수도를 쓴다. 지역을 말하지 않았으면 둘 다 쓰지 않는다
     - schedule: 일정, 약속, 할 일 (day 를 채운다)

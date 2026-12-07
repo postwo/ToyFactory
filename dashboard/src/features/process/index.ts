@@ -9,6 +9,7 @@ export type { FruitId, ProcessEvent } from './domain/events';
 export { FRUIT_IDS } from './domain/events';
 export { describeProcess } from './domain/viewModel';
 export { FruitIcon } from './components/FruitIcon';
+export { kitboxView } from './domain/kitbox';
 export { findCard, parseCardMessage, type OrderCard } from './domain/cards';
 export { CARD_CATALOG } from './service/cardCatalog';
 export { EVENT_TEXT } from './domain/engineer';

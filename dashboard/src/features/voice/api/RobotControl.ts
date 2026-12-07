@@ -1,5 +1,6 @@
 /** 화면의 제어 버튼과 같은 길로 명령을 보냅니다. 음성 전용의 다른 길은 두지 않습니다. */
-import { CARD_CATALOG, describeProcess, findCard, type ProcessServices } from '../../process';
+import { CARD_CATALOG, describeProcess, findCard, kitboxView, type ProcessServices } from '../../process';
+import type { KitContents } from '../domain/kitbox';
 import type { CardLine } from '../domain/types';
 
 export type MotionCommand = 'START' | 'PAUSE' | 'RESUME';
@@ -15,6 +16,8 @@ export interface RobotControl {
   summary(): string;
   /** 시작한 뒤 읽은 카드에서 지금 꼬챙이에 꽂을 순서. 아직 카드를 읽지 않았으면 null */
   cardLine(): CardLine | null;
+  /** 화면의 키트박스 칸과 같은 값. 시작 전이면 null */
+  kitbox(): KitContents | null;
 }
 
 export class ProcessRobotControl implements RobotControl {
@@ -40,6 +43,20 @@ export class ProcessRobotControl implements RobotControl {
     if (!card) return null;
     const { round } = this.process.store.snapshot.getSnapshot().process;
     return { card: card.number, round, fruits: card.lines[round - 1]!.fruits };
+  }
+
+  kitbox(): KitContents | null {
+    const { process } = this.process.store.snapshot.getSnapshot();
+    const id = this.process.card.cardId.getSnapshot();
+    const view = kitboxView(process, id === null ? null : findCard(CARD_CATALOG, id));
+    if (!view) return null;
+    const out = (fruit: keyof typeof process.items) => process.items[fruit] === 'skewered';
+    const filled = view.cells.flatMap(({ no, fruit }) => (fruit === null ? [] : [{ no, fruit }]));
+    return {
+      slots: filled.filter(({ fruit }) => !out(fruit)),
+      unknownSlot: view.unknownSlot.filter((fruit) => !out(fruit)),
+      skewered: filled.map(({ fruit }) => fruit).filter(out),
+    };
   }
 
   send(command: MotionCommand): boolean {

@@ -11,7 +11,7 @@ const tell = (text: string): Answer => ({ text, answered: true });
 
 export const REFUSALS: Readonly<Record<'forbidden' | 'unknown', Answer>> = {
   forbidden: refuse('죄송해요, 비상 정지 해제나 안전 설정, 과일 추가, 로봇 직접 조작은 말로 도와드릴 수 없어요. 시작이나 정지는 "시작해", "정지", "비상정지"처럼 짧게 말씀해 주세요.'),
-  unknown: refuse('죄송해요, 잘 못 알아들었어요. 지금 상태나 남은 과일을 물어보시거나, 순서를 바꿔 달라고 말씀해 주세요.'),
+  unknown: refuse('죄송해요, 잘 못 알아들었어요. 지금 상태나 남은 과일, 키트박스에 담긴 것을 물어보시거나, 순서를 바꿔 달라고 말씀해 주세요.'),
 };
 
 export const NO_ORDER = '아직 들어온 주문이 없어요.';

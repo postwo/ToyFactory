@@ -16,8 +16,8 @@ const LOCKED: Readonly<Record<ProcessMode, string | null>> = {
   IDLE: null, RUNNING: '동작 중', PAUSED: '일시정지 중', DONE: '완료', ESTOP: null,
 };
 
-/** 모든 탭 공통 상단 바. 연결 요약은 여러 기능의 상태를 모으므로 앱이 넣어 줍니다. */
-export function ProcessHeader({ connection }: { readonly connection?: ReactNode }) {
+/** 모든 탭 공통 상단 바. 연결 요약과 가운데 버튼(토톡)은 다른 기능의 것이라 앱이 넣어 줍니다. */
+export function ProcessHeader({ connection, middle }: { readonly connection?: ReactNode; readonly middle?: ReactNode }) {
   const { store, liveStore, commander, safety, clock, demo } = useProcessServices();
   const { process } = useStore(store.snapshot);
   const command = useStore(commander.status);
@@ -30,6 +30,7 @@ export function ProcessHeader({ connection }: { readonly connection?: ReactNode 
     <TopBar
       elapsed={elapsedText(elapsedSeconds(process, now), process.mode === 'IDLE')}
       demo={demo}
+      middle={middle}
       connection={connection}
       controls={(
         <ControlButtons

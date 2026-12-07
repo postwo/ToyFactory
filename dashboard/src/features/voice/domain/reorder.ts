@@ -27,14 +27,15 @@ function restore(order: readonly FruitId[], used: readonly FruitId[], pool: read
   return rest.length === pool.length ? rest : [...pool];
 }
 
-export function propose(order: OrderView | null, said: Pick<Interpretation, 'fruit' | 'position'>): ProposalResult {
+export function propose(order: OrderView | null, said: Pick<Interpretation, 'fruit' | 'fruit2' | 'position'>): ProposalResult {
   if (!order) return no('아직 들어온 주문이 없어요.');
   if (!CHANGEABLE.includes(order.state)) return no('끝난 주문은 순서를 바꿀 수 없어요.');
   const head = order.fruits.slice(0, order.fixed_count);
   const tail = order.fruits.slice(order.fixed_count);
   if (tail.length < 2) return no('순서를 바꿀 수 있는 과일이 남아 있지 않아요.');
 
-  const { fruit, position } = said;
+  const { fruit, fruit2, position } = said;
+  const missing = (f: FruitId) => no(head.includes(f) ? `${josa(FRUIT_NAMES[f], '은', '는')} 이미 조립했거나 작업 중이에요.` : `${josa(FRUIT_NAMES[f], '은', '는')} 이번 주문에 없어요.`);
   let next: FruitId[];
   switch (position) {
     case 'reverse':
@@ -47,13 +48,22 @@ export function propose(order: OrderView | null, said: Pick<Interpretation, 'fru
     case 'last': {
       if (!fruit) return no('어떤 과일인지 이름을 말씀해 주세요.');
       const at = tail.indexOf(fruit);
-      if (at < 0) return no(head.includes(fruit) ? `${josa(FRUIT_NAMES[fruit], '은', '는')} 이미 조립했거나 작업 중이에요.` : `${josa(FRUIT_NAMES[fruit], '은', '는')} 이번 주문에 없어요.`);
+      if (at < 0) return missing(fruit);
       const others = tail.filter((_, i) => i !== at);
       next = position === 'first' ? [fruit, ...others] : [...others, fruit];
       break;
     }
+    case 'swap': {
+      if (!fruit || !fruit2 || fruit === fruit2) return no('맞바꿀 과일 두 개의 이름을 말씀해 주세요.');
+      const a = tail.indexOf(fruit);
+      const b = tail.indexOf(fruit2);
+      if (a < 0) return missing(fruit);
+      if (b < 0) return missing(fruit2);
+      next = tail.map((f, i) => (i === a ? fruit2 : i === b ? fruit : f));
+      break;
+    }
     default:
-      return no('어떻게 바꿀지 모르겠어요. 먼저, 마지막, 반대로, 카드대로처럼 말씀해 주세요.');
+      return no('어떻게 바꿀지 모르겠어요. 먼저, 마지막, 맞바꾸기, 반대로, 카드대로처럼 말씀해 주세요.');
   }
   if (next.every((f, i) => f === tail[i])) return no('이미 그 순서예요.');
   return { ok: true, proposal: { orderId: order.id, base: order.fruits, fruits: [...head, ...next], fixedCount: head.length } };
