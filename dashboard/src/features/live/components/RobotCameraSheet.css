@@ -2,3 +2,20 @@
 .cam .vid { position: relative; flex: 1; min-height: 240px; background: var(--video-bg); overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }
 .cam .vid img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .vid-empty { position: absolute; inset: 0; margin: 0; padding: 12px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--video-fg); font-size: 14px; }
+/* 칸이 좁아 모드 버튼이 제목 옆에 다 못 들어가면 다음 줄로 넘깁니다. */
+.cam .panel-h { flex-wrap: wrap; }
+
+/* 확대 보기 */
+.cam-slot { display: flex; flex-direction: column; min-width: 0; }
+.cam-slot > .cam { flex: 1; }
+.vid-zoom { position: absolute; right: 8px; top: 8px; z-index: 1; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(20, 24, 26, .6); color: #fff; border: 0; border-radius: 50%; }
+.vid-zoom:hover { background: rgba(20, 24, 26, .85); }
+.vid-zoom:focus-visible { outline: 2px solid var(--manual); outline-offset: 2px; }
+/* 상단 바(z-index 40)보다 아래에 둡니다. top 은 상단 바 높이에 맞춰 화면에서 정합니다. */
+.cam-slot > .cam.zoomed { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; border-radius: 0; }
+.cams.span2 .cam.zoomed .vid, .cam.zoomed .vid { aspect-ratio: auto; min-height: 0; border-radius: 0; }
+
+/* 세 카메라의 영상 칸을 FR5 카메라와 같은 크기(16:9)로 맞춥니다. 4:3 인 LIMO 영상은 위아래를 잘라 채웁니다. */
+.cams .cam .panel-h { min-height: 50px; }
+.cams .cam:not(.zoomed) .vid { flex: none; aspect-ratio: 16 / 9; min-height: 0; margin-top: auto; }
+.cams .cam:not(.zoomed) .vid img { object-fit: cover; }

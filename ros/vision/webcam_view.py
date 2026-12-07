@@ -21,7 +21,10 @@ DEVICE = os.environ.get("FR5_WEBCAM_DEVICE") or "/dev/v4l/by-id/usb-VNV_ABKO_APC
 FRAME = os.environ.get("FR5_WEBCAM_FRAME") or "/tmp/glr_webcam_latest.jpg"
 FOCUS = int(os.environ.get("FR5_WEBCAM_FOCUS") or 52)
 TITLE = "webcam (q: quit)"
-SAVE_PERIOD_S = 0.2
+SAVE_PERIOD_S = 0.2     # 삽입 도구가 읽는 사진의 저장 간격 (검출이 이 간격에 맞춰 있어 바꾸지 않는다)
+VIEW = FRAME + ".view.jpg"   # 대시보드용 사진 (webcam_publish.py 가 읽는다). 더 자주 써서 화면이 끊기지 않게
+VIEW_PERIOD_S = 1 / 15
+VIEW_QUALITY = 80
 MARKS = os.environ.get("FR5_WEBCAM_MARKS") or "1"   # 0 끔, side 옆보기 배치(side_view/config.yaml)
 HEADLESS = os.environ.get("FR5_WEBCAM_HEADLESS") == "1"
 
@@ -48,7 +51,7 @@ def main() -> None:
     if not HEADLESS:
         cv2.namedWindow(TITLE, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(TITLE, 960, 540)
-    saved_at = 0.0
+    saved_at = viewed_at = 0.0
     marker = None if HEADLESS else make_marker()
     while True:
         ok, frame = cap.read()
@@ -58,6 +61,10 @@ def main() -> None:
             saved_at = time.time()
             cv2.imwrite(FRAME + ".tmp.jpg", frame)
             os.replace(FRAME + ".tmp.jpg", FRAME)   # 읽는 쪽이 반쯤 쓴 파일을 보지 않게
+        if time.time() - viewed_at >= VIEW_PERIOD_S - 0.005:
+            viewed_at = time.time()
+            cv2.imwrite(VIEW + ".tmp.jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, VIEW_QUALITY])
+            os.replace(VIEW + ".tmp.jpg", VIEW)
         if HEADLESS:
             continue
         cv2.imshow(TITLE, marker.draw(frame) if marker else frame)
