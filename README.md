@@ -66,7 +66,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 ### 개발 목표
 
-- **카드 주문 인식** : 그림 2개의 물품 5개와 순서를 한 번에 읽습니다.
+- **카드 주문 인식** : 그림 2개에 담긴 물품 5개씩과 그 순서를 한 번에 읽습니다.
 - **자동 키팅** : 모양(YOLO)과 색으로 재료를 구분해 키트박스에 담습니다.
 - **자율 운반** : 라인 주행과 ArUco 마커 정지로 배송지에 도착합니다.
 - **순서 조립** : 그림 순서대로 꼬챙이에 꿰고, 두 라운드로 꼬치 2개를 만듭니다.
@@ -269,8 +269,8 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tbody><tr><td>카메라 좌표가 실제와 1cm 넘게 어긋남</td><td>ChArUco 보드를 17개 자세에서 찍어 손-눈 재보정</td><td>보드 점 흩어짐 평균 1.13mm</td></tr></tbody>
 <tbody><tr><td>내려갈수록 구멍과 꼬챙이가 어긋남</td><td>비스듬한 웹캠의 원근 식을 세워 높은 곳에서 접촉 위치 계산 (C++ <code>servo_tool</code>)</td><td>낮은 높이의 반복 보정 감소</td></tr></tbody>
 <tbody><tr><td>손목 D435가 지름 10mm 꼬챙이의 깊이를 못 잼</td><td>깊이 대신 화면에서 막대 위 · 아래 가장자리를 보고 위치 계산</td><td>5회 흔들림 0.3mm 이하</td></tr></tbody>
-<tbody><tr><td>잡은 재료를 "놓쳤다"고 판단</td><td>그리퍼 값이 두 번 연속 같아질 때까지 기다린 뒤 판정</td><td>이후 30회 넘는 파지에서 재발 없음</td></tr></tbody>
-<tbody><tr><td>조명에 따라 색 판단이 틀림</td><td>시간대별 기준색 추가와 아침 · 밤 보정값 분리</td><td>조명이 바뀌어도 설정으로 대응</td></tr></tbody>
+<tbody><tr><td>잡은 재료를 "놓쳤다"고 잘못 판단</td><td>그리퍼 값이 두 번 연속 같아질 때까지 기다린 뒤 판정</td><td>이후 30회 넘는 파지에서 재발 없음</td></tr></tbody>
+<tbody><tr><td>조명에 따라 색 판정이 틀림</td><td>시간대별 기준색 추가와 아침 · 밤 보정값 분리</td><td>조명이 바뀌어도 설정으로 대응</td></tr></tbody>
 <tbody><tr><td>서버에서 LIMO 토픽이 안 보임</td><td><code>ROS_LOCALHOST_ONLY</code> 설정과 도커 네트워크 충돌 확인</td><td>LIMO 카메라 약 30Hz 수신</td></tr></tbody>
 <tbody><tr><td>대시보드 영상이 버벅임</td><td>수신 간격 제한 해제</td><td>7.3fps → 9.4fps</td></tr></tbody>
 </table>
@@ -287,7 +287,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="left">화면 · 기능</th><th align="left">내용</th></tr>
 </thead>
-<tbody><tr><td><strong>실시간 관제</strong></td><td>Unity 디지털트윈 · 주문 카드 · 키트박스 · 카메라 3대(FR5 · 랩뷰 · LIMO)를 한 화면에, 경과 시간 · 연결 상태 · 비상 정지</td></tr></tbody>
+<tbody><tr><td><strong>실시간 관제</strong></td><td>Unity 디지털트윈 · 주문 카드 · 키트박스 · 카메라 3대(FR5 · 웹캠 · LIMO)를 한 화면에, 경과 시간 · 연결 상태 · 비상 정지</td></tr></tbody>
 <tbody><tr><td><strong>비전 인식</strong></td><td>FR5 카메라에 과일 블록 10종의 이름 · 좌표를 실시간 오버레이</td></tr></tbody>
 <tbody><tr><td><strong>모니터링</strong></td><td>FR5 / LIMO / Event 단계별 타임라인, ROS 토픽 수신 상태, 상태 전이 로그</td></tr></tbody>
 <tbody><tr><td><strong>실패 감지</strong></td><td>멈춘 단계를 빨간색으로 표시, 종료 코드 경고 배너와 복구 절차 안내</td></tr></tbody>
@@ -387,12 +387,14 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 ## 13. 타임라인
 
+**프로젝트 기간 · 2026년 11월 18일 ~ 12월 7일** (그 전 10/17 ~ 11/17은 사전 준비 기간)
+
 <table>
 <thead>
 <tr><th align="left">기간 (2026)</th><th align="left">주요 진행</th></tr>
 </thead>
-<tbody><tr><td align="left">10/17 ~ 11/10</td><td align="left">저장소 · 패키지 구조 설계, 손동작 인식 초기 시나리오, 주행 기록 LLM 분석</td></tr></tbody>
-<tbody><tr><td align="left">11/11 ~ 11/20</td><td align="left">키팅 · 꼬챙이 방식으로 계획 개정, 부품 치수 실측, Unity · 대시보드 구성</td></tr></tbody>
+<tbody><tr><td align="left">사전 준비<br>10/17 ~ 11/17</td><td align="left">저장소 · 패키지 구조 설계, 손동작 인식 초기 시나리오, 주행 기록 LLM 분석, 키팅 · 꼬챙이 방식으로 계획 개정, 부품 치수 실측</td></tr></tbody>
+<tbody><tr><td align="left">11/18 ~ 11/20</td><td align="left">Unity · 대시보드 구성</td></tr></tbody>
 <tbody><tr><td align="left">11/21 ~ 11/27</td><td align="left">FR5 실물 제어 도구, LIMO 라인 주행, 실물 FR5 · LIMO와 Unity 연동</td></tr></tbody>
 <tbody><tr><td align="left">11/28 ~ 12/01</td><td align="left">자동 키팅, 실행 기록, 대시보드와 서버 명령 · 상태 연결</td></tr></tbody>
 <tbody><tr><td align="left">12/02 ~ 12/07</td><td align="left">웹캠 꼬챙이 삽입, 키팅 → LIMO → 꼬치 통합, 2라운드 · 음성 명령</td></tr></tbody>
@@ -472,7 +474,7 @@ source install/setup.bash
 ros2 launch glr_bringup all.launch.py mock:=true
 ```
 
-**Unity** : `unity/Packing_MediaPipe`를 Unity 6000.6.0f1로 열고 `Robotics → ROS Settings`에서 ROS2와 서버 주소를 설정합니다.
+**Unity** : `unity/Packing_MediaPipe`를 Unity 6000.6.0f1로 열고 `Robotics → ROS Settings`에서 ROS 2와 서버 주소를 설정합니다.
 
 구성 요소별 자세한 방법은 [`unity/`](unity/README.md) · [`ros/manipulator/`](ros/manipulator/README.md) · [`ros/vision/`](ros/vision/README.md) · [`server/`](server/README.md)의 README를 참고하세요.
 

@@ -231,73 +231,24 @@ def software() -> None:
     save(s, 'software_architecture')
 
 
+from seqkit import me, msg, note  # noqa: E402  (시퀀스는 seqkit 이 그린다)
+import seqkit  # noqa: E402
+
+SEQ = OUT / 'sequence'
+
+
 def sequence(name, title, summary, actors, steps, spacing=210) -> None:
-    """actors: (이름, 설명, tone, icon). steps: ('msg', from, to, 글, 점선, 강조) | ('self', i, 글) | ('note', i, j, 글)."""
-    width = 120 + spacing * len(actors)
-    height = 300 + sum(78 if k[0] == 'msg' else 72 for k in steps) + 30
-    s = Svg(width, height, '#ffffff')
-    chip = len(title) * 16 + 50
-    s.rect(30, 28, chip, 52, '#e8f3e0', '#9cc47e', 14)
-    s.text(30 + chip / 2, 62, title, 21, '#2f4a1c', 800, 'middle')
-    s.text(chip + 56, 61, summary, 16, SUB)
-    xs = [60 + spacing * i + spacing / 2 for i in range(len(actors))]
-    for x, (who, desc, tone, icon) in zip(xs, actors):
-        bg, _, accent = TONES[tone]
-        s.add(f'<line x1="{x}" y1="248" x2="{x}" y2="{height - 20}" stroke="#a9b1b9" stroke-width="1.5" stroke-dasharray="7 7"/>')
-        s.rect(x - 68, 108, 136, 106, bg, accent, 18, sw=2)
-        s.icon(icon, x, 146, accent, 42)
-        s.text(x, 196, who, 15.5, weight=800, anchor='middle')
-        s.text(x, 237, desc, 12.5, SUB, anchor='middle')
-    y, n = 268, 0
-    for step in steps:
-        if step[0] == 'msg':
-            _, a, b, text, dashed, hot = step
-            n += 1
-            color = '#c2185b' if hot else INK
-            y += 46
-            end = xs[b] - 10 if b > a else xs[b] + 10
-            dash = ' stroke-dasharray="9 6"' if dashed else ''
-            s.add(f'<line x1="{xs[a] + (8 if b > a else -8)}" y1="{y}" x2="{end}" y2="{y}" stroke="{color}" stroke-width="2.2"{dash}/>')
-            tip = xs[b] - 8 if b > a else xs[b] + 8
-            back = tip - 15 if b > a else tip + 15
-            s.add(f'<path d="M{tip},{y} L{back},{y - 7} L{back},{y + 7} z" fill="{color}"/>')
-            mid = (xs[a] + xs[b]) / 2
-            mid = min(max(mid, len(text) * 5.5), width - len(text) * 5.5)
-            s.text(mid, y - 11, f'{n}. {text}', 14.5, color, 500 if dashed else 700, 'middle', halo=True)
-            y += 32
-        elif step[0] == 'self':
-            _, i, text = step
-            y += 20
-            left = i >= len(actors) - 2
-            d = -1 if left else 1
-            s.add(f'<path d="M{xs[i] + 8 * d},{y} h{40 * d} v32 h{-34 * d}" fill="none" stroke="#3d4a57" stroke-width="2"/>')
-            tip = xs[i] + 8 * d
-            s.add(f'<path d="M{tip},{y + 32} l{13 * d},-6 v12 z" fill="#3d4a57"/>')
-            s.text(xs[i] + 58 * d, y + 21, text, 14, '#3d4a57', anchor='end' if left else 'start', halo=True)
-            y += 52
-        else:
-            _, i, j, text = step
-            y += 22
-            left, right = xs[i] - 60, xs[j] + 60
-            s.rect(left, y, right - left, 40, '#fff5e4', '#e0a23c', 10)
-            s.text((left + right) / 2, y + 26, text, 14.5, '#9a5a06', 700, 'middle')
-            y += 50
-    save(s, f'sequence/{name}', 1.3)
-
-
-def msg(a, b, text, dashed=False, hot=False):
-    return ('msg', a, b, text, dashed, hot)
+    seqkit.sequence(SEQ / f'{name}.png', title, summary, actors, steps, spacing)
 
 
 def sequences() -> None:
-    (OUT / 'sequence').mkdir(parents=True, exist_ok=True)
     sequence('scenario1_kitting', 'Scenario 1. 시작과 키팅', '[시작] → 카드 읽기 → 과일 5개를 키트박스에 담기', [
         ('작업자', '', 'purple', 'user'), ('대시보드', 'React', 'purple', 'screen'), ('메인 서버', 'glr_main_server', 'teal', 'server'),
         ('공정 실행기', 'process_launcher', 'teal', 'play'), ('키팅', 'run_kitting', 'teal', 'box'),
         ('인식', 'card_reader · YOLO', 'blue', 'eye'), ('로봇팔', 'FR5 · 그리퍼', 'orange', 'arm')], [
         msg(0, 1, '[시작] 누름'),
+        msg(1, 2, '/operator_command START', hot=True),
         msg(1, 3, '/operator_command START', hot=True),
-        ('note', 2, 3, '메인 서버도 같은 명령을 받음'),
         msg(3, 4, 'kitting_skewer → run_kitting 실행'),
         msg(4, 1, '/state_event OPERATOR_START', True),
         msg(4, 6, '카드 자세로 이동'),
@@ -306,28 +257,28 @@ def sequences() -> None:
         msg(4, 5, '작업박스에서 과일 찾기'),
         msg(5, 4, '종류 · 위치 · 방향', True),
         msg(4, 6, '집어서 키트박스 칸에 넣기', hot=True),
-        msg(4, 1, 'ITEM_PACKED (과일, 칸)', True),
-        ('note', 4, 6, '과일 5개를 반복 · 실패하면 그 자리에서 멈추고 RUN_STOPPED'),
+        msg(4, 1, '/state_event ITEM_PACKED (과일, 칸)', True),
+        note(4, 6, '과일 5개를 반복 · 실패하면 그 자리에서 멈추고 RUN_STOPPED'),
         msg(4, 2, '/kitting/kitbox_complete'),
-    ])
+    ], 250)
     sequence('scenario2_transport', 'Scenario 2. LIMO 운반', '팔이 비킨 것을 확인한 뒤에만 LIMO 가 출발', [
         ('로봇팔', 'FR5', 'orange', 'arm'), ('공정 실행', 'kitting_skewer', 'teal', 'play'), ('메인 서버', 'skewer_relay', 'teal', 'server'),
         ('LIMO', 'limo_state_machine', 'orange', 'robot'), ('대시보드', 'React', 'purple', 'screen')], [
         msg(1, 0, '벽을 돌아 길 밖으로 이동'),
         msg(1, 2, '/skewer/arm_clear {kitting}', hot=True),
-        ('self', 2, '비상정지 · LIMO 대기 상태 확인'),
+        me(2, '비상정지 · LIMO 대기 상태 확인'),
         msg(2, 3, '출발 (도메인 0)', hot=True),
         msg(2, 4, '/state_event DRIVING', True),
-        ('self', 3, '라인 주행 · ArUco 마커 앞 정차'),
+        me(3, '라인 주행 · ArUco 마커 앞 정차'),
         msg(3, 2, '정차 확인', True),
         msg(2, 4, '/state_event ARRIVED', True),
         msg(2, 1, '/skewer/start', hot=True),
-        ('note', 1, 3, 'arm_clear 를 못 받으면 LIMO 는 출발하지 않음'),
+        note(1, 3, 'arm_clear 를 못 받으면 LIMO 는 출발하지 않음'),
     ], 250)
     sequence('scenario3_skewer', 'Scenario 3. 꼬챙이 꿰기와 복귀', 'LIMO 위 과일을 카드 순서대로 꿰고 돌려보내기', [
         ('공정 실행', 'skewer_run 외', 'teal', 'play'), ('손목 카메라', 'D435', 'blue', 'camera'), ('웹캠', '정렬 · 감시', 'blue', 'eye'),
         ('로봇팔', 'FR5 · 그리퍼', 'orange', 'arm'), ('메인 서버', 'skewer_relay', 'teal', 'server'),
-        ('LIMO', '', 'orange', 'robot'), ('대시보드', 'React', 'purple', 'screen')], [
+        ('LIMO', 'limo_state_machine', 'orange', 'robot'), ('대시보드', 'React', 'purple', 'screen')], [
         msg(0, 1, 'LIMO 위 과일 찾기'),
         msg(1, 0, '과일 위치 · 구멍 방향', True),
         msg(0, 3, '집어서 꼬챙이 위로'),
@@ -335,7 +286,7 @@ def sequences() -> None:
         msg(2, 0, '화면 오차', True),
         msg(0, 3, '보정 후 단계 하강 · 놓기', hot=True),
         msg(0, 6, '/state_event ITEM_SKEWERED', True),
-        ('note', 0, 3, '과일 5개를 반복 · 막대가 밀리면 그 자리에서 멈춤'),
+        note(0, 3, '과일 5개를 반복 · 막대가 밀리면 그 자리에서 멈춤'),
         msg(0, 4, '/skewer/arm_clear {skewer}', hot=True),
         msg(4, 5, '후진 복귀', hot=True),
         msg(5, 4, '출발선 도착', True),
@@ -344,10 +295,10 @@ def sequences() -> None:
     ])
     sequence('scenario4_stop', 'Scenario 4. 일시정지와 비상정지', '일시정지는 이어서 진행 · 비상정지는 원인 확인 후 리셋', [
         ('작업자', '', 'purple', 'user'), ('대시보드', 'React', 'purple', 'screen'), ('메인 서버', 'glr_main_server', 'teal', 'server'),
-        ('공정 실행', '팔 작업 스크립트', 'teal', 'play'), ('로봇팔', 'FR5', 'orange', 'arm'), ('LIMO', '', 'orange', 'robot')], [
+        ('공정 실행', '팔 작업 스크립트', 'teal', 'play'), ('로봇팔', 'FR5', 'orange', 'arm'), ('LIMO', 'limo_state_machine', 'orange', 'robot')], [
         msg(0, 1, '“정지” (토톡 음성)'),
         msg(1, 3, '/operator_command PAUSE'),
-        ('self', 3, '팔을 세우고 대기'),
+        me(3, '지금 재료를 넣은 뒤 빈손으로 대기'),
         msg(0, 1, '“재개” (토톡 음성)'),
         msg(1, 3, '/operator_command RESUME'),
         msg(3, 4, '멈춘 단계부터 계속', True),
@@ -358,12 +309,14 @@ def sequences() -> None:
         msg(2, 5, '정지 (도메인 0)', hot=True),
         msg(0, 1, '[원인 확인 후 리셋]'),
         msg(1, 2, 'POST /reset'),
-        ('note', 1, 4, '소프트웨어 정지입니다. 물리 비상정지 버튼이 우선합니다'),
+        note(1, 4, '소프트웨어 정지입니다. 물리 비상정지 버튼이 우선합니다'),
     ], 230)
 
 
 if __name__ == '__main__':
+    import sys
     OUT.mkdir(parents=True, exist_ok=True)
-    hardware()
-    software()
+    if 'seq' not in sys.argv[1:]:   # python3 build.py seq → 시퀀스만
+        hardware()
+        software()
     sequences()
