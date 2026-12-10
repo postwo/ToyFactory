@@ -92,7 +92,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="center">담⁠당⁠자</th><th align="center">담당 파트</th><th align="left">주요 기여</th></tr>
 </thead>
-<tbody><tr><td align="center"><a href="https://github.com/postwo">최⁠치⁠언</a></td><td align="center">로봇팔 · 인식 ·<br>서버 통합 · 관제 ·<br>디지털트윈 · 음성</td><td align="left">• <strong>로봇팔 제어</strong> : FR5 자세 저장 · 이동 · 집기 · 놓기 · 꼬챙이 삽입 도구(C++), 웹캠 원근 보정 삽입<br>• <strong>인식</strong> : 손-눈 보정(ChArUco), 과일 10종 YOLO 학습과 색 검증, 구멍 방향 · 카드 순서 인식<br>• <strong>서버 · 통합</strong> : 메인 서버(FastAPI + rclpy), 두 ROS 도메인 연결, 주문 상태 머신, 키팅 → LIMO → 꼬치 실행 흐름<br>• <strong>관제 대시보드</strong> : React 관제 화면 첫 구축, FR5 · LIMO · Unity · 웹캠 영상, 정지 · 이어 하기<br>• <strong>음성</strong> : 음성 인식 · 해석 · 합성 API와 토톡 (상태 질문, 순서 변경, 비상 정지)<br>• <strong>디지털트윈</strong> : 카메라 영상 송신, 공장 홀 · 운반 로봇, FR5 자세 · 그리퍼 동기화<br>• <strong>시뮬레이션 · 학습</strong> : MuJoCo 작업 셀, 모방학습 · PPO 꼬치 꿰기 학습 환경<br>• <strong>기타</strong> : 협업 · 커밋 규칙 문서, 트러블슈팅 기록, 초기 시나리오의 손동작 인식</td></tr></tbody>
+<tbody><tr><td align="center"><a href="https://github.com/postwo">최⁠치⁠언</a></td><td align="center">로봇팔 · 인식 ·<br>서버 통합 · 관제 ·<br>디지털트윈 · 음성</td><td align="left">• <strong>로봇팔 제어</strong> : FR5 자세 저장 · 이동 · 집기 · 놓기 · 꼬챙이 삽입 도구(C++), 웹캠 원근 보정 삽입<br>• <strong>인식</strong> : 손-눈 보정(ChArUco), 과일 10종 YOLO 학습과 색 검증, 구멍 방향 · 카드 순서 인식<br>• <strong>서버 · 통합</strong> : 메인 서버(FastAPI + rclpy), 두 ROS 도메인 연결, 주문 상태 머신, 키팅 → LIMO → 꼬치 실행 흐름<br>• <strong>관제 대시보드</strong> : React 관제 화면 첫 구축, FR5 · LIMO · Unity · 웹캠 영상, 정지 · 이어 하기<br>• <strong>음성</strong> : 음성 인식 · 해석 · 합성 API와 토톡 (상태 질문, 순서 변경, 비상 정지)<br>• <strong>디지털트윈</strong> : 카메라 영상 송신, 공장 홀 · 운반 로봇, FR5 자세 · 그리퍼 동기화<br>• <strong>기타</strong> : 협업 · 커밋 규칙 문서, 트러블슈팅 기록, 초기 시나리오의 손동작 인식</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/dev-learning1">도⁠희⁠정</a></td><td align="center">키팅 · 주행 ·<br>원인 분석</td><td align="left">• 재료 인식과 자동 키팅, 키트박스 칸 위치 보정<br>• LIMO 상태 머신 · 라인 주행 · 마커 정지<br>• FR5 실행 기록과 LLM 원인 분석, 대시보드 분석 화면</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/jjh94710">정⁠지⁠훈</a></td><td align="center">디지털트윈 · 패킹</td><td align="left">• Unity 작업 셀과 FR5 · LIMO 모델, ROS 연결<br>• 뚜껑 덮기 · 틈과 기울기 판정<br>• 손동작 · 적재 감지 (초기 시나리오)</td></tr></tbody>
 <tbody><tr><td align="center">강⁠유⁠나</td><td align="center">Unity · 공정 화면</td><td align="left">• Unity 씬 배치와 FR5 그리퍼 URDF<br>• 대시보드 공정 진행 · 기록 재현 화면<br>• 패킹 판정 결과 보고</td></tr></tbody>
@@ -408,8 +408,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 │   ├── src/          # ROS 2 패키지 — glr_*(서버 · 인식 · 제어), limo_*(주행)
 │   ├── manipulator/  # FR5 실물 제어 도구 (C++, Fairino SDK)
 │   ├── vision/       # D435 깊이 · 손-눈 보정 · 과일 위치 인식 · 꼬챙이 삽입
-│   ├── fr5_bridge/   # 실물 FR5 관절값 → Unity
-│   └── sim/          # MuJoCo 시뮬레이션
+│   └── fr5_bridge/   # 실물 FR5 관절값 → Unity
 ├── server/           # 중앙 서버 설명, AI 서버
 ├── analysis/         # 실행 기록 요약 + LLM 원인 분석
 ├── gesture/          # 손동작 · 적재 감지 (초기 시나리오용)
@@ -452,7 +451,6 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
   <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
   <img alt="Unity 6" src="https://img.shields.io/badge/Unity%206-000000?style=for-the-badge&logo=unity&logoColor=white" />
-  <img alt="MuJoCo" src="https://img.shields.io/badge/MuJoCo-3B5BA5?style=for-the-badge" />
 </p>
 
 ## 16. 설치와 실행
