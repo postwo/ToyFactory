@@ -279,27 +279,84 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 ## 10. 관제 대시보드
 
-> **공정 단계, 카메라 영상, 이상 상황을 한 화면에서 확인하고 말로도 명령합니다.**
+> **FR5 키팅 · 조립과 LIMO 운반을 한 화면에서 관제합니다.** 실시간 관제 · 디지털트윈 · 비전 인식 · 음성/자연어 명령 · LLM 실패 원인 분석
+
+대시보드는 **실시간 관제 / AI 대화 · 토톡 / LLM 분석** 3개 탭으로 구성됩니다. 상단 스테퍼에는 10단계 공정(시작 → 카드 인식 → 키팅 → 적재 → 자동 주행 → 도착 정지 → 물품 인식 → 조립 → 반납 · 복귀 → 완료) 중 현재 단계가 실시간으로 표시됩니다.
 
 <table>
 <thead>
 <tr><th align="left">화면 · 기능</th><th align="left">내용</th></tr>
 </thead>
-<tbody><tr><td><strong>공정 진행</strong></td><td>단계 · 라운드 · 경과 시간, 주문 카드 · 키트박스, 시작 · 비상 정지</td></tr></tbody>
-<tbody><tr><td><strong>실시간 영상</strong></td><td>FR5 · LIMO · 웹캠 영상, Unity 전체 보기</td></tr></tbody>
-<tbody><tr><td><strong>기록 · 재현</strong></td><td>지난 공정의 단계 변화 다시 보기</td></tr></tbody>
-<tbody><tr><td><strong>원인 분석</strong></td><td>실행 기록을 LLM(Ollama 등)으로 분석</td></tr></tbody>
-<tbody><tr><td><strong>토톡 (음성)</strong></td><td>상태 · 키트박스 질문, 꽂는 순서 변경, 시작 · 정지 · 재개 · 비상 정지</td></tr></tbody>
+<tbody><tr><td><strong>실시간 관제</strong></td><td>Unity 디지털트윈 · 주문 카드 · 키트박스 · 카메라 3대(FR5 · 랩뷰 · LIMO)를 한 화면에, 경과 시간 · 연결 상태 · 비상 정지</td></tr></tbody>
+<tbody><tr><td><strong>비전 인식</strong></td><td>FR5 카메라에 과일 블록 10종의 이름 · 좌표를 실시간 오버레이</td></tr></tbody>
+<tbody><tr><td><strong>모니터링</strong></td><td>FR5 / LIMO / Event 단계별 타임라인, ROS 토픽 수신 상태, 상태 전이 로그</td></tr></tbody>
+<tbody><tr><td><strong>실패 감지</strong></td><td>멈춘 단계를 빨간색으로 표시, 종료 코드 경고 배너와 복구 절차 안내</td></tr></tbody>
+<tbody><tr><td><strong>AI 대화 · 토톡</strong></td><td>글자 · 음성(Whisper) 명령을 의도로 분류해 상태 응답 · 명령 실행</td></tr></tbody>
+<tbody><tr><td><strong>LLM 분석</strong></td><td>실패 실행의 로그 · 증거 사진을 Ollama(qwen2.5:7b-instruct)로 분석, 필요 시 Claude Code 2차 분석</td></tr></tbody>
 </table>
+
+<details>
+<summary><strong>실시간 관제</strong></summary>
 
 <table>
 <thead>
-<tr><th align="center">공정 진행</th><th align="center">비상 정지</th></tr>
+<tr><th align="center">주문 카드 인식 → 작업 시작</th><th align="center">키팅 진행 + 비전 인식</th></tr>
 </thead>
-<tbody><tr><td align="center"><img src="docs/images/dashboard/process.png" alt="공정 진행 화면" width="100%" /></td><td align="center"><img src="docs/images/dashboard/estop.png" alt="비상 정지 화면" width="100%" /></td></tr></tbody>
+<tbody><tr><td align="center"><img src="docs/images/dashboard/01_realtime_card.png" alt="주문 카드 인식 화면" width="100%" /></td><td align="center"><img src="docs/images/dashboard/02_realtime_kitting.png" alt="키팅 진행 화면" width="100%" /></td></tr></tbody>
+<thead>
+<tr><th align="center">FR5 비전 인식 (작업박스 스캔)</th><th align="center">키트박스 완성 (5/5)</th></tr>
+</thead>
+<tbody><tr><td align="center"><img src="docs/images/dashboard/03_fr5_vision.png" alt="FR5 카메라 과일 10종 인식" width="100%" /></td><td align="center"><img src="docs/images/dashboard/04_kitbox_done.png" alt="키트박스 완성 화면" width="100%" /></td></tr></tbody>
 </table>
 
-> 화면은 로봇 · 서버를 연결하지 않은 **데모 모드**에서 캡처했습니다.
+- 화면을 **Unity 디지털트윈 / 주문 카드 / 키트박스 / 카메라 3대**로 나눠 실제 로봇과 가상 로봇의 상태를 함께 확인합니다. 디지털트윈의 로봇팔은 실제 FR5 관절 값을 받아 같은 자세로 움직입니다.
+- FR5가 주문 카드를 읽으면 꼬치 1 · 2에 들어갈 과일 10종(딸기 · 용과 · 스타프루트 · 파인애플 · 포도 / 레몬 · 키위 · 수박 · 오렌지 · 블루베리)이 카드로 표시됩니다.
+- 작업박스 스캔 시 과일 블록마다 **이름과 좌표**를 띄우고, 인식 상태를 원 색상(초록/노랑)으로 구분합니다. 상단에는 스캔 모드와 인식 개수(`scan_workbox_r 재료 10개`)가 나옵니다.
+- 키팅 중에는 지금 집는 과일이 주문 카드에서 강조되고 키트박스 진행률(1/5 → 5/5)이 갱신됩니다. 다섯 개가 모두 담기면 키트박스가 **완성**으로 바뀌고 LIMO 운반 단계로 넘어갑니다.
+
+</details>
+
+<details>
+<summary><strong>타임라인 · 토픽 모니터링 · 상태 로그</strong></summary>
+
+<p align="center"><img src="docs/images/dashboard/05_timeline_topics_log.png" alt="타임라인, 토픽 수신 상태, 상태 전이 로그" width="90%" /></p>
+
+- **단계별 타임라인** — FR5 / LIMO / Event 트랙별로 단계마다 걸린 시간을 막대로 보여 줘 병목 구간을 바로 찾을 수 있습니다.
+- **데이터 수신 상태** — `/operator_command`, `/perception/detections`, `/line_error`, `/station`, `/arm_status`, `/fr5/joint_states`, `/fr5/gripper_position`, `/odometry/filtered` 등 토픽별 마지막 수신 시간과 정상 여부를 표시합니다.
+- **상태 전이 로그** — `CARD_PARSED`, `ITEM_PACKED`, `ESTOP_BUTTON`, `TWIN_STALE`, `RUN_STOPPED` 같은 이벤트를 시간순으로 남겨 문제 상황을 추적합니다.
+
+</details>
+
+<details>
+<summary><strong>실패 감지 · AI 대화(토톡)</strong></summary>
+
+<table>
+<thead>
+<tr><th align="center">실패 감지 · 알림</th><th align="center">AI 대화 · 토톡 (음성/자연어 명령)</th></tr>
+</thead>
+<tbody><tr><td align="center"><img src="docs/images/dashboard/06_failure_alert.png" alt="실패 감지 알림 배너" width="100%" /></td><td align="center"><img src="docs/images/dashboard/07_ai_chat_totok.png" alt="AI 대화 토톡 화면" width="100%" /></td></tr></tbody>
+</table>
+
+- 공정이 멈추면 해당 단계가 스테퍼에서 **빨간색**으로 바뀌고 종료 코드와 함께 경고 배너가 뜹니다. 원인 확인 → 물품 · 작업대 정리 → 재시작 순서의 복구 절차를 화면에서 안내하고, 실패한 실행은 로그로 저장돼 LLM 분석에 쓰입니다.
+- 토톡은 글자나 음성(Whisper) 입력을 **입력 → AI 해석 → 응답 · 실행 → 확인 → 적용** 순서로 처리합니다. "지금 어디까지 진행됐어?"는 `status()`로 분류해 공정 상태를 답하고, 이해하지 못한 발화는 `unknown()`으로 처리해 다시 묻습니다. 오른쪽에는 확인 대기 요청 · 현재 주문 · 처리 로그(의도 · 응답 시간)가 표시됩니다.
+
+</details>
+
+<details>
+<summary><strong>LLM 실패 원인 분석</strong></summary>
+
+<table>
+<thead>
+<tr><th align="center">로컬 LLM(Ollama) 분석</th><th align="center">Claude Code 2차 분석</th></tr>
+</thead>
+<tbody><tr><td align="center"><img src="docs/images/dashboard/08_llm_ollama.png" alt="Ollama 실패 원인 분석" width="100%" /></td><td align="center"><img src="docs/images/dashboard/09_llm_claude_code.png" alt="Claude Code 2차 분석" width="100%" /></td></tr></tbody>
+</table>
+
+- 실패한 실행마다 로그 요약 · 실패 단계 · 증거 사진(해당 시점 카메라 캡처)을 묶어 LLM에 전달하고, 작업자 메모도 분석 근거로 사용합니다.
+- `FACE_MISJUDGED`, `VISION_LOW_CONFIDENCE`처럼 **원인 후보를 확신도와 함께** 제시하고 권장 확인 방법까지 출력합니다.
+- 기본은 로컬 Ollama로 분석하고, 같은 실패가 반복되거나 확신도가 낮으면 **Claude Code로 2차 분석**합니다. 예를 들어 비상 정지로 멈춘 실행에 대해 `OPERATOR_STOP_UNKNOWN`, `PATH_COLLISION` 후보와 재현 조건 확인 방법을 제안합니다.
+
+</details>
 
 ## 11. 측정 결과
 
