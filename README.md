@@ -95,7 +95,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tbody><tr><td align="center"><a href="https://github.com/postwo">최⁠치⁠언</a></td><td align="center">로봇팔 · 인식 ·<br>통합 · 관제</td><td align="left">• <strong>로봇팔 · 인식</strong> : FR5 파지 · 펙인홀(Peg-in-Hole) 조립, 손-눈 보정, 과일 10종 YOLO<br>• <strong>서버 · 통합</strong> : FastAPI 메인 서버, 주문 상태 머신, 키팅 → LIMO → 조립 흐름<br>• <strong>관제 · 음성</strong> : React 대시보드 구축, 토톡 음성 명령</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/dev-learning1">도⁠희⁠정</a></td><td align="center">키팅 · 주행 ·<br>원인 분석</td><td align="left">• <strong>키팅</strong> : 재료 인식 · 자동 키팅, 키트박스 칸 위치 보정<br>• <strong>주행</strong> : LIMO 상태 머신 · 라인 주행 · 마커 정지<br>• <strong>원인 분석</strong> : FR5 실행 기록 LLM 분석, 대시보드 분석 화면</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/jjh94710">정⁠지⁠훈</a></td><td align="center">디지털트윈 · 패킹</td><td align="left">• <strong>디지털트윈</strong> : Unity 작업 셀 · FR5 / LIMO 모델, ROS 연결<br>• <strong>패킹</strong> : 뚜껑 덮기 · 틈 / 기울기 판정<br>• <strong>초기 시나리오</strong> : 손동작 · 적재 감지</td></tr></tbody>
-<tbody><tr><td align="center">강⁠유⁠나</td><td align="center">Unity · 공정 화면</td><td align="left">• <strong>Unity</strong> : 씬 배치 · FR5 그리퍼 URDF<br>• <strong>대시보드</strong> : 공정 진행 · 기록 재현 화면<br>• <strong>패킹</strong> : 판정 결과 보고</td></tr></tbody>
+<tbody><tr><td align="center"><a href="https://github.com/asejyooiw6ipk7ce">강⁠유⁠나</a></td><td align="center">Unity · 공정 화면</td><td align="left">• <strong>Unity</strong> : 씬 배치 · FR5 그리퍼 URDF<br>• <strong>대시보드</strong> : 공정 진행 · 기록 재현 화면<br>• <strong>패킹</strong> : 판정 결과 보고</td></tr></tbody>
 </table>
 
 ## 3. 운영 시나리오
