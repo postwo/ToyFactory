@@ -8,7 +8,7 @@
 
 > **카드 한 장을 보여 주면, 로봇이 재료를 골라 담고 옮겨서 그림 순서대로 꼬치를 만듭니다.**
 
-FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보드, Unity 디지털트윈을 ROS 2로 연결한 키팅 · 조립 물류 서비스입니다. 작업자가 대시보드에서 시작을 누르면 FR5가 카드를 읽고 재료를 키트박스에 담고, LIMO가 배송지로 운반하면 FR5가 그림 순서대로 꼬챙이에 꿰는 것을 목표로 합니다.
+FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보드, Unity 디지털트윈을 ROS 2로 연결한 키팅 · 조립 물류 서비스입니다. 작업자가 대시보드에서 시작을 누르면 FR5가 카드를 읽고 재료를 키트박스에 담고, LIMO가 배송지로 운반하면 FR5가 그림 순서대로 조립하는 것을 목표로 합니다.
 
 <table>
 <thead>
@@ -16,9 +16,9 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 </thead>
 <tbody><tr><td align="center"><img src="docs/images/kitting.gif" alt="FR5 키팅" width="100%" /></td><td align="center"><img src="docs/images/limo_drive.gif" alt="LIMO 라인 주행" width="100%" /></td></tr></tbody>
 <thead>
-<tr><th align="center">꼬챙이 꿰기</th><th align="center">디지털트윈 · 카메라 관제</th></tr>
+<tr><th align="center">조립</th><th align="center">디지털트윈 · 카메라 관제</th></tr>
 </thead>
-<tbody><tr><td align="center"><img src="docs/images/skewer.gif" alt="FR5 꼬챙이 꿰기" width="100%" /></td><td align="center"><img src="docs/images/digital_twin.gif" alt="디지털트윈과 카메라 화면" width="100%" /></td></tr></tbody>
+<tbody><tr><td align="center"><img src="docs/images/skewer.gif" alt="FR5 조립" width="100%" /></td><td align="center"><img src="docs/images/digital_twin.gif" alt="디지털트윈과 카메라 화면" width="100%" /></td></tr></tbody>
 </table>
 
 <p align="center"><a href="https://youtu.be/5moF4mTc9zU">▶ 전체 시연 영상</a></p>
@@ -58,10 +58,10 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 ### 문제 정의
 
-- **주문마다 순서가 다르다** : 담을 물품과 꽂는 순서를 실행할 때 읽어야 합니다.
+- **주문마다 순서가 다르다** : 담을 물품과 조립 순서를 실행할 때 읽어야 합니다.
 - **물품 위치가 매번 다르다** : 작업박스 안 재료의 위치와 방향을 카메라로 찾아야 합니다.
 - **장비 간 인계가 필요하다** : 로봇팔이 닿지 않는 거리는 이동 로봇이 이어받아야 합니다.
-- **mm 단위 정렬이 필요하다** : 재료의 구멍을 가는 꼬챙이에 맞춰 넣어야 합니다.
+- **mm 단위 정렬이 필요하다** : 재료의 구멍을 지름 10mm 조립 로드에 맞춰 끼워야 합니다.
 - **실패를 알아채야 한다** : 놓치거나 어긋난 상태로 다음 동작이 이어지면 안 됩니다.
 
 ### 개발 목표
@@ -69,7 +69,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 - **카드 주문 인식** : 그림 2개에 담긴 물품 5개씩과 그 순서를 한 번에 읽습니다.
 - **자동 키팅** : 모양(YOLO)과 색으로 재료를 구분해 키트박스에 담습니다.
 - **자율 운반** : 라인 주행과 ArUco 마커 정지로 배송지에 도착합니다.
-- **순서 조립** : 그림 순서대로 꼬챙이에 꿰고, 두 라운드로 꼬치 2개를 만듭니다.
+- **순서 조립** : 그림 순서대로 펙인홀(Peg-in-Hole) 방식으로 조립하고, 두 라운드로 꼬치 2개를 만듭니다.
 - **통합 관제** : 대시보드에서 공정 · 카메라 · 이상 상황을 보고 정지 · 재개합니다.
 - **디지털트윈** : 실물 FR5 · LIMO의 상태를 Unity 화면에 반영합니다.
 
@@ -79,11 +79,11 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="left">항목</th><th align="left">내용</th></tr>
 </thead>
-<tbody><tr><td align="left">작업 공간</td><td align="left">실내 작업대 셀 (FR5 · 작업박스 · 꼬챙이 2개)과 LIMO 라인 트랙</td></tr></tbody>
+<tbody><tr><td align="left">작업 공간</td><td align="left">실내 작업대 셀 (FR5 · 작업박스 · 조립 로드 2개)과 LIMO 라인 트랙</td></tr></tbody>
 <tbody><tr><td align="left">사용자</td><td align="left">작업자 1명이 대시보드로 시작 · 관제하고, 옆에서 비상정지 버튼을 들고 지켜봄</td></tr></tbody>
 <tbody><tr><td align="left">주문</td><td align="left">그림 카드 1장 (꼬치 2개, 꼬치마다 과일 5개)</td></tr></tbody>
 <tbody><tr><td align="left">통신</td><td align="left">ROS 2 Humble · LIMO는 Wi-Fi(도메인 0), 제어 PC 쪽은 도메인 1</td></tr></tbody>
-<tbody><tr><td align="left">제약</td><td align="left">조명에 따라 색 판정이 달라지며, 작업박스 · 막대 위치를 옮기면 다시 맞춰야 함</td></tr></tbody>
+<tbody><tr><td align="left">제약</td><td align="left">조명에 따라 색 판정이 달라지며, 작업박스 · 조립 로드 위치를 옮기면 다시 맞춰야 함</td></tr></tbody>
 </table>
 
 ## 2. 팀 구성 및 역할
@@ -92,7 +92,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="center">담⁠당⁠자</th><th align="center">담당 파트</th><th align="left">주요 기여</th></tr>
 </thead>
-<tbody><tr><td align="center"><a href="https://github.com/postwo">최⁠치⁠언</a></td><td align="center">로봇팔 · 인식 ·<br>통합 · 관제</td><td align="left">• <strong>로봇팔 · 인식</strong> : FR5 집기 · 꼬챙이 삽입, 손-눈 보정, 과일 10종 YOLO<br>• <strong>서버 · 통합</strong> : FastAPI 메인 서버, 주문 상태 머신, 키팅 → LIMO → 꼬치 흐름<br>• <strong>관제 · 음성</strong> : React 대시보드 구축, 토톡 음성 명령</td></tr></tbody>
+<tbody><tr><td align="center"><a href="https://github.com/postwo">최⁠치⁠언</a></td><td align="center">로봇팔 · 인식 ·<br>통합 · 관제</td><td align="left">• <strong>로봇팔 · 인식</strong> : FR5 파지 · 펙인홀(Peg-in-Hole) 조립, 손-눈 보정, 과일 10종 YOLO<br>• <strong>서버 · 통합</strong> : FastAPI 메인 서버, 주문 상태 머신, 키팅 → LIMO → 조립 흐름<br>• <strong>관제 · 음성</strong> : React 대시보드 구축, 토톡 음성 명령</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/dev-learning1">도⁠희⁠정</a></td><td align="center">키팅 · 주행 ·<br>원인 분석</td><td align="left">• <strong>키팅</strong> : 재료 인식 · 자동 키팅, 키트박스 칸 위치 보정<br>• <strong>주행</strong> : LIMO 상태 머신 · 라인 주행 · 마커 정지<br>• <strong>원인 분석</strong> : FR5 실행 기록 LLM 분석, 대시보드 분석 화면</td></tr></tbody>
 <tbody><tr><td align="center"><a href="https://github.com/jjh94710">정⁠지⁠훈</a></td><td align="center">디지털트윈 · 패킹</td><td align="left">• <strong>디지털트윈</strong> : Unity 작업 셀 · FR5 / LIMO 모델, ROS 연결<br>• <strong>패킹</strong> : 뚜껑 덮기 · 틈 / 기울기 판정<br>• <strong>초기 시나리오</strong> : 손동작 · 적재 감지</td></tr></tbody>
 <tbody><tr><td align="center">강⁠유⁠나</td><td align="center">Unity · 공정 화면</td><td align="left">• <strong>Unity</strong> : 씬 배치 · FR5 그리퍼 URDF<br>• <strong>대시보드</strong> : 공정 진행 · 기록 재현 화면<br>• <strong>패킹</strong> : 판정 결과 보고</td></tr></tbody>
@@ -100,7 +100,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 ## 3. 운영 시나리오
 
-카드 1장에는 꼬챙이 그림이 2개 있고, 그림마다 과일이 5개입니다. [시작] 한 번에 키팅부터 복귀까지를 2라운드 돌아 꼬치 2개를 만드는 흐름이며, 카드는 시작할 때 한 번만 읽습니다.
+카드 1장에는 완성품 그림이 2개 있고, 그림마다 과일이 5개입니다. [시작] 한 번에 키팅부터 복귀까지를 2라운드 돌아 꼬치 2개를 만드는 흐름이며, 카드는 시작할 때 한 번만 읽습니다.
 
 ### Scenario 1. 시작과 키팅
 
@@ -114,14 +114,14 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 1. FR5가 벽을 돌아 **LIMO 길 밖으로 비켜선다.**
 2. 메인 서버는 **팔이 비켰다는 알림을 받은 뒤에만** LIMO를 출발시킨다.
 3. LIMO가 라인을 따라 주행해 **ArUco 마커 앞에 정차**한다.
-4. 정차가 확인되면 서버가 **꼬치 작업 시작 신호**를 보낸다.
+4. 정차가 확인되면 서버가 **조립 시작 신호**를 보낸다.
 
-### Scenario 3. 꼬챙이 꿰기와 복귀
+### Scenario 3. 조립과 복귀
 
 1. LIMO 위 과일의 **위치와 구멍 방향**을 다시 인식한다.
-2. 과일을 집어 꼬챙이 위로 옮기고 **웹캠으로 정렬을 맞춘다.**
-3. 단계별로 내려가 **카드 순서대로** 꿰고, 막대가 밀리면 멈춘다.
-4. 5개를 마치면 **LIMO가 후진 복귀**하고, 2번 꼬챙이로 라운드를 한 번 더 돈다.
+2. 과일을 집어 조립 로드 위로 옮기고 **웹캠으로 정렬을 맞춘다.**
+3. 단계별로 내려가 **카드 순서대로** 조립하고, 로드가 밀리면 멈춘다.
+4. 5개를 마치면 **LIMO가 후진 복귀**하고, 2번 로드로 라운드를 한 번 더 돈다.
 
 ### Scenario 4. 일시정지와 비상정지
 
@@ -132,9 +132,9 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 
 <table>
 <thead>
-<tr><th align="center">키팅</th><th align="center">LIMO 운반</th><th align="center">꼬챙이 꿰기</th><th align="center">꼬치 완성 직전</th></tr>
+<tr><th align="center">키팅</th><th align="center">LIMO 운반</th><th align="center">조립</th><th align="center">꼬치 완성 직전</th></tr>
 </thead>
-<tbody><tr><td align="center"><img src="docs/images/scenes/kitting.jpg" alt="키팅" width="100%" /></td><td align="center"><img src="docs/images/scenes/limo.jpg" alt="LIMO 운반" width="100%" /></td><td align="center"><img src="docs/images/scenes/skewering.jpg" alt="꼬챙이 꿰기" width="100%" /></td><td align="center"><img src="docs/images/scenes/finished.jpg" alt="꼬치 완성 직전" width="100%" /></td></tr></tbody>
+<tbody><tr><td align="center"><img src="docs/images/scenes/kitting.jpg" alt="키팅" width="100%" /></td><td align="center"><img src="docs/images/scenes/limo.jpg" alt="LIMO 운반" width="100%" /></td><td align="center"><img src="docs/images/scenes/skewering.jpg" alt="조립" width="100%" /></td><td align="center"><img src="docs/images/scenes/finished.jpg" alt="꼬치 완성 직전" width="100%" /></td></tr></tbody>
 </table>
 
 > 패킹(뚜껑 덮기 · 열기)은 설계에는 있지만 현재 실행 흐름에서는 뺐습니다.
@@ -149,7 +149,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tr><th align="left">ID</th><th align="left">사용자 요구사항</th></tr>
 </thead>
 <tbody><tr><td>UR-001</td><td>작업자는 대시보드의 동작 버튼으로 공정을 시작할 수 있어야 한다.</td></tr></tbody>
-<tbody><tr><td>UR-002</td><td>주문 카드를 한 번 읽어 그림 2개의 물품과 꽂는 순서를 저장해야 한다.</td></tr></tbody>
+<tbody><tr><td>UR-002</td><td>주문 카드를 한 번 읽어 그림 2개의 물품과 조립 순서를 저장해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-003</td><td>현재 라운드 그림의 물품 5개를 키트박스에 담아야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-004</td><td>키트박스에 뚜껑을 덮고 덮임 상태를 확인해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-005</td><td>키트박스를 LIMO에 싣고 안전 자세로 물러나야 한다.</td></tr></tbody>
@@ -157,9 +157,9 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tbody><tr><td>UR-007</td><td>LIMO는 배송지 마커 앞의 정해진 위치에 정지해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-008</td><td>LIMO 위 박스의 뚜껑을 열어 지정 위치에 내려놓아야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-009</td><td>물품을 모양과 색으로 구분하고 그림 데이터와 대조해야 한다.</td></tr></tbody>
-<tbody><tr><td>UR-010</td><td>그림 순서대로 물품을 배정된 꼬챙이에 꿰어야 한다.</td></tr></tbody>
+<tbody><tr><td>UR-010</td><td>그림 순서대로 물품을 배정된 조립 로드에 조립해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-011</td><td>빈 박스를 반납하고 LIMO는 키팅 구역으로 복귀해야 한다.</td></tr></tbody>
-<tbody><tr><td>UR-012</td><td>꼬챙이 2개를 완성하는 2라운드를 수행하고 완료를 알려야 한다.</td></tr></tbody>
+<tbody><tr><td>UR-012</td><td>완성품 2개를 만드는 2라운드를 수행하고 완료를 알려야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-013</td><td>비상정지로 즉시 멈추고, 해제 후에는 처음부터 다시 시작해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-014</td><td>일시정지 · 재개로 중단된 단계부터 이어서 진행해야 한다.</td></tr></tbody>
 <tbody><tr><td>UR-015</td><td>LIMO는 경로 위 사람이나 물건을 감지하면 정지하고 알려야 한다.</td></tr></tbody>
@@ -186,7 +186,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tbody><tr><td>SR-P-006</td><td>배송지 정지 오차</td><td>0.05m 이내</td></tr></tbody>
 <tbody><tr><td>SR-P-009</td><td>물품 종류 인식 정확도</td><td>95% 이상</td></tr></tbody>
 <tbody><tr><td>SR-P-010</td><td>물품 위치 오차</td><td>평균 5mm 이하, 최대 10mm 이하</td></tr></tbody>
-<tbody><tr><td>SR-P-011</td><td>꼬챙이 꽂기</td><td>순서 100% 일치, 물품당 40초 이내</td></tr></tbody>
+<tbody><tr><td>SR-P-011</td><td>펙인홀 조립</td><td>순서 100% 일치, 물품당 40초 이내</td></tr></tbody>
 <tbody><tr><td>SR-P-014</td><td>비상정지 응답</td><td>0.5초 이내 정지</td></tr></tbody>
 <tbody><tr><td>SR-S-006</td><td>카메라 입력 끊김</td><td>1.0초 이내 FR5 정지</td></tr></tbody>
 <tbody><tr><td>SR-S-007</td><td>적재 안전</td><td>FR5가 안전 자세에 도달하기 전에는 LIMO 출발 금지</td></tr></tbody>
@@ -216,9 +216,9 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 </thead>
 <tbody><tr><td>매니퓰레이터</td><td>FAIRINO FR5 (6축) · DH-Robotics PGEA-100-40 그리퍼</td></tr></tbody>
 <tbody><tr><td>손목 카메라</td><td>Intel RealSense D435 (카드 · 재료 인식)</td></tr></tbody>
-<tbody><tr><td>보조 카메라</td><td>웹캠 (꼬챙이 삽입 정렬)</td></tr></tbody>
+<tbody><tr><td>보조 카메라</td><td>웹캠 (펙인홀 조립 정렬)</td></tr></tbody>
 <tbody><tr><td>이동 로봇</td><td>AgileX LIMO · 전방 카메라 (라인 · ArUco 마커)</td></tr></tbody>
-<tbody><tr><td>작업 셀</td><td>작업박스, 키트박스, 꼬챙이 2개, 과일 모형 10종, 라인 트랙</td></tr></tbody>
+<tbody><tr><td>작업 셀</td><td>작업박스, 키트박스, 조립 로드 2개, 과일 모형 10종, 라인 트랙</td></tr></tbody>
 <tbody><tr><td>통신</td><td>ROS 2 Humble, LIMO(도메인 0)와 FR5 · 카메라(도메인 1)를 메인 서버가 연결</td></tr></tbody>
 </table>
 
@@ -243,10 +243,10 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 </details>
 
 <details>
-<summary><strong>Scenario 3. 꼬챙이 꿰기와 복귀</strong></summary>
+<summary><strong>Scenario 3. 조립과 복귀</strong></summary>
 
 <p align="center">
-  <img src="docs/images/sequence/scenario3_skewer.png" alt="꼬챙이 꿰기와 복귀 시퀀스 다이어그램" width="100%" />
+  <img src="docs/images/sequence/scenario3_skewer.png" alt="조립과 복귀 시퀀스 다이어그램" width="100%" />
 </p>
 
 </details>
@@ -267,8 +267,8 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tr><th align="left">과제 · 문제</th><th align="left">적용 기술 · 해결</th><th align="left">효과</th></tr>
 </thead>
 <tbody><tr><td>카메라 좌표가 실제와 1cm 넘게 어긋남</td><td>ChArUco 보드를 17개 자세에서 찍어 손-눈 재보정</td><td>보드 점 흩어짐 평균 1.13mm</td></tr></tbody>
-<tbody><tr><td>내려갈수록 구멍과 꼬챙이가 어긋남</td><td>비스듬한 웹캠의 원근 식을 세워 높은 곳에서 접촉 위치 계산 (C++ <code>servo_tool</code>)</td><td>낮은 높이의 반복 보정 감소</td></tr></tbody>
-<tbody><tr><td>손목 D435가 지름 10mm 꼬챙이의 깊이를 못 잼</td><td>깊이 대신 화면에서 막대 위 · 아래 가장자리를 보고 위치 계산</td><td>5회 흔들림 0.3mm 이하</td></tr></tbody>
+<tbody><tr><td>내려갈수록 구멍과 로드 축이 어긋남</td><td>비스듬한 웹캠의 원근 식을 세워 높은 곳에서 접촉 위치 계산 (C++ <code>servo_tool</code>)</td><td>낮은 높이의 반복 보정 감소</td></tr></tbody>
+<tbody><tr><td>손목 D435가 지름 10mm 로드의 깊이를 못 잼</td><td>깊이 대신 화면에서 로드 위 · 아래 가장자리를 보고 위치 계산</td><td>5회 흔들림 0.3mm 이하</td></tr></tbody>
 <tbody><tr><td>잡은 재료를 "놓쳤다"고 잘못 판단</td><td>그리퍼 값이 두 번 연속 같아질 때까지 기다린 뒤 판정</td><td>이후 30회 넘는 파지에서 재발 없음</td></tr></tbody>
 <tbody><tr><td>조명에 따라 색 판정이 틀림</td><td>시간대별 기준색 추가와 아침 · 밤 보정값 분리</td><td>조명이 바뀌어도 설정으로 대응</td></tr></tbody>
 <tbody><tr><td>서버에서 LIMO 토픽이 안 보임</td><td><code>ROS_LOCALHOST_ONLY</code> 설정과 도커 네트워크 충돌 확인</td><td>LIMO 카메라 약 30Hz 수신</td></tr></tbody>
@@ -378,7 +378,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="left">현재 한계</th><th align="left">다음 목표</th></tr>
 </thead>
-<tbody><tr><td>2번 꼬챙이 자세와 2라운드 연속 실행은 실물 확인이 부족함</td><td>2라운드 전체 반복 시험</td></tr></tbody>
+<tbody><tr><td>2번 로드 조립 자세와 2라운드 연속 실행은 실물 확인이 부족함</td><td>2라운드 전체 반복 시험</td></tr></tbody>
 <tbody><tr><td>인식 · 파지 · 삽입의 반복 측정이 부족함</td><td>과일별 반복 시험으로 성공률 산출</td></tr></tbody>
 <tbody><tr><td>조명이 바뀌면 일부 과일을 잘못 인식함</td><td>조명 조건별 학습 데이터 추가</td></tr></tbody>
 <tbody><tr><td>키트박스 칸 위치 정확도는 해결 전</td><td>칸 위치 보정값 확정</td></tr></tbody>
@@ -393,11 +393,11 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <thead>
 <tr><th align="left">기간 (2026)</th><th align="left">주요 진행</th></tr>
 </thead>
-<tbody><tr><td align="left">사전 준비<br>10/17 ~ 11/17</td><td align="left">저장소 · 패키지 구조 설계, 손동작 인식 초기 시나리오, 주행 기록 LLM 분석, 키팅 · 꼬챙이 방식으로 계획 개정, 부품 치수 실측</td></tr></tbody>
+<tbody><tr><td align="left">사전 준비<br>10/17 ~ 11/17</td><td align="left">저장소 · 패키지 구조 설계, 손동작 인식 초기 시나리오, 주행 기록 LLM 분석, 키팅 · 조립 방식으로 계획 개정, 부품 치수 실측</td></tr></tbody>
 <tbody><tr><td align="left">11/18 ~ 11/20</td><td align="left">Unity · 대시보드 구성</td></tr></tbody>
 <tbody><tr><td align="left">11/21 ~ 11/27</td><td align="left">FR5 실물 제어 도구, LIMO 라인 주행, 실물 FR5 · LIMO와 Unity 연동</td></tr></tbody>
 <tbody><tr><td align="left">11/28 ~ 12/01</td><td align="left">자동 키팅, 실행 기록, 대시보드와 서버 명령 · 상태 연결</td></tr></tbody>
-<tbody><tr><td align="left">12/02 ~ 12/07</td><td align="left">웹캠 꼬챙이 삽입, 키팅 → LIMO → 꼬치 통합, 2라운드 · 음성 명령</td></tr></tbody>
+<tbody><tr><td align="left">12/02 ~ 12/07</td><td align="left">웹캠 기반 펙인홀 조립, 키팅 → LIMO → 조립 통합, 2라운드 · 음성 명령</td></tr></tbody>
 </table>
 
 ## 14. 소스 구성
@@ -409,7 +409,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 ├── ros/
 │   ├── src/          # ROS 2 패키지 — glr_*(서버 · 인식 · 제어), limo_*(주행)
 │   ├── manipulator/  # FR5 실물 제어 도구 (C++, Fairino SDK)
-│   ├── vision/       # D435 깊이 · 손-눈 보정 · 과일 위치 인식 · 꼬챙이 삽입
+│   ├── vision/       # D435 깊이 · 손-눈 보정 · 과일 위치 인식 · 펙인홀 조립
 │   └── fr5_bridge/   # 실물 FR5 관절값 → Unity
 ├── server/           # 중앙 서버 설명, AI 서버
 ├── analysis/         # 실행 기록 요약 + LLM 원인 분석

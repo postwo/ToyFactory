@@ -156,9 +156,9 @@ def hardware() -> None:
     s.card(580, 856, 270, 'FAIRINO FR5', '6축 매니퓰레이터', 'orange', 'arm')
     s.card(870, 856, 270, 'PGEA-100-40', '전동 그리퍼', 'orange', 'grip')
     s.card(580, 932, 270, 'RealSense D435', '손목 · 카드 · 과일 위치', 'orange', 'camera')
-    s.card(870, 932, 270, '웹캠', '꼬챙이 정렬 확인', 'orange', 'camera')
+    s.card(870, 932, 270, '웹캠', '펙인홀 정렬 확인', 'orange', 'camera')
     s.card(1240, 848, 260, '작업박스 · 카드', '과일 모형 10종', 'orange', 'card', 48)
-    s.card(1240, 902, 260, '꼬챙이 2개', '조립 위치', 'orange', 'stick', 48)
+    s.card(1240, 902, 260, '조립 로드 2개', '조립 위치', 'orange', 'stick', 48)
     s.card(1240, 956, 260, 'ArUco 마커', '정차 위치', 'orange', 'pin', 48)
 
     s.arrow([(465, 256), (465, 366)], 'blue', label='WebSocket · REST', at=(465, 320))
@@ -199,12 +199,12 @@ def software() -> None:
             ('card_reader', '카드의 과일 순서', 'card'),
             ('과일 인식', 'YOLO 모양 + 색 판정', 'eye'),
             ('손-눈 좌표 변환', '화면 → 로봇 좌표', 'pin'),
-            ('webcam_view', '꼬챙이 정렬 · 밀림 감시', 'camera')]),
+            ('webcam_view', '로드 정렬 · 밀림 감시', 'camera')]),
         (860, '공정 실행', 'ros/vision/kitting', 'play', 'teal', [
             ('process_launcher', '[시작] · [재개] 를 받아 실행', 'play'),
             ('kitting_skewer', '라운드 1 · 2 전체 흐름', 'code'),
             ('run_kitting', '카드 읽기 · 과일 5개 담기', 'box'),
-            ('skewer_run', '과일 집기 · 꼬챙이 꿰기', 'stick')]),
+            ('skewer_run', '과일 집기 · 펙인홀 조립', 'stick')]),
         (1270, '로봇팔', 'ros/manipulator · vision/kitting', 'arm', 'teal', [
             ('이동 · 그리퍼 도구', 'C++ · 자세 · 집기 · 놓기', 'grip'),
             ('fr5_server', 'FR5 접속 유지', 'server'),
@@ -275,18 +275,18 @@ def sequences() -> None:
         msg(2, 1, '/skewer/start', hot=True),
         note(1, 3, 'arm_clear 를 못 받으면 LIMO 는 출발하지 않음'),
     ], 250)
-    sequence('scenario3_skewer', 'Scenario 3. 꼬챙이 꿰기와 복귀', 'LIMO 위 과일을 카드 순서대로 꿰고 돌려보내기', [
+    sequence('scenario3_skewer', 'Scenario 3. 조립과 복귀', 'LIMO 위 과일을 카드 순서대로 조립하고 돌려보내기', [
         ('공정 실행', 'skewer_run 외', 'teal', 'play'), ('손목 카메라', 'D435', 'blue', 'camera'), ('웹캠', '정렬 · 감시', 'blue', 'eye'),
         ('로봇팔', 'FR5 · 그리퍼', 'orange', 'arm'), ('메인 서버', 'skewer_relay', 'teal', 'server'),
         ('LIMO', 'limo_state_machine', 'orange', 'robot'), ('대시보드', 'React', 'purple', 'screen')], [
         msg(0, 1, 'LIMO 위 과일 찾기'),
         msg(1, 0, '과일 위치 · 구멍 방향', True),
-        msg(0, 3, '집어서 꼬챙이 위로'),
-        msg(0, 2, '구멍과 꼬챙이 위치 확인'),
+        msg(0, 3, '집어서 조립 로드 위로'),
+        msg(0, 2, '구멍과 로드 위치 확인'),
         msg(2, 0, '화면 오차', True),
         msg(0, 3, '보정 후 단계 하강 · 놓기', hot=True),
         msg(0, 6, '/state_event ITEM_SKEWERED', True),
-        note(0, 3, '과일 5개를 반복 · 막대가 밀리면 그 자리에서 멈춤'),
+        note(0, 3, '과일 5개를 반복 · 로드가 밀리면 그 자리에서 멈춤'),
         msg(0, 4, '/skewer/arm_clear {skewer}', hot=True),
         msg(4, 5, '후진 복귀', hot=True),
         msg(5, 4, '출발선 도착', True),
