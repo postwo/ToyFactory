@@ -21,7 +21,7 @@ FR5 매니퓰레이터와 AgileX LIMO, 뎁스 카메라 인식, 관제 대시보
 <tbody><tr><td align="center"><img src="docs/images/skewer.gif" alt="FR5 조립" width="100%" /></td><td align="center"><img src="docs/images/digital_twin.gif" alt="디지털트윈과 카메라 화면" width="100%" /></td></tr></tbody>
 </table>
 
-<p align="center"><a href="https://youtu.be/5moF4mTc9zU">▶ 전체 시연 영상</a></p>
+<p align="center"><a href="https://youtu.be/RHqYPnCRHYg">▶ 전체 시연 영상</a></p>
 
 ---
 
